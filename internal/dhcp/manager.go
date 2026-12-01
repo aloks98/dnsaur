@@ -106,13 +106,11 @@ type Manager struct {
 	applyMu sync.Mutex
 
 	table atomic.Pointer[Table]
-	// tableMu serialises everything that replaces the table. Loading it is
-	// one atomic read and needs nothing, but Release is a read-modify-write
-	// over the same pointer a poll swaps: without this, two releases at once
-	// each read the table the other was about to replace and the second one
-	// stored put the first one's row back — answering DNS with a name for an
-	// address the engine had already taken back.
-	tableMu sync.Mutex
+	// Publish the table and notify subscribers in the same order. A poll
+	// captures the revision before paging Kea, so it can discard a snapshot
+	// made obsolete by a release, even if that IP wasn't in the old table.
+	tableMu       sync.Mutex
+	tableRevision atomic.Uint64
 
 	mu   sync.Mutex
 	subs []func(*Table)
@@ -444,6 +442,7 @@ func Unanswered(err error) bool {
 // one comparison away, and the comparison is what keeps it from sending
 // anything on a poll where nothing moved.
 func (m *Manager) Poll(ctx context.Context) error {
+	revision := m.tableRevision.Load()
 	leases, err := m.leases(ctx)
 	if err != nil {
 		// A cancelled poll is dnsaur shutting down, not the engine failing.
@@ -455,12 +454,13 @@ func (m *Manager) Poll(ctx context.Context) error {
 	in, read := m.config(ctx)
 	scopes, classes, reservations, domain := m.remembered()
 	table := tableFrom(leases, scopes, classes, reservations, domain)
-	m.tableMu.Lock()
-	m.table.Store(table)
-	m.tableMu.Unlock()
 	m.polled()
 	m.readHA(ctx)
-	m.notify(table)
+	m.tableMu.Lock()
+	if revision == m.tableRevision.Load() {
+		m.publish(table)
+	}
+	m.tableMu.Unlock()
 	switch {
 	case m.takeReturned():
 		// An engine that has come back is serving whatever it started with,
@@ -573,16 +573,18 @@ func (m *Manager) pollFailed(err error) {
 // Table is the leases as of the last successful poll.
 func (m *Manager) Table() *Table { return m.table.Load() }
 
-// Subscribe registers fn to be called with every new table. It runs on the
-// polling goroutine, immediately after the swap, so a subscriber that blocks
-// delays the next poll: keep it to swapping a pointer of your own.
+// Subscribe registers fn to receive tables in publication order. Callbacks
+// run synchronously and must not call Poll or Release on this manager.
 func (m *Manager) Subscribe(fn func(*Table)) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.subs = append(m.subs, fn)
 }
 
-func (m *Manager) notify(t *Table) {
+// publish is called with tableMu held.
+func (m *Manager) publish(t *Table) {
+	m.table.Store(t)
+	m.tableRevision.Add(1)
 	m.mu.Lock()
 	subs := slices.Clone(m.subs)
 	m.mu.Unlock()
@@ -605,10 +607,8 @@ func (m *Manager) Release(ctx context.Context, ip netip.Addr) error {
 		return err
 	}
 	m.tableMu.Lock()
-	table := m.table.Load().without(ip)
-	m.table.Store(table)
-	m.tableMu.Unlock()
-	m.notify(table)
+	defer m.tableMu.Unlock()
+	m.publish(m.table.Load().without(ip))
 	return nil
 }
 

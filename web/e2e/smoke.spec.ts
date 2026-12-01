@@ -182,7 +182,7 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   await page.getByLabel("Notify to", { exact: true }).fill("10.0.0.6:5353");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("No targets are notified.")).toBeHidden();
-  await expect(page.getByText("10.0.0.6:5353")).toBeVisible();
+  await expect(page.getByTestId("configured-notify-targets")).toHaveText("10.0.0.6:5353");
   // The roll-up itself is not asserted more precisely than this: the real
   // background notifier starts trying this (unreachable) target the moment
   // the server reconciles it, so its exact state is a race this test must
@@ -260,7 +260,7 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   // input a click on the pencil would have to open first.
   await expect(page.getByText("10.0.0.0/24")).toBeVisible();
   // …and the notify target too, on the same terms.
-  await expect(page.getByText("10.0.0.6:5353")).toBeVisible();
+  await expect(page.getByTestId("configured-notify-targets")).toHaveText("10.0.0.6:5353");
 
   // --- create a TSIG key against the real handler -----------------------
   // Last, because it navigates away from the zone the assertions above are
@@ -488,4 +488,16 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   await keyRow.getByRole("button", { name: "Delete xfer.e412.in." }).click();
   await expect(page.getByText("In use by 1 zone. Remove it from them first.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Delete", exact: true })).toBeDisabled();
+
+  // An open tab can request a chunk that a new deployment has removed.
+  // Reloading from the error screen must recover the same deep link.
+  const accountChunk = "**/assets/account-*.js";
+  await page.route(accountChunk, (route) => route.abort());
+  await page.goto("/account");
+  const reloadPage = page.getByRole("button", { name: "Reload page" });
+  await expect(reloadPage).toBeVisible();
+  await page.unroute(accountChunk);
+  await reloadPage.click();
+  await expect(page.getByRole("heading", { name: "Password", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/account$/);
 });

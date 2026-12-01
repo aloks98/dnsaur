@@ -1,5 +1,12 @@
 .superpowers/
 /dnsaur
 /data/
+/data-secondary/
+/data.bak-*/
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.db.bak-*
+*.db.part
 /dist/

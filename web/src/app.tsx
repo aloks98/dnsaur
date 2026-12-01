@@ -1,30 +1,46 @@
+import { lazy, Suspense, type ComponentType } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { Spinner, Toaster, TooltipProvider } from "@e412/rnui-react";
-import { AppShell } from "./components/app-shell";
 import { ApiUnreachableBanner } from "./components/api-unreachable-banner";
-import { ErrorBoundary } from "./components/error-boundary";
+import { ErrorBoundary, PageLoadError } from "./components/error-boundary";
 import { authKeys, isUnauthorized, useMe, useSetupState } from "./hooks/use-auth";
 import { useTheme } from "./lib/theme";
 import { TOOLTIP_DELAY_MS } from "./lib/tooltip";
-import { Account } from "./pages/account";
-import { Dashboard } from "./pages/dashboard";
-import { DHCPClasses } from "./pages/dhcp/classes";
-import { DHCPLeases } from "./pages/dhcp/leases";
-import { DHCPReservations } from "./pages/dhcp/reservations";
-import { DHCPScopes } from "./pages/dhcp/scopes";
 import { FilteringLayout } from "./pages/filtering";
-import { GroupsClientsTab } from "./pages/filtering/groups-clients";
-import { ListsTab } from "./pages/filtering/lists";
-import { RulesTab } from "./pages/filtering/rules";
 import { Login } from "./pages/login";
 import { NotFound } from "./pages/not-found";
-import { QueryLog } from "./pages/queries";
-import { SettingsPage } from "./pages/settings";
-import { Setup } from "./pages/setup";
-import { TSIGKeys } from "./pages/tsig-keys";
-import { ZoneDetail } from "./pages/zones/detail";
-import { ZonesList } from "./pages/zones/list";
+
+function lazyPage(load: () => Promise<ComponentType>) {
+  return lazy(async () => {
+    try {
+      return { default: await load() };
+    } catch (cause) {
+      throw new PageLoadError("Reload to fetch the current version of this page.", { cause });
+    }
+  });
+}
+
+const AppShell = lazyPage(() => import("./components/app-shell").then((m) => m.AppShell));
+const Account = lazyPage(() => import("./pages/account").then((m) => m.Account));
+const Dashboard = lazyPage(() => import("./pages/dashboard").then((m) => m.Dashboard));
+const DHCPClasses = lazyPage(() => import("./pages/dhcp/classes").then((m) => m.DHCPClasses));
+const DHCPLeases = lazyPage(() => import("./pages/dhcp/leases").then((m) => m.DHCPLeases));
+const DHCPReservations = lazyPage(() =>
+  import("./pages/dhcp/reservations").then((m) => m.DHCPReservations),
+);
+const DHCPScopes = lazyPage(() => import("./pages/dhcp/scopes").then((m) => m.DHCPScopes));
+const GroupsClientsTab = lazyPage(() =>
+  import("./pages/filtering/groups-clients").then((m) => m.GroupsClientsTab),
+);
+const ListsTab = lazyPage(() => import("./pages/filtering/lists").then((m) => m.ListsTab));
+const RulesTab = lazyPage(() => import("./pages/filtering/rules").then((m) => m.RulesTab));
+const QueryLog = lazyPage(() => import("./pages/queries").then((m) => m.QueryLog));
+const SettingsPage = lazyPage(() => import("./pages/settings").then((m) => m.SettingsPage));
+const Setup = lazyPage(() => import("./pages/setup").then((m) => m.Setup));
+const TSIGKeys = lazyPage(() => import("./pages/tsig-keys").then((m) => m.TSIGKeys));
+const ZoneDetail = lazyPage(() => import("./pages/zones/detail").then((m) => m.ZoneDetail));
+const ZonesList = lazyPage(() => import("./pages/zones/list").then((m) => m.ZonesList));
 
 function FullPageSpinner() {
   return (
@@ -89,54 +105,56 @@ export function App() {
           unmounts the whole root on an uncaught render error, so without
           this any throw in those places is a white page with no way back. */}
       <ErrorBoundary>
-        {me.isPending ? (
-          <FullPageSpinner />
-        ) : me.isError ? (
-          <UnauthenticatedGate apiUnreachable={!isUnauthorized(me.error)} />
-        ) : (
-          <Routes>
-            <Route element={<AppShell />}>
-              <Route index element={<Dashboard />} />
-              <Route path="queries" element={<QueryLog />} />
-              {/* Filtering's three panels are routes, not local tab state,
+        <Suspense fallback={<FullPageSpinner />}>
+          {me.isPending ? (
+            <FullPageSpinner />
+          ) : me.isError ? (
+            <UnauthenticatedGate apiUnreachable={!isUnauthorized(me.error)} />
+          ) : (
+            <Routes>
+              <Route element={<AppShell />}>
+                <Route index element={<Dashboard />} />
+                <Route path="queries" element={<QueryLog />} />
+                {/* Filtering's three panels are routes, not local tab state,
                   so each is deep-linkable and survives a reload. `/filtering`
                   itself is only an entry point — it forwards to the first
                   panel rather than rendering a fourth, empty thing. */}
-              <Route path="filtering" element={<FilteringLayout />}>
-                <Route index element={<Navigate to="/filtering/lists" replace />} />
-                <Route path="lists" element={<ListsTab />} />
-                <Route path="rules" element={<RulesTab />} />
-                <Route path="clients" element={<GroupsClientsTab />} />
-              </Route>
-              <Route path="zones">
-                <Route index element={<ZonesList />} />
-                <Route path=":id" element={<ZoneDetail />} />
-              </Route>
-              {/* DHCP's four screens. `/dhcp` is Scopes itself rather
+                <Route path="filtering" element={<FilteringLayout />}>
+                  <Route index element={<Navigate to="/filtering/lists" replace />} />
+                  <Route path="lists" element={<ListsTab />} />
+                  <Route path="rules" element={<RulesTab />} />
+                  <Route path="clients" element={<GroupsClientsTab />} />
+                </Route>
+                <Route path="zones">
+                  <Route index element={<ZonesList />} />
+                  <Route path=":id" element={<ZoneDetail />} />
+                </Route>
+                {/* DHCP's four screens. `/dhcp` is Scopes itself rather
                   than a redirecting index — the section has a first screen,
                   and the nav hides the whole group on a box with no engine
                   (lib/nav.ts). The routes stay mounted either way: an
                   operator who follows an old link to one gets the screen
                   saying the engine is gone, not the not-found page. */}
-              <Route path="dhcp">
-                <Route index element={<DHCPScopes />} />
-                <Route path="leases" element={<DHCPLeases />} />
-                <Route path="reservations" element={<DHCPReservations />} />
-                <Route path="classes" element={<DHCPClasses />} />
-              </Route>
-              <Route path="settings" element={<SettingsPage />} />
-              {/* System's second tab (see lib/nav.ts): the keys that
+                <Route path="dhcp">
+                  <Route index element={<DHCPScopes />} />
+                  <Route path="leases" element={<DHCPLeases />} />
+                  <Route path="reservations" element={<DHCPReservations />} />
+                  <Route path="classes" element={<DHCPClasses />} />
+                </Route>
+                <Route path="settings" element={<SettingsPage />} />
+                {/* System's second tab (see lib/nav.ts): the keys that
                   authenticate zone transfers, not a Settings section. */}
-              <Route path="tsig-keys" element={<TSIGKeys />} />
-              <Route path="account" element={<Account />} />
-              {/* A real screen, not a redirect. Silently rewriting an
+                <Route path="tsig-keys" element={<TSIGKeys />} />
+                <Route path="account" element={<Account />} />
+                {/* A real screen, not a redirect. Silently rewriting an
                   unknown URL to `/` meant a broken link and a working one
                   looked identical — the page you asked for never existed and
                   nothing said so. */}
-              <Route path="*" element={<NotFound />} />
-            </Route>
-          </Routes>
-        )}
+                <Route path="*" element={<NotFound />} />
+              </Route>
+            </Routes>
+          )}
+        </Suspense>
       </ErrorBoundary>
       {/* One Toaster for the whole app — mounted here (not per-shell) so
           unauthenticated screens (Setup, Login) can toast too. */}

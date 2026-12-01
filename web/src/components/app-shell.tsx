@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Spinner } from "@e412/rnui-react";
 import { Outlet, useLocation } from "react-router";
 import { useResolverStatus } from "../hooks/use-settings";
 import { statusFacts } from "../lib/serving";
@@ -47,7 +48,15 @@ export function AppShell() {
             nav happily changes the URL underneath it — every link looks
             broken until a reload. */}
         <ErrorBoundary key={pathname}>
-          <Outlet />
+          <Suspense
+            fallback={
+              <output aria-label="Loading page" className="flex flex-1 items-center justify-center">
+                <Spinner className="size-8 text-muted-foreground" />
+              </output>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </ErrorBoundary>
       </main>
       {/* Always mounted, open or not: it owns the ⌘K / Ctrl+K listener. */}

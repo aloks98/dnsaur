@@ -2,6 +2,10 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Alert, AlertDescription, AlertTitle, Button } from "@e412/rnui-react";
 import { TriangleAlert } from "lucide-react";
 
+// React caches a rejected lazy import. A fresh document loads the current
+// asset URLs when a deployment has replaced an open tab's chunks.
+export class PageLoadError extends Error {}
+
 interface ErrorBoundaryProps {
   children: ReactNode;
 }
@@ -23,6 +27,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   private reset = () => {
+    if (this.state.error instanceof PageLoadError) {
+      window.location.reload();
+      return;
+    }
     this.setState({ error: null });
   };
 
@@ -40,7 +48,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           <AlertDescription>
             <p>{error.message || "This page hit an unexpected error."}</p>
             <Button type="button" variant="outline" size="sm" onClick={this.reset}>
-              Try again
+              {error instanceof PageLoadError ? "Reload page" : "Try again"}
             </Button>
           </AlertDescription>
         </Alert>

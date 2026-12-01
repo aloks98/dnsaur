@@ -993,6 +993,59 @@ func TestARefusedPollDoesNotSwallowTheReconnect(t *testing.T) {
 	}
 }
 
+func TestPollCannotRestoreReleasedLease(t *testing.T) {
+	for _, cached := range []bool{true, false} {
+		t.Run(fmt.Sprintf("cached=%t", cached), func(t *testing.T) {
+			ctx := t.Context()
+			e := newEngine(t, "2.6.3", debianHooks)
+			m := newManager(t, e.Socket(), managerInput(e.Socket()))
+			ip := netip.MustParseAddr("10.42.0.100")
+			e.setLeases(leased(ip.String(), "02:00:00:00:00:01", "sensor", 1, 3600))
+			if cached {
+				if err := m.Poll(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			captured, resume := make(chan struct{}), make(chan struct{})
+			e.Handle("lease4-get-page", func(raw json.RawMessage) dhcp.Response {
+				reply := e.page(raw)
+				close(captured)
+				<-resume
+				return reply
+			})
+			e.Handle("lease4-del", func(json.RawMessage) dhcp.Response {
+				e.setLeases()
+				return dhcp.Response{}
+			})
+			var observed *dhcp.Table
+			m.Subscribe(func(table *dhcp.Table) { observed = table })
+			done := make(chan error, 1)
+			go func() { done <- m.Poll(ctx) }()
+			select {
+			case <-captured:
+			case <-time.After(5 * time.Second):
+				close(resume)
+				t.Fatal("poll did not read the lease page")
+			}
+			err := m.Release(ctx, ip)
+			close(resume)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if observed != m.Table() || observed == nil {
+				t.Fatal("subscriber and manager disagree on the current table")
+			}
+			if _, ok := observed.ByIP(ip); ok {
+				t.Fatal("poll restored a released lease")
+			}
+		})
+	}
+}
+
 // TestConcurrentReleasesDoNotLoseEachOther: Release corrects the table on
 // the spot rather than waiting for the next poll, which makes it a
 // read-modify-write over the same pointer a poll swaps. Two of them at once

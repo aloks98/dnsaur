@@ -2167,6 +2167,7 @@ function NotifyBand({ zone }: { zone: Zone }) {
               "min-w-0 shrink truncate font-mono text-[12.5px]",
               hasValue ? "text-foreground" : "text-muted-foreground",
             )}
+            data-testid="configured-notify-targets"
             title={hasValue ? zone.notify_to : undefined}
           >
             {hasValue ? zone.notify_to : "No targets are notified."}

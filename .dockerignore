@@ -12,5 +12,12 @@ web/dist
 web/playwright-report
 web/test-results
 data
-*.db
+data-secondary
+data.bak-*
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.db-journal
+**/*.db.bak-*
+**/*.db.part
 dnsaur
