@@ -878,7 +878,7 @@ func (a *App) Start(ctx context.Context) error {
 		// and below blocking, so a leased name is filtered like any other.
 		// Called once: it subscribes to the manager, and a second call would
 		// report every name collision twice.
-		stages = append(stages, dhcp.Names(a.dhcp, a.dhcpScopes, a.dhcpDomain, a.zoneHas))
+		stages = append(stages, dhcp.Names(a.dhcp, a.dhcpScopes, a.zoneHas))
 		// The `mac` client matcher resolves through the same table, and
 		// re-resolves on every swap, so a device keeps its group across a
 		// renewal that moved it (§8.2).

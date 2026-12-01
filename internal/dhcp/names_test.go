@@ -16,12 +16,7 @@ import (
 	"github.com/miekg/dns"
 )
 
-// namesScopes and namesDomain are what the app would hand the stage: the two
-// scopes every manager test renders against, and the dhcp.domain setting the
-// first of them has no suffix of its own to override.
 func namesScopes() []store.Scope { return []store.Scope{lanScope(), iotScope()} }
-
-func namesDomain() string { return "home.lan" }
 
 // leased is a lease in Kea's own shape: active, valid for lft seconds from
 // now, which is what the table turns into an expiry.
@@ -51,7 +46,7 @@ func namesStage(t *testing.T, zc dhcp.ZoneCheck, leases ...dhcp.Lease) (dnssrv.H
 		t.Fatalf("Poll: %v", err)
 	}
 	terminal, passed := recorder()
-	return dnssrv.Chain(terminal, dhcp.Names(m, namesScopes, namesDomain, zc)), passed
+	return dnssrv.Chain(terminal, dhcp.Names(m, namesScopes, zc)), passed
 }
 
 // recorder is the stage below this one: it answers nothing of substance and
@@ -140,6 +135,35 @@ func TestNamesAnswersPTRInsideAScope(t *testing.T) {
 		if !resp.Msg.Authoritative || resp.Matched != "dhcp" {
 			t.Errorf("%s: aa = %v matched = %q, want an authoritative dhcp answer", c.qname, resp.Msg.Authoritative, resp.Matched)
 		}
+	}
+}
+
+func TestNamesUsesPoolClassDomain(t *testing.T) {
+	var log bytes.Buffer
+	e := newEngine(t, "3.0.3", alpineHooks)
+	in := managerInput(e.Socket())
+	in.Classes = []store.Class{{ID: 1, Name: "devices", Matchers: []string{"mac:aa"}, ClientOptions: store.ClientOptions{Domain: "devices.test"}}}
+	in.Scopes[0].Pools = []store.Pool{{Start: "10.42.0.50", End: "10.42.0.51", ClassID: 1}}
+	m := namesManager(t, slog.New(slog.NewTextHandler(&log, nil)), in)
+	terminal, _ := recorder()
+	h := dnssrv.Chain(terminal, dhcp.Names(m, namesScopes, nil))
+	e.setLeases(
+		leased("10.42.0.50", "aa:bb:cc:dd:ee:01", "sensor", 1, 60),
+		leased("10.42.0.51", "aa:bb:cc:dd:ee:02", "sensor", 1, 3600),
+	)
+	if err := m.Poll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	a := ask(t, h, "sensor.devices.test", dns.TypeA).Msg.Answer
+	if len(a) != 1 || a[0].(*dns.A).A.String() != "10.42.0.51" {
+		t.Fatalf("forward answer = %v", a)
+	}
+	ptr := ask(t, h, "51.0.42.10.in-addr.arpa", dns.TypePTR).Msg.Answer
+	if len(ptr) != 1 || ptr[0].(*dns.PTR).Ptr != "sensor.devices.test." {
+		t.Errorf("reverse answer = %v", ptr)
+	}
+	if !strings.Contains(log.String(), "name=sensor.devices.test") {
+		t.Errorf("missing class-domain collision in log: %s", log.String())
 	}
 }
 
@@ -236,25 +260,23 @@ func TestNamesAnswersNODATAForAnotherTypeOnALeasedName(t *testing.T) {
 	}
 }
 
-// TestNamesReadsScopesOffTheQueryPath: the scope list and the dhcp.domain
-// setting are read when the table changes, not per query. Reading them on the
+// TestNamesReadsScopesOffTheQueryPath: the scope list is read when the table
+// changes. Reading it on the
 // query path puts whatever the app does to answer them — a lock, a store
 // read — in front of every PTR this server sees.
 func TestNamesReadsScopesOffTheQueryPath(t *testing.T) {
 	e := newEngine(t, "3.0.3", alpineHooks)
 	m := namesManager(t, nil, managerInput(e.Socket()))
-	var scopeCalls, domainCalls atomic.Int64
+	var scopeCalls atomic.Int64
 	scopes := func() []store.Scope { scopeCalls.Add(1); return namesScopes() }
-	domain := func() string { domainCalls.Add(1); return namesDomain() }
 	terminal, passed := recorder()
-	h := dnssrv.Chain(terminal, dhcp.Names(m, scopes, domain, nil))
+	h := dnssrv.Chain(terminal, dhcp.Names(m, scopes, nil))
 
 	e.setLeases(leased("10.42.0.50", "aa:bb:cc:dd:ee:01", "My Laptop", 1, 3600))
 	if err := m.Poll(t.Context()); err != nil {
 		t.Fatalf("Poll: %v", err)
 	}
 	scopeCalls.Store(0)
-	domainCalls.Store(0)
 
 	resp := ask(t, h, "50.0.42.10.in-addr.arpa", dns.TypePTR)
 	if *passed || len(resp.Msg.Answer) != 1 {
@@ -262,8 +284,8 @@ func TestNamesReadsScopesOffTheQueryPath(t *testing.T) {
 	}
 	ask(t, h, "my-laptop.home.lan", dns.TypeA)
 	ask(t, h, "9.9.9.9.in-addr.arpa", dns.TypePTR)
-	if n, d := scopeCalls.Load(), domainCalls.Load(); n != 0 || d != 0 {
-		t.Errorf("queries read the scopes %d times and the domain %d times, want neither", n, d)
+	if n := scopeCalls.Load(); n != 0 {
+		t.Errorf("queries read the scopes %d times, want zero", n)
 	}
 }
 
@@ -318,7 +340,7 @@ func TestNamesAnswersAReservationWithNoLease(t *testing.T) {
 		t.Fatalf("Poll: %v", err)
 	}
 	terminal, _ := recorder()
-	h := dnssrv.Chain(terminal, dhcp.Names(m, namesScopes, namesDomain, nil))
+	h := dnssrv.Chain(terminal, dhcp.Names(m, namesScopes, nil))
 
 	resp := ask(t, h, "printer.home.lan", dns.TypeA)
 	if len(resp.Msg.Answer) != 1 {
@@ -337,7 +359,7 @@ func TestNamesLogsTheLeaseThatLostItsName(t *testing.T) {
 	var buf bytes.Buffer
 	e := newEngine(t, "3.0.3", alpineHooks)
 	m := namesManager(t, slog.New(slog.NewTextHandler(&buf, nil)), managerInput(e.Socket()))
-	dhcp.Names(m, namesScopes, namesDomain, nil)
+	dhcp.Names(m, namesScopes, nil)
 
 	e.setLeases(
 		leased("10.42.0.50", "aa:bb:cc:dd:ee:01", "My Laptop", 1, 60),

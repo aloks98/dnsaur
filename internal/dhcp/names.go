@@ -31,18 +31,6 @@ const arpaSuffix = ".in-addr.arpa"
 // index, and a nil one is a server with no zones to lose to.
 type ZoneCheck func(name string) bool
 
-// scopeView is the scope list and the dhcp.domain setting as they were when
-// the lease table was last built. The reverse path needs both to name a
-// scope's suffix, and reading them per query would put whatever the app does
-// to answer them in front of every PTR this server sees. Taking them with
-// the table also makes the two directions agree: a dhcp.domain edit reaches
-// the forward path at the next poll (the table is keyed on the suffix) and
-// now reaches the reverse path at the same one.
-type scopeView struct {
-	scopes []store.Scope
-	domain string
-}
-
 // Names answers DNS from the lease table: A for a lease's sanitised hostname
 // under the suffix its scope hands out, PTR for an address inside a scope,
 // and NODATA for any other type of a name a lease does answer to. Everything
@@ -51,16 +39,17 @@ type scopeView struct {
 //
 // **Call it once.** It subscribes to the manager, and a second call would
 // report every name collision twice.
-func Names(m *Manager, scopes func() []store.Scope, domain func() string, zc ZoneCheck) dnssrv.Middleware {
-	var view atomic.Pointer[scopeView]
-	view.Store(&scopeView{scopes: scopes(), domain: domain()})
+func Names(m *Manager, scopes func() []store.Scope, zc ZoneCheck) dnssrv.Middleware {
+	var view atomic.Pointer[[]store.Scope]
+	initial := scopes()
+	view.Store(&initial)
 	// Collisions are a property of the table, not of a query, so they are
 	// reported once when the table changes. On the query path this would be
 	// a line per lookup for as long as both leases live.
 	m.Subscribe(func(t *Table) {
-		v := &scopeView{scopes: scopes(), domain: domain()}
-		view.Store(v)
-		logCollisions(m.log, t, v.scopes, v.domain)
+		current := scopes()
+		view.Store(&current)
+		logCollisions(m.log, t)
 	})
 
 	return func(next dnssrv.Handler) dnssrv.Handler {
@@ -84,8 +73,7 @@ func Names(m *Manager, scopes func() []store.Scope, domain func() string, zc Zon
 			case dns.TypeA:
 				rr = forward(table, req.Msg.Question[0].Name, name)
 			case dns.TypePTR:
-				v := view.Load()
-				rr = reverse(table, req.Msg.Question[0].Name, name, v.scopes, v.domain)
+				rr = reverse(table, req.Msg.Question[0].Name, name, *view.Load())
 			default:
 				_, held = leaseFor(table, name)
 			}
@@ -143,7 +131,7 @@ func forward(t *Table, qname, name string) dns.RR {
 // reverse is the PTR record for an address a scope hands out, or nil when
 // the address is outside every scope, nothing leases it, or the lease has no
 // name to point at.
-func reverse(t *Table, qname, name string, scopes []store.Scope, domain string) dns.RR {
+func reverse(t *Table, qname, name string, scopes []store.Scope) dns.RR {
 	addr, ok := addrFromArpa(name)
 	if !ok || !inAnyScope(addr, scopes) {
 		return nil
@@ -152,7 +140,7 @@ func reverse(t *Table, qname, name string, scopes []store.Scope, domain string) 
 	if !ok {
 		return nil
 	}
-	target := nameKey(SanitizeLabel(e.Hostname), suffixOf(scopes, domain, e.ScopeID))
+	target := nameKey(SanitizeLabel(e.Hostname), e.Suffix)
 	if target == "" {
 		return nil
 	}
@@ -213,29 +201,14 @@ func inAnyScope(addr netip.Addr, scopes []store.Scope) bool {
 	return false
 }
 
-// suffixOf is the domain a scope's names sit under: its own, or the
-// dhcp.domain setting, matching what the table was built with. A scope with
-// neither hands out no names.
-func suffixOf(scopes []store.Scope, domain string, id int64) string {
-	for _, s := range scopes {
-		if s.ID == id {
-			if s.Domain != "" {
-				return s.Domain
-			}
-			return domain
-		}
-	}
-	return ""
-}
-
 // logCollisions reports every lease that wanted a name another lease kept
 // (§8.1). The table has already picked the winner; without this the loser is
 // simply missing from DNS, with nothing anywhere saying why, and "why does
 // my-laptop resolve to the wrong machine" is the question it answers.
-func logCollisions(log *slog.Logger, t *Table, scopes []store.Scope, domain string) {
+func logCollisions(log *slog.Logger, t *Table) {
 	wanted := map[string][]LeaseEntry{}
 	for _, e := range t.All() {
-		key := nameKey(SanitizeLabel(e.Hostname), suffixOf(scopes, domain, e.ScopeID))
+		key := nameKey(SanitizeLabel(e.Hostname), e.Suffix)
 		if key == "" {
 			continue
 		}

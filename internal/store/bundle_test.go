@@ -1,6 +1,8 @@
 package store
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -110,11 +112,17 @@ func TestBundleRoundTripKeepsIDs(t *testing.T) {
 			t.Fatal(err)
 		}
 		wantScope := scopeFixture(f)
-		scopeID, err := main.DHCP().AddScope(ctx, wantScope)
+		created, err := main.DHCP().AddScope(ctx, wantScope)
 		if err != nil {
 			t.Fatal(err)
 		}
+		scopeID := created.ID
 		wantScope.ID = scopeID
+		if got, err := main.DHCP().Scope(ctx, scopeID); err != nil {
+			t.Fatal(err)
+		} else {
+			wantScope = storedAs(wantScope, got)
+		}
 		wantRes := []Reservation{
 			{ScopeID: scopeID, MAC: "aa:bb:cc:00:00:01", IP: f.host(10), Hostname: "printer-1", CreatedAt: 1757800000000, ModifiedAt: 1757800000000},
 			{ScopeID: scopeID, MAC: "aa:bb:cc:00:00:02", IP: f.host(11), Comment: "the nas", CreatedAt: 1757800000000, ModifiedAt: 1757800000000},
@@ -275,14 +283,16 @@ func TestImportBundleDeletesWhatTheBundleLacks(t *testing.T) {
 		// Two scopes: one the bundle keeps, holding one reservation it keeps
 		// and one it drops, and one the bundle drops whole.
 		two := newFixture()
-		keptScope, err := s.DHCP().AddScope(ctx, scopeFixture(f))
+		kept, err := s.DHCP().AddScope(ctx, scopeFixture(f))
 		if err != nil {
 			t.Fatal(err)
 		}
-		droppedScope, err := s.DHCP().AddScope(ctx, scopeFixture(two))
+		keptScope := kept.ID
+		dropped, err := s.DHCP().AddScope(ctx, scopeFixture(two))
 		if err != nil {
 			t.Fatal(err)
 		}
+		droppedScope := dropped.ID
 		keptRes, err := s.DHCP().AddReservation(ctx, Reservation{ScopeID: keptScope, MAC: "aa:bb:cc:00:01:01", IP: f.host(10)})
 		if err != nil {
 			t.Fatal(err)
@@ -401,6 +411,43 @@ func TestImportBundleRefusesUnknownFormat(t *testing.T) {
 		b.Format = BundleFormat + 1
 		if err := s.ImportBundle(ctx, b); err == nil || !strings.Contains(err.Error(), "format") {
 			t.Fatalf("import of an unknown format = %v, want a refusal naming the format", err)
+		}
+	})
+}
+
+// TestImportBundleRefusesFormatOne is the older main meeting a round-two
+// replica: its scopes carry pool_start/pool_end, which decode here as no
+// pools at all. Applying it would strip every pool on this box, so it is
+// refused whole — nothing pruned, the version left where it was — with both
+// formats named and the side to upgrade.
+func TestImportBundleRefusesFormatOne(t *testing.T) {
+	forEachDriver(t, func(t *testing.T, s Store) {
+		ctx := t.Context()
+		f := newFixture()
+		created, err := s.DHCP().AddScope(ctx, scopeFixture(f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := created.ID
+		before, err := s.Settings().ConfigVersion(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A format-1 bundle without this scope: were it applied, the scope
+		// here would be pruned and the one it carries left with no pools.
+		var b Bundle
+		if err := json.Unmarshal([]byte(`{"format":1,"scopes":[{"id":1,"name":"lan","cidr":"10.0.0.0/24","pool_start":"10.0.0.100","pool_end":"10.0.0.200"}]}`), &b); err != nil {
+			t.Fatal(err)
+		}
+		err = s.ImportBundle(ctx, b)
+		if want := "bundle format 1 from the main, this box reads format 2: upgrade the main"; err == nil || err.Error() != want {
+			t.Fatalf("import of a format-1 bundle = %v, want %q", err, want)
+		}
+		if after, _ := s.Settings().ConfigVersion(ctx); after != before {
+			t.Errorf("a refused bundle moved config_version %d -> %d", before, after)
+		}
+		if got, err := s.DHCP().Scope(ctx, id); err != nil || len(got.Pools) != 2 {
+			t.Errorf("scope %d after a refused bundle = %+v (err %v), want it and its pools untouched", id, got, err)
 		}
 	})
 }
@@ -629,14 +676,16 @@ func TestImportBundleSurvivesAUniqueKeySwap(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s1, err := s.DHCP().AddScope(ctx, scopeFixture(one))
+		first, err := s.DHCP().AddScope(ctx, scopeFixture(one))
 		if err != nil {
 			t.Fatal(err)
 		}
-		s2, err := s.DHCP().AddScope(ctx, scopeFixture(two))
+		s1 := first.ID
+		second, err := s.DHCP().AddScope(ctx, scopeFixture(two))
 		if err != nil {
 			t.Fatal(err)
 		}
+		s2 := second.ID
 		const mac1, mac2 = "aa:bb:cc:00:02:01", "aa:bb:cc:00:02:02"
 		r1, err := s.DHCP().AddReservation(ctx, Reservation{ScopeID: s1, MAC: mac1, IP: one.host(10)})
 		if err != nil {
@@ -935,6 +984,111 @@ func TestImportBundleDropsRecordsAZoneNoLongerHolds(t *testing.T) {
 		if z.SOASerial != 0 || z.RefreshedAt != 0 {
 			t.Fatalf("the forwarder zone kept its transfer state: soa_serial=%d refreshed_at=%d",
 				z.SOASerial, z.RefreshedAt)
+		}
+	})
+}
+
+// TestBundleCarriesClassesAndPools is round two's §3.3 on the sync path:
+// classes travel under the main's ids and land before any pool names one, a
+// scope's pools travel inline under theirs, a class the main dropped is
+// pruned, and a pool naming a class the bundle lacks refuses the bundle whole.
+func TestBundleCarriesClassesAndPools(t *testing.T) {
+	forEachDriverPair(t, func(t *testing.T, main, replica Store) {
+		ctx := t.Context()
+		f := newFixture()
+		cid, err := main.DHCP().AddClass(ctx, Class{
+			Name: f.group, Matchers: []string{"vendor:PXEClient", "mac:a4:cf:12"},
+			ClientOptions: ClientOptions{BootFile: "ipxe.efi", Options: []GenericOption{{Code: 150, Hex: "0A"}}},
+			CreatedAt:     1757800000000, ModifiedAt: 1757800000000,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		created, err := main.DHCP().AddScope(ctx, Scope{Name: f.scope, CIDR: f.cidr(), Enabled: true, MatchClientID: true,
+			Pools: []Pool{{Start: f.host(10), End: f.host(49), ClassID: cid}, {Start: f.host(60), End: f.host(99)}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sid := created.ID
+		wantClass, err := main.DHCP().Class(ctx, cid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantScope, err := main.DHCP().Scope(ctx, sid)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		b, err := main.ExportBundle(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Through JSON, as the wire carries it: the nesting is the contract.
+		raw, err := json.Marshal(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wire Bundle
+		if err := json.Unmarshal(raw, &wire); err != nil {
+			t.Fatal(err)
+		}
+		if err := replica.ImportBundle(ctx, wire); err != nil {
+			t.Fatal(err)
+		}
+		// created_at is the replica row's own: the upsert keeps it on a row
+		// that already stands, and the shared postgres database may hold a
+		// class or a scope under this id from an earlier test. Everything
+		// else is the main's.
+		classAsReplicaHolds := func(got Class) Class {
+			w := wantClass
+			w.CreatedAt = got.CreatedAt
+			return w
+		}
+		asReplicaHolds := func(got Scope) Scope {
+			w := wantScope
+			w.CreatedAt = got.CreatedAt
+			return w
+		}
+		if got, err := replica.DHCP().Class(ctx, cid); err != nil || !reflect.DeepEqual(got, classAsReplicaHolds(got)) {
+			t.Errorf("class %d on the replica = %+v (err %v), want the main's %+v", cid, got, err, wantClass)
+		}
+		if got, err := replica.DHCP().Scope(ctx, sid); err != nil || !reflect.DeepEqual(got, asReplicaHolds(got)) {
+			t.Errorf("scope %d on the replica = %+v (err %v), want the main's %+v", sid, got, err, wantScope)
+		}
+
+		// A class the replica holds and the bundle does not: the prune's.
+		// Added after the first import, so the advanced sequence gives it an
+		// id the main's class cannot share.
+		stale, err := replica.DHCP().AddClass(ctx, Class{Name: f.group + "-stale", Matchers: []string{"mac:aa"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Re-applying the same bundle is what a replica does on every poll;
+		// the pools, rewritten under the same ids, must not collide.
+		if err := replica.ImportBundle(ctx, wire); err != nil {
+			t.Fatalf("second import of the same bundle: %v", err)
+		}
+		if _, err := replica.DHCP().Class(ctx, stale); !errors.Is(err, ErrNotFound) {
+			t.Errorf("class %d survived an import whose bundle lacked it (err %v)", stale, err)
+		}
+		if got, err := replica.DHCP().Scope(ctx, sid); err != nil || !reflect.DeepEqual(got, asReplicaHolds(got)) {
+			t.Errorf("scope %d after the second import = %+v (err %v), want the main's %+v", sid, got, err, wantScope)
+		}
+
+		before, err := replica.Settings().ConfigVersion(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		broken := wire
+		broken.Classes = slices.DeleteFunc(slices.Clone(wire.Classes), func(c Class) bool { return c.ID == cid })
+		if err := replica.ImportBundle(ctx, broken); !errors.Is(err, ErrReference) {
+			t.Errorf("a bundle whose pool names an absent class = %v, want ErrReference", err)
+		}
+		if after, _ := replica.Settings().ConfigVersion(ctx); after != before {
+			t.Errorf("a refused bundle moved config_version %d -> %d", before, after)
+		}
+		if _, err := replica.DHCP().Class(ctx, cid); err != nil {
+			t.Errorf("a refused bundle still pruned class %d: %v", cid, err)
 		}
 	})
 }

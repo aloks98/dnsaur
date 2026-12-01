@@ -413,7 +413,7 @@ when none has ever loaded. That is a different fact from "not expiring
 soon", and conflating them would put an expiry warning on a fresh install.
 
 `sync` is **always present** and is the same object `GET /sync/status`
-answers on its own (§2.11 and §3.13). It rides here so the status panel can
+answers on its own (§2.11 and §3.14). It rides here so the status panel can
 show a failed pull or a stale replica without a second round trip (§6.3). An instance with no sync configured
 reads as `{"role": "main"}` and nothing else — the `omitempty` on every other
 field means a main with no replicas is exactly that one key.
@@ -1197,9 +1197,14 @@ DHCP on is a bootstrap change and a restart.
 | Endpoint | Success | Notes |
 |---|---|---|
 | `GET /dhcp/scopes` | 200 `DHCPScope[]` | ordered by id |
-| `POST /dhcp/scopes` | 201 the scope, `Location` | **400** the validator's own message, **409** `managed by <peer_url>` on a replica |
+| `POST /dhcp/scopes` | 201 the scope, `Location` | **400** the validator's own message, **409** `managed by <peer_url>` on a replica. A pool naming no class is **422** `pools[<i>]: no class with id <n>`; `pool_start`/`pool_end` are **422** `pools replaces pool_start and pool_end` here and on a `PATCH` |
 | `PATCH /dhcp/scopes/{id}` | 204 | a **merge** — every key the body omits keeps its value. `match_client_id` absent means *unchanged* here and *true* on a create |
-| `DELETE /dhcp/scopes/{id}` | 204 | its reservations go with it |
+| `DELETE /dhcp/scopes/{id}` | 204 | its reservations and pools go with it |
+| `GET /dhcp/classes` | 200 `DHCPClass[]` | ordered by id |
+| `POST /dhcp/classes` | 201 the class, `Location` | **400** the validator's own message, **409** a name already taken, ignoring case |
+| `GET /dhcp/classes/{id}` | 200 `DHCPClass` | |
+| `PATCH /dhcp/classes/{id}` | 204 | a merge; a list in the body replaces the stored one whole. **400** the validator's own message, **409** a taken name |
+| `DELETE /dhcp/classes/{id}` | 204 | **409** while any pool names it, in the store's words: `class "iot" is in use by 2 pools (Office, IoT)` |
 | `GET /dhcp/reservations` | 200 `DHCPReservation[]` | every scope's, ordered by id — the config is rendered from all of them at once |
 | `POST /dhcp/reservations` | 201 the reservation, `Location` | **404** `scope_id` names no scope, **409** a collision inside that scope |
 | `PATCH /dhcp/reservations/{id}` | 204 | a merge; **`scope_id` may not move** |
@@ -1210,7 +1215,7 @@ DHCP on is a bootstrap change and a restart.
 | `GET /dhcp/status` | 200 `DHCPStatus` | the one route that answers on a box with no engine |
 | `POST /dhcp/apply` | 200 `DHCPStatus` | re-render and `config-set` now |
 
-**Scopes and reservations are synced configuration** — the ids travel in the
+**Scopes, classes and reservations are synced configuration** — the ids travel in the
 bundle, so a scope means the same row on the main and on its replica — so
 every write to them is **409** `managed by <peer_url>` on a replica.
 `DELETE /dhcp/leases/{ip}` is the one exception and stays live there: a lease
@@ -1674,7 +1679,7 @@ was chosen at creation, and that one never slides. Token material is
 
 ### 3.11 DHCP
 
-Three entities and a status object. Scopes and reservations are rows dnsaur
+Four entities and a status object. Scopes, classes and reservations are rows dnsaur
 stores and syncs; a **lease is not a row** — it is read from the engine every
 `dhcp.lease_poll_seconds` and the table is replaced whole, so nothing about a
 lease survives a restart of either process.
@@ -1684,9 +1689,9 @@ lease survives a restart of either process.
 | Field | Type | Notes |
 |---|---|---|
 | `id` | int64 | travels in the sync bundle, so it names the same row on both boxes |
-| `name` | string | non-empty, unique |
+| `name` | string | non-empty, at most 63 characters, no control characters, unique |
 | `cidr` | string | an IPv4 prefix **in masked form**. Host bits set are refused rather than quietly masked. No two *enabled* scopes may overlap |
-| `pool_start`, `pool_end` | string | both inside `cidr`, `start <= end`, neither the network nor the broadcast address. Both may be empty **only** when `reservations_only` |
+| `pools` | `{id, scope_id, start, end, class_id}[]` | in order, **replaced whole** on every write; pool ids are the server's and change with it, so a write sends `{start, end, class_id}` only. Each is inclusive, inside `cidr`, `start <= end`, neither end the network or broadcast address, and no two overlap. At least one **unless** `reservations_only`. `class_id` **`0` = any client** not in a class that owns a pool in this scope; any other reserves the pool for that class's members |
 | `gateway` | string | option 3; `""` hands out no router. Must be inside `cidr` |
 | `dns_servers` | string | comma-separated, option 6, stored one entry per comma with a single space after it — what was typed is trimmed. **`""` is not "no DNS"** — it is the automatic answer, this box's address then its HA partner's, the same two in the same order on both boxes |
 | `domain` | string | option 15; a domain suffix like `home.lan` with **no trailing dot**, the same grammar the `dhcp.domain` setting it overrides is held to. `""` falls back to that setting |
@@ -1698,7 +1703,17 @@ lease survives a restart of either process.
 | `next_server`, `server_hostname`, `boot_file` | string | PXE's siaddr, sname (option 66, ≤63 bytes) and file (option 67, ≤127 bytes) |
 | `options` | `{code, hex}[]` | every code with no field of its own. A code the renderer already emits by name (1, 3, 6, 15, 42, 51, 54, 58, 59, 66, 67, 119, 121) is refused, so one code never has two answers |
 | `match_client_id` | bool | `false` keys a lease on the hardware address alone and ignores option 61 — what cloned VMs sharing a client id need. **Absent means `true` on a create and *unchanged* on a `PATCH`**, the one field where those differ |
-| `reservations_only` | bool | renders the subnet with no pool |
+| `reservations_only` | bool | renders the subnet with no pool; `pools` may then be empty |
+| `created_at`, `modified_at` | int64 | unix ms |
+
+**Class** — sorts clients by what they are; its options reach its members on the class's own pools.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | int64 | travels in the sync bundle, like a scope's |
+| `name` | string | 1–63 characters after trimming, unique ignoring case, no `'` or control characters, not `dnsaur-…` or one of Kea's own classes |
+| `matchers` | string[] | at least one; a client is a member when **any** matches. `vendor:<prefix>` against the start of option 60; `mac:<hex>` against the start of the hardware address, 1–6 bytes, stored lower-case |
+| `dns_servers`, `domain`, `domain_search`, `ntp_servers`, `static_routes`, `next_server`, `server_hostname`, `boot_file`, `options` | as on a scope | `""` / `[]` = **the scope's value** |
 | `created_at`, `modified_at` | int64 | unix ms |
 
 **Reservation** — a fixed address for one MAC inside one scope.
@@ -1733,9 +1748,55 @@ as `dhcp`.
 | `message` | string | the engine's own words — its refusal of the last `config-set`, or why it could not be reached. Cleared by the next render it accepts |
 | `table_age_seconds` | int64 | how stale the lease table is. An engine that stops answering keeps the table it last gave, which is still the truth about the segment |
 | `ha` | object or absent | `{mode, local_state, peer, remote_state, communication_interrupted, unacked_clients}`. **Absent on a single box**, and on an engine too old to know `status-get`'s HA block — a different fact from a pair that is not talking. `peer` is what the partner calls itself, as the engine talking to it reports the name, and is **absent** on an engine whose `status-get` does not carry one — so the status line has to read as "hot-standby" with no partner named, the same way it does for a box with no pair at all |
-| `scopes[]` | array | `{id, pool_size, leased}` per scope the last render saw. `leased` **may exceed** `pool_size` after a pool is shrunk: the engine keeps what it has already handed out until those leases expire |
+| `scopes[]` | array | `{id, pool_size, leased}` per scope the last render saw, **summed across its pools**. `leased` **may exceed** `pool_size` after a pool is shrunk: the engine keeps what it has already handed out until those leases expire |
 
-### 3.12 Never serialized
+### 3.12 Classes
+
+DHCP → Classes (`/dhcp/classes`) is the list of §3.11's class rows, with
+the pool counts computed client-side from `GET /dhcp/scopes` (every pool
+whose `class_id` is the class's id).
+
+| Column | Shows |
+|---|---|
+| `NAME` | the name, mono |
+| `MATCHERS` | the first two `kind:value` strings, comma-separated, then a muted `+N`; the cell's `title` is the full list |
+| `OPTIONS` | the set fields in this fixed order, joined by ` · `: `DNS <first>[ +N]` · `suffix <s>` · `search` · `NTP` · `routes N` · `PXE` · `opt N`. Nothing set is a muted `inherits scope` |
+| `POOLS` | `1 pool` / `N pools`; `0 pools` muted |
+| `ACTIONS` | Edit · Delete |
+
+Empty: `No classes yet`, one muted line, and `+ New class`. Row 2 of the
+chrome reads `N classes` (`0 classes` on empty).
+
+**The dialog** is the scope dialog's shell with two tabs, `Matchers` (the
+default) and `Client options`. Matchers holds the name and a mini-table of
+`KIND` (a select of `vendor`, `mac`) · `VALUE` (mono; placeholder
+`PXEClient:Arch:00007` for vendor, `a4:cf:12` for mac) · Remove, with
+`+ Add matcher` and the muted line `A client matches when any row matches.`
+A new class starts with one empty row. Rows are sent as `kind:value` and
+loaded by splitting on the first `:`; a mac value is lower-cased on the way
+out. A mac value that is not 1–6 whole hex octets marks its row live —
+3px `--destructive` inset, `aria-invalid`, and `Not a MAC prefix: <value>`
+on a `role="alert"` line — and **Save is disabled while one does**. A blank
+row is dropped; none left is `Add a matcher`. A server refusal naming
+`matchers[i]` lands on that row in the server's words and pulls Matchers
+into view; any other refusal is a toast.
+
+Client options is five sections, every field's placeholder `inherit`:
+NAMES & DNS (DNS servers, DNS suffix), NAMES & TIME (search list, NTP),
+ROUTING, PXE BOOT, GENERIC OPTIONS — the scope dialog's sections without
+Behaviour, and no Enabled switch.
+
+**Delete** is the standard confirm (`Delete this class?`) unless pools name
+the class. Then the title is `Delete class · <name>`, the body
+`In use by N pools in <scope names joined with " and ">. Remove it from
+those pools first.`, and the destructive action is disabled. The server's
+`409` is the backstop for a stale scope list: its text replaces the body and
+the action is disabled the same way.
+
+On a replica, New class, Edit and Delete are disabled beside `Managed by the
+main` (§6.4).
+
+### 3.13 Never serialized
 
 | Struct | Field |
 |---|---|
@@ -1747,7 +1808,7 @@ rule/list pattern, the parser's skipped-line count, and the query-log dropped
 count. Also note **there is no join returning a client or group *name* alongside
 a query row** — the UI must resolve `client_id` itself against `GET /clients`.
 
-### 3.13 Sync status
+### 3.14 Sync status
 
 One shape for both roles; read `role` first, since every other field is
 `omitempty` and a main with no replicas is `{"role": "main"}` and nothing
@@ -1956,7 +2017,7 @@ discarded on save, and lost its row error on the resync.
 
 ### 6.1 Replica mode: which controls are live
 
-Every screen reads `GET /resolver/status`'s `sync` block (§3.13) — already
+Every screen reads `GET /resolver/status`'s `sync` block (§3.14) — already
 held by the shell for the status panel, so this costs no request — and treats
 `role === "replica"` as "the write controls here are not this box's". The
 server refuses the write regardless (**409** `managed by <peer_url>`, §1);
@@ -2031,12 +2092,17 @@ to. The left column's line names the role, verbatim:
   answers one back, so the panel's whole lifetime is the mutation's — the ×
   clears it, a second `Add replica` replaces it, and leaving the page ends
   it.
-- One row per replica in a bordered 5-column table — `INSTANCE`,
-  `DNS ADDRESS`, `APPLIED` (as `v<version_applied>`), `LAST SEEN`, and a ghost **`Forget`**
+- One row per replica in a bordered 6-column table — `INSTANCE`,
+  `DNS ADDRESS`, `DHCP`, `APPLIED` (as `v<version_applied>`), `LAST SEEN`, and a ghost **`Forget`**
   per row
   sending `DELETE /sync/replicas/{instance_id}`. A `stale: true` entry is
   marked by its last-seen cell alone, in `--muted-foreground`: no badge, no
-  row tint. With none registered the band says `No replicas registered.`
+  row tint. `DHCP` reads `engine` when the replica's `dhcp` is true and
+  `no engine`, in `--muted-foreground`, when it is false. Under the table,
+  muted, `A replica without an engine is never the standby.` — only when
+  some replica has `dhcp: false` **and** this box runs DHCP (§6.4); a box
+  with no engine picks no standby, so the line would describe nothing. With
+  none registered the band says `No replicas registered.`
 
 A main is also any box that has not paired yet, so the band adds, below the
 registry: **`Peer URL`** (key `sync.peer_url`, placeholder
@@ -2205,12 +2271,12 @@ An unanswered status reads as "off", which is the answer that changes nothing.
 The *routes* stay mounted either way, so an old link to `/dhcp` lands on the
 screen that says the engine is gone rather than on the not-found page.
 
-Three screens, and each gets its own row-2 readout in the chrome, from the
+Four screens, and each gets its own row-2 readout in the chrome, from the
 query the page below already holds:
 
-> `<n> scopes · <leased> leased of <pool>` — `LIVE · every <n> s` — `<n> reservations · <n> scopes`
+> `<n> scopes · <leased> leased of <pool>` — `LIVE · every <n> s` — `<n> reservations · <n> scopes` — `<n> classes`
 
-Those three cells are **not uppercased** like the rest of the bar (the role
+Those four cells are **not uppercased** like the rest of the bar (the role
 chip is the other exception): they carry counts and an interval, and
 `every 10 s` shouted as `EVERY 10 S` reads as a unit nobody uses.
 
@@ -2242,6 +2308,28 @@ blank is **dropped** before validation — it is the row the `+` button
 appended — while a half-filled one is refused with the message on the field
 it is about and `aria-invalid` on it.
 
+**Network's Pools table** spans both form columns between Subnet and
+Gateway: `START` · `END` · `CLASS` · Remove per row, placeholders
+`10.0.0.100` / `10.0.0.199`, CLASS a select of `any` then the class names
+(sending `class_id`, `0` for any), `+ Add pool` under it and one muted line,
+`Ranges inside the subnet, no overlaps. A pool with a class serves only that
+class.` A new scope starts with one empty row. A row is checked as it is
+typed, once its addresses parse, and an invalid one gets the 3px
+`--destructive` inset rule, `aria-invalid` on both inputs and one of these on
+a full-width `role="alert"` line below it — **Save is disabled while any row
+shows one**:
+
+> `Not in subnet <cidr>` · `Start is after end` · `Overlaps <start> – <end>`
+> (the earlier row it overlaps) · `Unknown class <name>` (deleted elsewhere
+> while the dialog was open)
+
+A blank row is dropped like a blank route; with none left the table says
+`Add a pool` unless **Reservations only** is on. A server refusal that names
+`pools[i]` lands on the row it came from, in the server's words — an overlap
+on both rows it names — and pulls Network into view. The Scopes table's POOL cell is the first range plus a
+muted `+N more`; LEASED is `leased / pool_size` from the status, both summed
+across the scope's pools.
+
 **DHCP's three status facts** (§6.3's rows 6, 9 and 10) are derived from the
 same `dhcp` object and watched by the same trouble poll, so a row and the
 poll that clears it cannot drift apart:
@@ -2262,7 +2350,7 @@ being suppressed for it. Nothing stacks above the page any more, so there is
 no second copy to hide: the panel lists all three on the Scopes page exactly
 as it does everywhere else.
 
-**Replica mode.** Scopes and reservations are synced configuration, so the
+**Replica mode.** Scopes, classes and reservations are synced configuration, so the
 §6.1 rule applies unchanged: `Managed by the main` beside the disabled action,
 every read live.
 
@@ -2271,6 +2359,7 @@ every read live.
 | DHCP → Scopes | New scope, Edit, Delete, the per-row enabled switch, Add reservation, **Apply again** | the engine line, the pool numbers, the reservations links |
 | DHCP → Leases | **Reserve** | **Release**, and the whole table |
 | DHCP → Reservations | New reservation, Edit, Delete | the scope filter, and the whole table |
+| DHCP → Classes | New class, Edit, Delete | the whole table |
 
 `Release` is the one DHCP write that stays live on a replica, and the server
 agrees: a lease belongs to the engine rather than to the configuration, and
@@ -2419,6 +2508,7 @@ an inline script because the served CSP is `script-src 'self'` with no
 | DHCP → Scopes | `/dhcp` (the section's own first screen, not a redirect) |
 | DHCP → Leases | `/dhcp/leases` |
 | DHCP → Reservations | `/dhcp/reservations` (reads `?scope=<id>`) |
+| DHCP → Classes | `/dhcp/classes` (§3.12) |
 | Settings | `/settings` |
 | TSIG keys | `/tsig-keys` |
 | Account & security | `/account` |
@@ -2446,7 +2536,7 @@ an inline script because the served CSP is `script-src 'self'` with no
 
 The nav contains exactly the implemented leaf routes, in five groups
 (Monitor: Dashboard, Query Log · Filtering: Lists, Rules, Groups & Clients ·
-Zones: Zones · DHCP: Scopes, Leases, Reservations · System: Settings, TSIG
+Zones: Zones · DHCP: Scopes, Leases, Reservations, Classes · System: Settings, TSIG
 keys, Account) — there are no dead nav entries pointing at unbuilt screens.
 DHCP is the one group that is conditional rather than constant: it is dropped
 whole on an instance with no engine (§6.4), which is most of them. The group holding Zones is internally still

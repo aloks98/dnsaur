@@ -36,10 +36,7 @@ const (
 	defaultHAPort       = 8000
 )
 
-// dhcpLookupTimeout bounds the store reads behind the DNS stage's two
-// suppliers. They run on the poller's goroutine, immediately after a table
-// swap, so a store that has stopped answering costs that poll two seconds
-// rather than holding it.
+// dhcpLookupTimeout bounds the DNS stage’s scope refresh.
 const dhcpLookupTimeout = 2 * time.Second
 
 // RenderInput is App's half of dhcp.Inputs: everything the engine's
@@ -60,8 +57,13 @@ func (a *App) RenderInput(ctx context.Context) (dhcp.RenderInput, error) {
 	if err != nil {
 		return dhcp.RenderInput{}, err
 	}
+	classes, err := a.st.DHCP().Classes(ctx)
+	if err != nil {
+		return dhcp.RenderInput{}, err
+	}
 	in := dhcp.RenderInput{
 		Scopes:       scopes,
+		Classes:      classes,
 		Reservations: reservations,
 		Domain:       a.getSetting(ctx, dhcpDomainSetting),
 		LeaseSeconds: int(a.getInt(ctx, dhcpLeaseSetting, defaultLeaseSeconds)),
@@ -445,10 +447,7 @@ func (a *App) reconcileDHCP(ctx context.Context) {
 	}
 }
 
-// dhcpScopes and dhcpDomain are what the DNS stage names leases under
-// (§8.1). dhcp.Names calls them once when it is built and again on every
-// table swap, so they are reads of the two rows the table is keyed on rather
-// than anything the query path touches.
+// dhcpScopes supplies the subnets eligible for reverse DHCP lookups.
 func (a *App) dhcpScopes() []store.Scope {
 	ctx, cancel := context.WithTimeout(context.Background(), dhcpLookupTimeout)
 	defer cancel()
@@ -458,12 +457,6 @@ func (a *App) dhcpScopes() []store.Scope {
 		return nil
 	}
 	return scopes
-}
-
-func (a *App) dhcpDomain() string {
-	ctx, cancel := context.WithTimeout(context.Background(), dhcpLookupTimeout)
-	defer cancel()
-	return a.getSetting(ctx, dhcpDomainSetting)
 }
 
 // zoneHas is dhcp.ZoneCheck: a record an operator typed beats a name
