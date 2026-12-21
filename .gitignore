@@ -10,3 +10,4 @@
 *.db.bak-*
 *.db.part
 /dist/
+/.nexus-output/

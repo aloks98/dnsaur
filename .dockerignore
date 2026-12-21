@@ -5,6 +5,8 @@
 .gitignore
 .claude
 .forgejo
+.nexus-output
+/dist
 .golangci.yml
 docs
 **/node_modules

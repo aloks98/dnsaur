@@ -58,4 +58,4 @@ changelog:
 # use. One Dockerfile that both paths share beats a GoReleaser stanza plus a
 # second, quietly diverging one, so the image is built by
 # `docker buildx build --platform linux/amd64,linux/arm64 .` alongside the
-# GoReleaser run (see .forgejo/workflows/release.yml).
+# GoReleaser run (see scripts/nexus-release-build.sh).

@@ -1,0 +1,52 @@
+{
+  "schema": 2,
+  "workflow": "nexus-release.yaml",
+  "helperRevision": "3030ac062210acebd35e0b9c2c85d1c0c0237207",
+  "artifacts": [
+    {
+      "id": "image",
+      "kind": "oci",
+      "repository": "registry.nexus.e412.in/aloks98/dnsaur",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "id": "archive-linux-amd64",
+      "kind": "binary",
+      "file": "dnsaur_{version}_linux_amd64.tar.gz",
+      "platform": "linux/amd64"
+    },
+    {
+      "id": "deb-linux-amd64",
+      "kind": "binary",
+      "file": "dnsaur_{version}_linux_amd64.deb",
+      "platform": "linux/amd64"
+    },
+    {
+      "id": "rpm-linux-amd64",
+      "kind": "binary",
+      "file": "dnsaur_{version}_linux_amd64.rpm",
+      "platform": "linux/amd64"
+    },
+    {
+      "id": "archive-linux-arm64",
+      "kind": "binary",
+      "file": "dnsaur_{version}_linux_arm64.tar.gz",
+      "platform": "linux/arm64"
+    },
+    {
+      "id": "deb-linux-arm64",
+      "kind": "binary",
+      "file": "dnsaur_{version}_linux_arm64.deb",
+      "platform": "linux/arm64"
+    },
+    {
+      "id": "rpm-linux-arm64",
+      "kind": "binary",
+      "file": "dnsaur_{version}_linux_arm64.rpm",
+      "platform": "linux/arm64"
+    }
+  ]
+}

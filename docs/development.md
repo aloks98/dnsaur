@@ -73,8 +73,8 @@ shares the two build stages verbatim with `Dockerfile`:
 docker build -f Dockerfile.kea -t dnsaur-kea:local .
 ```
 
-Neither workflow builds it — `release.yml`'s image step is `Dockerfile`
-only, so this one is a local build for now.
+The Kea variant is a local build. Nexus Releaser publishes the standard
+image from `Dockerfile`.
 [`docs/configuration.md`](configuration.md#dhcp) covers running it, which
 needs host networking.
 
@@ -188,10 +188,25 @@ back, which is the point — it is load-bearing, not decoration.
 
 ## CI
 
-CI runs on Forgejo Actions (`.forgejo/workflows/ci.yml`), with GitHub
-serving as a passive mirror (no CI runs there — Forgejo is the source of
-truth for build status). Jobs, triggered on push to `main` and on pull
-requests:
+Forgejo Actions runs a small `changes` job on each PR and push to `main`.
+[`ci/changes.sh`](../ci/changes.sh) compares the full PR with its merge base
+or the push with its previous tip. Renames count at both paths. A missing
+comparison or a change to the CI workflow or filter runs every job.
+
+| Changed inputs | Jobs selected after `changes` |
+| --- | --- |
+| Documentation | None |
+| Nexus workflow, contract, script or GoReleaser config | Release file checks inside `changes` |
+| Dashboard code or dependencies | `web`, `e2e` |
+| Frontend unit tests, Vitest or oxlint/oxfmt config | `web` |
+| Go code, embedded API spec or database migrations | `checks`, `test`, `e2e` |
+| Go tests or fixtures | `checks`, `test` |
+| Shared upstream grammar fixture | `web`, `test` |
+| Go lint configuration | `checks` |
+| Kea CI configuration | `test-kea` |
+
+Changes to DHCP, `dnssrv`, storage or Go module files also select `test-kea`.
+Multiple changes select the union of their jobs.
 
 - **`web`** (runner label `tiny-no-docker`): checkout, Node 24 + pnpm
   setup, `pnpm lint`, `format:check`, `typecheck`, `pnpm test` (Vitest),
@@ -221,8 +236,9 @@ requests:
   container is always removed, and its log is printed either way — a
   failure here is usually something Kea said about the rendered config. See
   "A real Kea for the DHCP test" above.
-- **`e2e`** (runner label `medium`, needs `web`, `continue-on-error:
-  true`): checkout, Go + Node/pnpm setup, downloads `web-dist`, installs
+- **`e2e`** (runner label `medium`, `continue-on-error: true`): checkout,
+  Go + Node/pnpm setup, downloads `web-dist` or builds the dashboard locally
+  when the web job skipped, installs
   Chromium (`npx playwright install --with-deps chromium`), runs the
   Playwright smoke test (`web/e2e/smoke.spec.ts`) against a real built
   `dnsaur` binary, and always uploads `web/playwright-report` +
@@ -259,22 +275,37 @@ cd web && pnpm install && pnpm build && cd ..
 go run github.com/goreleaser/goreleaser/v2@v2.18.1 release --snapshot --clean --skip=publish
 ```
 
-**Nothing is published yet, on purpose.** Pushing a `v*` tag runs
-`.forgejo/workflows/release.yml`, which does exactly that snapshot build
-plus a `docker buildx build --platform linux/amd64,linux/arm64`, uploads the
-artifacts to the run and stops there. That keeps both configs honest — a
-broken one is red on the tag rather than on the first real release — while
-leaving the decision to publish, and where to, open. Turning it on means
-dropping `--snapshot --skip=publish`, giving the job a token, and adding a
-registry login and `--push` to the image step.
+### Publishing with Nexus Releaser
 
-The image is built by `docker buildx`, not by GoReleaser, and
-`.goreleaser.yaml` has no `dockers`/`dockers_v2` section. GoReleaser builds
-images in a temporary context holding only the release artifacts, so it can
-drive a Dockerfile that copies a prebuilt binary and nothing else — while
-`Dockerfile` builds the dashboard and the binary from source, which is what
-`docker build .` and CI use. One Dockerfile both paths share beats a
-GoReleaser stanza plus a second one that quietly diverges from it.
+[Nexus Releaser](https://releaser.nexus.e412.in) owns version selection,
+tags, release notes, and publication. The [release contract](../nexus-release.json)
+requires the six files above and one multi-architecture image at
+`registry.nexus.e412.in/aloks98/dnsaur:vX.Y.Z`.
+
+1. Configure Forgejo Actions secrets `NEXUS_PUBLISH_USERNAME` (`aloks98`)
+   and `NEXUS_PUBLISH_TOKEN` (a Forgejo token with `write:package` access).
+2. Add `aloks98/dnsaur` in Releaser, tracking `main`, or choose **Sync from
+   Forgejo**. The reviewed commit needs a successful `changes` push job.
+   Each of `web`, `checks`, `test` and `test-kea` must have passed or been
+   marked skipped by Forgejo. Missing results block publication.
+3. Prepare a draft or choose **Update draft to latest commit**. Review the
+   source, version, notes, destinations, [workflow](../.forgejo/workflows/nexus-release.yaml)
+   and [build script](../scripts/nexus-release-build.sh). Approve the configuration
+   on first use and whenever the contract or workflow changes.
+4. Choose **Release** in Releaser. It creates the tag and dispatches the
+   workflow at the reviewed commit. Wait for **Released** before using the
+   image or [Forgejo release assets](https://git.nexus.e412.in/aloks98/dnsaur/releases).
+
+The workflow verifies the pinned helper checksum. The helper checks the
+release plan, then runs the build script. GoReleaser packages the reserved
+version with its dashboard embedded. Buildx pushes a unique candidate from
+the same Dockerfile used locally. Nexus verifies the candidates, promotes
+the image, and attaches the packages and archives to the Forgejo release.
+Deployments are separate.
+
+For a failed attempt, keep the candidates and use the recovery action
+offered by Releaser. A retry uses the frozen source and version. Changes
+to the source or workflow need a new version.
 
 ## Commit and PR conventions
 

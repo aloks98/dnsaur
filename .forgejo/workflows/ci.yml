@@ -5,7 +5,45 @@ on:
   pull_request:
 
 jobs:
+  changes:
+    runs-on: tiny-no-docker
+    outputs:
+      web: ${{ steps.filter.outputs.web }}
+      checks: ${{ steps.filter.outputs.checks }}
+      test: ${{ steps.filter.outputs.test }}
+      kea: ${{ steps.filter.outputs.kea }}
+      e2e: ${{ steps.filter.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - id: filter
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -o pipefail
+          bash ci/changes.sh | tee -a "$GITHUB_OUTPUT"
+      - name: Check Nexus release files
+        if: steps.filter.outputs.release == 'true'
+        run: |
+          set -euo pipefail
+          bash -n scripts/nexus-release-build.sh
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const { readFileSync } = require('node:fs')
+          const config = require('./nexus-release.json')
+          assert.equal(config.schema, 2)
+          assert.equal(config.workflow, 'nexus-release.yaml')
+          assert.match(config.helperRevision, /^[0-9a-f]{40}$/)
+          const workflow = readFileSync('.forgejo/workflows/' + config.workflow, 'utf8')
+          const pin = workflow.match(/^\s*HELPER_REVISION:\s*(\S+)$/m)
+          assert.equal(pin?.[1], config.helperRevision)
+          NODE
+
   web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: tiny-no-docker
     steps:
       - uses: actions/checkout@v4
@@ -77,6 +115,8 @@ jobs:
   # dashboard assets (web/dist/.gitkeep alone satisfies the //go:embed), so a
   # frontend hiccup must never silently skip backend verification on a PR.
   checks:
+    needs: changes
+    if: needs.changes.outputs.checks == 'true'
     runs-on: tiny-no-docker
     steps:
       - uses: actions/checkout@v4
@@ -115,6 +155,8 @@ jobs:
 
   # Same as `checks`: no `needs: web`. No Go test asserts on real dist content.
   test:
+    needs: changes
+    if: needs.changes.outputs.test == 'true'
     runs-on: medium
     steps:
       - uses: actions/checkout@v4
@@ -161,6 +203,8 @@ jobs:
   # base, and a Dockerfile for it would be a second place to keep the
   # version honest.
   test-kea:
+    needs: changes
+    if: needs.changes.outputs.kea == 'true'
     runs-on: medium
     steps:
       - uses: actions/checkout@v4
@@ -212,7 +256,7 @@ jobs:
 
   # Playwright smoke test (web/e2e/smoke.spec.ts) against the real embedded
   # build: webServer (web/playwright.config.ts) builds the actual dnsaur
-  # binary over the web-dist artifact from the `web` job and runs it, then
+  # binary over the dashboard build and runs it, then
   # a browser drives first-run setup → login → add a DNS record → dark
   # mode persistence. Best-effort, not a merge gate — continue-on-error so
   # a runner without reliable network access to download Chromium (or any
@@ -221,7 +265,11 @@ jobs:
   # fallback (`pnpm test:e2e`) this mirrors.
   e2e:
     runs-on: medium
-    needs: web
+    needs: [changes, web]
+    if: >-
+      always() && needs.changes.result == 'success' &&
+      needs.changes.outputs.e2e == 'true' &&
+      (needs.web.result == 'success' || needs.web.result == 'skipped')
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
@@ -243,9 +291,14 @@ jobs:
         working-directory: web
         run: pnpm install --frozen-lockfile --store-dir ~/.pnpm-store
       - uses: actions/download-artifact@v3
+        if: needs.web.result == 'success'
         with:
           name: web-dist
           path: web/dist
+      - name: Build dashboard for backend-only changes
+        if: needs.web.result == 'skipped'
+        working-directory: web
+        run: pnpm build
       # Keyed on Playwright's own version, not on the lockfile hash. The
       # browser build is pinned to the Playwright release, so any other
       # dependency changing has no bearing on it — hashing the lockfile

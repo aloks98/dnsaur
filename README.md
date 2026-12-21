@@ -51,10 +51,7 @@ registrar. Until then a client that sets DO gets whatever signatures the
 upstream returned, subject to the cache: an answer cached for a DO=0 client
 is served without them.
 
-Nothing is published to a registry or a package repo yet — the Dockerfile
-and the deb/rpm build are in the repo and you run them yourself (see Quick
-start). What you no longer need is to hand-edit the database or shell out to
-curl for everyday admin: a React dashboard
+A React dashboard
 (`web/`, embedded into the `dnsaur` binary and served alongside the API —
 see [`docs/architecture.md`](docs/architecture.md)) covers first-run setup,
 live query monitoring, per-client blocklists/allowlists/rules, authoritative
@@ -66,10 +63,11 @@ client groups, filter lists, zones, and more are all scriptable over HTTP
 
 ## Quick start
 
-There are no published images and no packages to download yet, so all three
-paths build from this repo. The release config is in place and exercised on
-every tag ([`docs/development.md`](docs/development.md#release)), so
-publishing is a decision rather than a project.
+The instructions below build from source. For published versions, see
+[Forgejo releases](https://git.nexus.e412.in/aloks98/dnsaur/releases) for
+Linux amd64 and arm64 archives, DEB and RPM packages, checksums, and the
+versioned container image reference. See the [release guide](docs/development.md#release)
+for how Nexus Releaser builds and verifies them.
 
 ```sh
 git clone https://github.com/aloks98/dnsaur.git
