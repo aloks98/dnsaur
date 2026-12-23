@@ -512,6 +512,9 @@ function AccountIdentity() {
             <AvatarFallback>{initials}</AvatarFallback>
           </Avatar>
           <span className="truncate">{username ?? "Account"}</span>
+          {me.data?.role === "read" && (
+            <span className="text-xs text-muted-foreground">Read-only</span>
+          )}
         </DropdownMenuLabel>
       </DropdownMenuGroup>
       <DropdownMenuSeparator />

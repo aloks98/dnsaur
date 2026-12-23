@@ -38,6 +38,65 @@ Set `trusted_proxies` to the proxy addresses only. Have the proxy overwrite
 `X-Forwarded-Proto` and `X-Forwarded-For` for secure cookies and client
 identification. Disable buffering for `/api/v1/queries/tail`.
 
+## OpenID Connect
+
+Register a confidential web client with authorization code flow and PKCE
+(S256). Use the public dashboard origin plus `/api/v1/auth/oidc/callback`
+as the redirect URI. Use HTTPS outside loopback and preserve the Host
+header [behind a proxy](#behind-a-reverse-proxy).
+
+For an empty database, configure the environment before first start.
+This example skips public setup and signs in operators as admins and
+viewers as read-only users.
+
+```dotenv
+DNSAUR_OIDC_ENABLED=true
+DNSAUR_OIDC_ISSUER=https://id.example.net/realms/home
+DNSAUR_OIDC_DASHBOARD_URL=https://dns.example.net
+DNSAUR_OIDC_CLIENT_ID=dnsaur
+DNSAUR_OIDC_CLIENT_SECRET=replace-with-client-secret
+DNSAUR_OIDC_AUTO_PROVISION=true
+DNSAUR_OIDC_ALLOWED_GROUPS=operators,viewers
+DNSAUR_OIDC_ADMIN_GROUPS=operators
+```
+
+**Settings → Single sign-on → Configure OIDC** exposes the same fields.
+Environment values lock individual fields until removed and restarted.
+An environment secret locks the issuer once configured. To switch providers,
+set both variables together. Replace a dashboard secret when changing issuer.
+Policy changes revoke this node’s SSO sessions.
+
+Confirm edits with your local password or as an OIDC admin with a signed
+`auth_time` from the last ten minutes. Use **Sign in again** after a restart
+or when the provider session is older. This requests `max_age=0` and
+`prompt=login`. Create a local fallback before changing providers or
+removing your own admin access.
+
+| Additional variable | Purpose |
+| --- | --- |
+| `DNSAUR_OIDC_ALLOWED_EMAILS`, `DNSAUR_OIDC_ADMIN_EMAILS` | Verified email addresses |
+| `DNSAUR_OIDC_ALLOWED_SUBJECTS`, `DNSAUR_OIDC_ADMIN_SUBJECTS` | Exact subject IDs (`sub`) |
+| `DNSAUR_OIDC_GROUPS_CLAIM` | ID token claim containing a string array, default `groups` |
+| `DNSAUR_OIDC_SCOPES` | Extra scopes requested from the provider. dnsaur requests `openid` and adds `email` for email rules. |
+| `DNSAUR_OIDC_SESSION_HOURS` | Fixed session lifetime, 1–720 hours, default 8 |
+
+- Supply comma-separated lists. If any allowed list is set, everyone must
+  match at least one allowed entry. Admin rules grant write access. With
+  no allowed lists, only matching admins can sign in. Empty rules deny all.
+- Map claims into the ID token and enforce MFA at the provider. Each issuer
+  and subject pair gets a separate account. Auto-provisioning defaults to
+  true. Set it to false to admit existing accounts only.
+- Configure each HA node separately. Secrets entered in Settings stay in
+  its database and backups. Logout ends only the dnsaur session.
+
+### Local fallback
+
+Before relying on SSO, create a separate account under **Configure OIDC →
+Local fallback** or set both `DNSAUR_LOCAL_ADMIN_USERNAME` and
+`DNSAUR_LOCAL_ADMIN_PASSWORD` at startup. These seed the first local admin
+once. Remove the seed credentials after setup. Changing them never resets
+an existing account. Local login supports TOTP and API token creation.
+
 ## Database-managed settings
 
 Use **Settings** or [`PUT /api/v1/settings`](api.md). Values are strings.

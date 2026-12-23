@@ -6,13 +6,16 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
 type sqlStore struct {
-	db      *sql.DB
-	dialect string
-	hub     notifyHub
+	db           *sql.DB
+	dialect      string
+	hub          notifyHub
+	revocationMu sync.Mutex
+	revoked      chan struct{}
 }
 
 func (s *sqlStore) Close() error                   { return s.db.Close() }

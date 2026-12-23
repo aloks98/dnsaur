@@ -57,6 +57,7 @@ disrupt a connected client.
   [TLS files](configuration.md#encrypted-serving) before enabling them.
 - **Sync** shows the peer, applied version and last pull. Edit shared
   settings on the main. See [pairing and recovery](configuration.md#setting-up-a-pair).
+- **Single sign-on** configures [OIDC](configuration.md#openid-connect) on this node. An OIDC administrator can add a separate [local fallback](configuration.md#local-fallback).
 - **Account & security** lets you change the password, enable TOTP, revoke
   sessions and create scoped tokens. Copy each token when you create it.
 

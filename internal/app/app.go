@@ -188,6 +188,13 @@ func New(ctx context.Context, cfg *config.Config, version string) (*App, error) 
 	if err != nil {
 		return nil, err
 	}
+	if cfg.LocalAdminUsername != "" {
+		err := auth.New(st.Users(), st.Tokens()).CreateAdmin(ctx, cfg.LocalAdminUsername, cfg.LocalAdminPassword)
+		if err != nil && !errors.Is(err, auth.ErrSetupDone) {
+			_ = st.Close()
+			return nil, fmt.Errorf("create local administrator: %w", err)
+		}
+	}
 	if err := st.Settings().SeedDefaults(ctx, defaultSettings()); err != nil {
 		return nil, err
 	}
@@ -643,7 +650,8 @@ func (a *App) Start(ctx context.Context) error {
 	}
 
 	deps := api.Deps{
-		Store: a.st, Auth: auth.New(a.st.Users(), a.st.Tokens()),
+		OIDCEnv: a.cfg.OIDCEnv,
+		Store:   a.st, Auth: auth.New(a.st.Users(), a.st.Tokens()),
 		Engine: a.engine, Reloader: a, Logger: a.logger, Refresher: a.refresher,
 		ZoneRefresher: a.zoneRefresh,
 		// a, again: App is what knows the ladder fell to plaintext defaults.
@@ -663,6 +671,10 @@ func (a *App) Start(ctx context.Context) error {
 		deps.LeaseHostname = a.leaseHostname
 	}
 	apiSrv := api.New(deps)
+	if err := apiSrv.ReconcileOIDCSessions(ctx); err != nil {
+		stopWhatStarted()
+		return fmt.Errorf("reconcile OIDC sessions: %w", err)
+	}
 	ln, err := net.Listen("tcp", a.cfg.HTTPListen)
 	if err != nil {
 		stopWhatStarted()

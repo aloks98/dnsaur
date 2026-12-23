@@ -5,14 +5,15 @@ info:
   description: >
     REST API for the dnsaur DNS/DHCP server. All paths are prefixed
     /api/v1. Authenticate with either the dnsaur_session cookie (set by
-    POST /auth/login) or an Authorization: Bearer <token> API token
+    POST /auth/login or GET /auth/oidc/callback) or an Authorization: Bearer <token> API token
     (see /tokens). API tokens may have scope "read" (GET/HEAD only) or
-    "write" (all methods); the session cookie always has full access.
+    "write". OIDC sessions have admin or read-only access. Read-only sessions
+    may also log out. Password, TOTP and API token creation require a local account.
     A read-scoped token used for a POST/PUT/PATCH/DELETE request is
     rejected with 403 {"error": "read-only token"} — see the 403
     response documented on each mutating operation below. Scope is
-    enforced by method, with one exception on the read side: a
-    read-scoped token gets TSIG secrets redacted (see the TSIGKey
+    enforced by method. Read-only access excludes OIDC settings and
+    redacts TSIG secrets (see the TSIGKey
     schema's secret_redacted field), because a GET that returns a
     signing credential in the clear is not something "read-only"
     should cover. The Authorization scheme name is matched
@@ -70,7 +71,7 @@ components:
       type: apiKey
       in: cookie
       name: dnsaur_session
-      description: Session cookie set by POST /auth/login. HttpOnly, SameSite=Strict.
+      description: Session cookie set on local or OIDC login. HttpOnly, SameSite=Strict.
     bearerAuth:
       type: http
       scheme: bearer
@@ -1118,6 +1119,8 @@ paths:
                 type: object
                 properties:
                   setup_required: { type: boolean }
+                  oidc_enabled: { type: boolean }
+                  local_enabled: { type: boolean }
         "503":
           description: storage unavailable
           content:
@@ -1164,6 +1167,115 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+
+  /auth/oidc/start:
+    get:
+      tags: [Auth]
+      security: []
+      summary: Start OIDC authorization with PKCE
+      parameters:
+        - in: query
+          name: reauth
+          description: Set to 1 to require fresh provider authentication and return to Settings.
+          schema: { type: string, enum: ["1"] }
+      responses:
+        "302": { description: Redirect to the issuer and set a five-minute browser cookie }
+        "303": { description: Return to local login on failure }
+  /auth/oidc/callback:
+    get:
+      tags: [Auth]
+      security: []
+      summary: Exchange a browser-bound code for a dashboard session
+      parameters:
+        - { in: query, name: state, required: true, schema: { type: string } }
+        - { in: query, name: code, schema: { type: string } }
+        - { in: query, name: error, schema: { type: string } }
+        - { in: query, name: iss, schema: { type: string } }
+      responses:
+        "303": { description: Return to the dashboard on success or local login on failure }
+  /settings/local-admin:
+    put:
+      tags: [Settings]
+      security: [{ cookieAuth: [] }]
+      summary: Create the local fallback from a recent OIDC admin session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string, format: password, minLength: 8 }
+      responses:
+        "204": { description: Local admin created }
+        "400": { description: Invalid credentials }
+        "401": { description: Authentication required }
+        "403": { description: Recent OIDC administrator session required }
+        "409": { description: Local admin exists }
+        "429": { description: Too many attempts }
+        "503": { description: Storage unavailable }
+  /settings/oidc:
+    get:
+      tags: [Settings]
+      summary: Effective OIDC settings for this instance
+      responses:
+        "200":
+          description: Environment overrides are locked. The secret is omitted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  values: { type: object, additionalProperties: { type: string } }
+                  locked: { type: array, items: { type: string } }
+                  has_secret: { type: boolean }
+                  has_local_admin: { type: boolean }
+        "403": { description: Administrator access required }
+        "401": { description: Authentication required }
+        "503": { description: Settings unavailable }
+    put:
+      tags: [Settings]
+      security: [{ cookieAuth: [] }]
+      summary: Update local OIDC settings atomically
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [values]
+              description: Local users must supply current_password. OIDC admins need a signed auth_time within ten minutes.
+              properties:
+                current_password: { type: string, format: password }
+                values:
+                  type: object
+                  description: Omitted fields keep their current values.
+                  additionalProperties: false
+                  properties:
+                    enabled: { type: string, enum: ["true", "false"] }
+                    issuer: { type: string }
+                    client_id: { type: string }
+                    client_secret: { type: string, writeOnly: true }
+                    dashboard_url: { type: string }
+                    auto_provision: { type: string, enum: ["true", "false"] }
+                    allowed_groups: { type: string }
+                    allowed_emails: { type: string }
+                    allowed_subjects: { type: string }
+                    admin_groups: { type: string }
+                    admin_emails: { type: string }
+                    admin_subjects: { type: string }
+                    scopes: { type: string }
+                    groups_claim: { type: string }
+                    session_hours: { type: string, default: "8" }
+      responses:
+        "204": { description: Settings saved }
+        "400": { description: Invalid password or settings }
+        "401": { description: Authentication required }
+        "403": { description: Dashboard session required }
+        "429": { description: Too many attempts }
+        "503": { description: Settings unavailable }
 
   /auth/login:
     post:
@@ -1343,6 +1455,8 @@ paths:
                   id: { type: integer, format: int64 }
                   username: { type: string }
                   totp_enabled: { type: boolean }
+                  role: { type: string, enum: [admin, read] }
+                  auth_method: { type: string, enum: [local, oidc] }
         "401":
           description: authentication required
           content:

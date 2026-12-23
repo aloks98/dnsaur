@@ -18,7 +18,7 @@ import {
   type ZoneFileDiff,
   type ZoneRecordChange,
 } from "../../hooks/use-zones";
-import { useManagedBy } from "../../hooks/use-sync";
+import { useSharedReadOnly } from "../../hooks/use-sync";
 import { formatBytes } from "../../lib/format";
 
 /** Cap the number of visible rows in each diff group. */
@@ -188,7 +188,7 @@ export function ZoneFileActions({ zone }: { zone: Zone }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const exportFile = useExportZoneFile();
   const importFile = useImportZoneFile();
-  const managedBy = useManagedBy();
+  const sharedReadOnly = useSharedReadOnly();
   /** Invalidate pending results when the dialog closes or a newer request starts. */
   const requestToken = useRef(0);
 
@@ -205,7 +205,7 @@ export function ZoneFileActions({ zone }: { zone: Zone }) {
    */
   // Import rewrites the whole record set, so on a replica it is the main's
   // — while export stays offered, because reading is never refused.
-  const canImport = zone.type === "primary" && managedBy === "";
+  const canImport = zone.type === "primary" && !sharedReadOnly;
 
   // A dry run or a commit is actually on the wire.
   const requestInFlight = phase.kind === "checking" || importFile.isPending;

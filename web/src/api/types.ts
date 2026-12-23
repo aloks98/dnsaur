@@ -1,4 +1,6 @@
 export interface MeResponse {
+  role?: "read" | "admin";
+  auth_method?: "local" | "oidc";
   id: number;
   username: string;
   totp_enabled: boolean;
@@ -6,6 +8,8 @@ export interface MeResponse {
 
 export interface SetupState {
   setup_required: boolean;
+  oidc_enabled?: boolean;
+  local_enabled?: boolean;
 }
 
 export interface HealthStatus {

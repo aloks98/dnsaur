@@ -41,7 +41,7 @@ import {
   useUpdateTSIGKey,
 } from "../hooks/use-tsig-keys";
 import { useZones } from "../hooks/use-zones";
-import { useManagedBy } from "../hooks/use-sync";
+import { useSharedReadOnly } from "../hooks/use-sync";
 import { ManagedNotice } from "../components/managed-notice";
 import { StaleDataAlert } from "../components/stale-data-alert";
 import { aclKeyNames } from "../lib/acl";
@@ -552,7 +552,7 @@ export function TSIGKeys() {
   const deleteKey = useDeleteTSIGKey();
   // Keys travel in the bundle, secrets included, so on a replica they are the main's
   // to author.
-  const managedBy = useManagedBy();
+  const sharedReadOnly = useSharedReadOnly();
 
   /**
    * Count key usage across secondary transfers, transfer ACLs and NOTIFY targets
@@ -649,7 +649,7 @@ export function TSIGKeys() {
           icon={<KeyRound />}
           title="No TSIG keys yet."
           action={
-            <Button type="button" size="sm" disabled={managedBy !== ""} onClick={openCreate}>
+            <Button type="button" size="sm" disabled={sharedReadOnly} onClick={openCreate}>
               <Plus />
               New key
             </Button>
@@ -685,7 +685,7 @@ export function TSIGKeys() {
             onDelete={() => setDeletingId(tsigKey.id)}
             // On a replica for the same reason as while another row is
             // being written: these are not the thing to click.
-            dimActions={busy || managedBy !== ""}
+            dimActions={busy || sharedReadOnly}
           />
         )}
         {deletingId === tsigKey.id && (
@@ -708,9 +708,9 @@ export function TSIGKeys() {
           {keys.data ? countLabel(keys.data.length) : ""}
         </span>
         <div className="ml-auto flex items-center gap-3">
-          {managedBy !== "" && <ManagedNotice />}
+          {sharedReadOnly && <ManagedNotice />}
           {!addOpen && (
-            <Button type="button" size="sm" disabled={managedBy !== ""} onClick={openCreate}>
+            <Button type="button" size="sm" disabled={sharedReadOnly} onClick={openCreate}>
               <Plus />
               New key
             </Button>

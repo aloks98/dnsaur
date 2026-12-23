@@ -128,3 +128,7 @@ export function useSetupSignIn() {
     mutationFn: (v: { username: string; password: string }) => api.post("/auth/login", v),
   });
 }
+
+export function useReadOnly() {
+  return useMe().data?.role === "read";
+}

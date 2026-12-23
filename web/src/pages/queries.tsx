@@ -40,6 +40,7 @@ import { StaleDataAlert } from "../components/stale-data-alert";
 import { useClients } from "../hooks/use-clients";
 import { useGroups } from "../hooks/use-groups";
 import { useSettings } from "../hooks/use-settings";
+import { useSharedReadOnly } from "../hooks/use-sync";
 import { useAddRule, useRules, useLists } from "../hooks/use-filters";
 import {
   DEFAULT_SEARCH_LIMIT,
@@ -1109,6 +1110,7 @@ export function QueryLog() {
   const rulesById = useMemo(() => new Map((rules.data ?? []).map((r) => [r.id, r])), [rules.data]);
   const listsById = useMemo(() => new Map((lists.data ?? []).map((l) => [l.id, l])), [lists.data]);
 
+  const sharedReadOnly = useSharedReadOnly();
   const { mutate: addRule } = useAddRule();
   const [rowStatus, setRowStatus] = useState<Record<string, RowStatus>>({});
 
@@ -1332,8 +1334,8 @@ export function QueryLog() {
             ruleLoading={rules.isPending || rules.isFetching}
             list={selected && selected.list_id > 0 ? listsById.get(selected.list_id) : undefined}
             status={selectedKey === null ? undefined : rowStatus[selectedKey]}
-            actionsDisabled={clientsUnavailable}
-            actionsDisabledReason={actionsDisabledReason}
+            actionsDisabled={clientsUnavailable || sharedReadOnly}
+            actionsDisabledReason={sharedReadOnly ? "Rules are read-only" : actionsDisabledReason}
             onClose={onClearSelection}
             onQuickRule={quickRule}
             onCopy={copyRow}

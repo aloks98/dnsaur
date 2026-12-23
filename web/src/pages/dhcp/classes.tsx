@@ -44,7 +44,7 @@ import {
   useUpdateClass,
   type ClassInput,
 } from "../../hooks/use-dhcp";
-import { useManagedBy } from "../../hooks/use-sync";
+import { useSharedReadOnly } from "../../hooks/use-sync";
 import { ManagedNotice } from "../../components/managed-notice";
 import { StaleDataAlert } from "../../components/stale-data-alert";
 import { ConfirmDeleteDialog } from "../dialogs";
@@ -462,7 +462,7 @@ export function DHCPClasses() {
   const classes = useClasses();
   const scopes = useScopes().data;
   const usage = classUsage(scopes);
-  const managed = useManagedBy() !== "";
+  const managed = useSharedReadOnly();
   const deleteClass = useDeleteClass();
 
   const [dialogFor, setDialogFor] = useState<DHCPClass | null | undefined>(undefined);

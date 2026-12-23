@@ -30,7 +30,7 @@ import { ApiError } from "../../api/client";
 import type { Rule } from "../../api/types";
 import { useAddRule, useDeleteRule, useRules } from "../../hooks/use-filters";
 import { useGroups } from "../../hooks/use-groups";
-import { useManagedBy } from "../../hooks/use-sync";
+import { useSharedReadOnly } from "../../hooks/use-sync";
 import { ManagedNotice } from "../../components/managed-notice";
 import { StaleDataAlert } from "../../components/stale-data-alert";
 import { DEFAULT_GROUP_ID } from "../../lib/query-rows";
@@ -302,7 +302,7 @@ export function RulesTab() {
 
   const rules = useRules(groupId);
   const deleteRule = useDeleteRule();
-  const managedBy = useManagedBy();
+  const sharedReadOnly = useSharedReadOnly();
   const [deleteTarget, setDeleteTarget] = useState<Rule | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -365,7 +365,7 @@ export function RulesTab() {
           <Button
             type="button"
             size="sm"
-            disabled={managedBy !== ""}
+            disabled={sharedReadOnly}
             onClick={() => setAddOpen(true)}
           >
             <Plus />
@@ -418,7 +418,7 @@ export function RulesTab() {
             size="sm"
             variant="ghost"
             aria-label={`Delete rule ${rule.pattern}`}
-            disabled={managedBy !== ""}
+            disabled={sharedReadOnly}
             onClick={() => setDeleteTarget(rule)}
           >
             Delete
@@ -471,12 +471,12 @@ export function RulesTab() {
         </div>
         <div className="ml-auto flex items-center gap-3">
           <MatchOrderPopover />
-          {managedBy !== "" && <ManagedNotice />}
+          {sharedReadOnly && <ManagedNotice />}
           {!addOpen && (
             <Button
               type="button"
               size="sm"
-              disabled={managedBy !== ""}
+              disabled={sharedReadOnly}
               onClick={() => setAddOpen(true)}
             >
               <Plus />

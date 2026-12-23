@@ -45,7 +45,9 @@ import { ApiError } from "../api/client";
 import type { Settings } from "../api/types";
 import { useBackup, useSettings, useUpdateSetting } from "../hooks/use-settings";
 import { useDHCPEnabled } from "../hooks/use-dhcp";
+import { useReadOnly } from "../hooks/use-auth";
 import { useManagedBy } from "../hooks/use-sync";
+import { OIDCDialog } from "../components/oidc-settings";
 import { ManagedNotice } from "../components/managed-notice";
 import { ProtocolsField } from "../components/protocols-field";
 import { StaleDataAlert } from "../components/stale-data-alert";
@@ -910,6 +912,8 @@ function SaveBar({
 // --- form ------------------------------------------------------------------
 
 function SettingsForm({ settings }: { settings: Settings }) {
+  const viewer = useReadOnly();
+  const [oidcOpen, setOIDCOpen] = useState(false);
   const updateSetting = useUpdateSetting();
   const managedBy = useManagedBy();
   // Off the status the shell already holds, so the band's absence costs no
@@ -1079,70 +1083,91 @@ function SettingsForm({ settings }: { settings: Settings }) {
         />
 
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {SETTING_GROUPS.filter((group) => !group.needsDHCP || dhcpEnabled).map((group) => {
-            const restart = groupNeedsRestart(group);
-            // A synced key on a replica belongs to the main, so the row is shown
-            // with its value and none of its controls.
-            const body = group.render
-              ? group.render(form.control)
-              : group.fields.map((field) =>
-                  managedBy !== "" && !isLocalKey(field.key) ? (
-                    <fieldset key={field.key} disabled className="contents">
-                      <SettingRow field={field} control={form.control} />
-                    </fieldset>
-                  ) : (
-                    <SettingRow key={field.key} field={field} control={form.control} />
-                  ),
-                );
-            return (
-              <section
-                key={group.title}
-                // The top bar's replica chip links to /settings#sync; every
-                // band gets one by the same rule rather than Sync alone
-                // getting a special case.
-                id={group.title.toLowerCase().replace(/\s+/g, "-")}
-                className={cn(
-                  "grid grid-cols-[288px_1fr] border-b border-border",
-                  restart && "bg-warning/4",
-                )}
-              >
-                <div
+          <fieldset disabled={viewer} className="contents">
+            {SETTING_GROUPS.filter((group) => !group.needsDHCP || dhcpEnabled).map((group) => {
+              const restart = groupNeedsRestart(group);
+              // A synced key on a replica belongs to the main, so the row is shown
+              // with its value and none of its controls.
+              const body = group.render
+                ? group.render(form.control)
+                : group.fields.map((field) =>
+                    managedBy !== "" && !isLocalKey(field.key) ? (
+                      <fieldset key={field.key} disabled className="contents">
+                        <SettingRow field={field} control={form.control} />
+                      </fieldset>
+                    ) : (
+                      <SettingRow key={field.key} field={field} control={form.control} />
+                    ),
+                  );
+              return (
+                <section
+                  key={group.title}
+                  // The top bar's replica chip links to /settings#sync; every
+                  // band gets one by the same rule rather than Sync alone
+                  // getting a special case.
+                  id={group.title.toLowerCase().replace(/\s+/g, "-")}
                   className={cn(
-                    "flex flex-col items-start gap-2 border-r border-border p-5",
-                    restart && "shadow-[inset_3px_0_0_var(--warning)]",
+                    "grid grid-cols-[288px_1fr] border-b border-border",
+                    restart && "bg-warning/4",
                   )}
                 >
-                  <h2 className="font-heading text-base font-semibold">{group.title}</h2>
-                  {/* The distinction this page exists to make legible: a
+                  <div
+                    className={cn(
+                      "flex flex-col items-start gap-2 border-r border-border p-5",
+                      restart && "shadow-[inset_3px_0_0_var(--warning)]",
+                    )}
+                  >
+                    <h2 className="font-heading text-base font-semibold">{group.title}</h2>
+                    {/* The distinction this page exists to make legible: a
                       value that takes effect on save, versus one that sits
                       in the database until the process restarts. */}
-                  <Badge variant={restart ? "warning-light" : "success-light"}>
-                    {restart ? "Needs a restart" : "Applies instantly"}
-                  </Badge>
-                  <p className="text-xs text-pretty text-muted-foreground">{group.description}</p>
+                    <Badge variant={restart ? "warning-light" : "success-light"}>
+                      {restart ? "Needs a restart" : "Applies instantly"}
+                    </Badge>
+                    <p className="text-xs text-pretty text-muted-foreground">{group.description}</p>
+                  </div>
+                  <div
+                    className={cn(
+                      group.render
+                        ? "flex flex-col gap-3 px-5 py-4"
+                        : cn(
+                            "grid items-start gap-5 p-5",
+                            group.fields.length >= 4
+                              ? "sm:grid-cols-4"
+                              : group.fields.length > 1
+                                ? "sm:grid-cols-2"
+                                : "max-w-sm",
+                          ),
+                    )}
+                  >
+                    {body}
+                  </div>
+                </section>
+              );
+            })}
+          </fieldset>
+          {!viewer && (
+            <>
+              <section id="oidc" className="grid grid-cols-[288px_1fr] border-b border-border">
+                <div className="flex flex-col gap-2 border-r border-border p-5">
+                  <h2 className="font-heading text-base font-semibold">Single sign-on</h2>
+                  <p className="text-xs text-pretty text-muted-foreground">
+                    Configure OpenID Connect for this instance. Local login remains available.
+                  </p>
                 </div>
-                <div
-                  className={cn(
-                    group.render
-                      ? "flex flex-col gap-3 px-5 py-4"
-                      : cn(
-                          "grid items-start gap-5 p-5",
-                          group.fields.length >= 4
-                            ? "sm:grid-cols-4"
-                            : group.fields.length > 1
-                              ? "sm:grid-cols-2"
-                              : "max-w-sm",
-                        ),
-                  )}
-                >
-                  {body}
+                <div className="flex items-center px-5 py-4">
+                  <Button type="button" variant="outline" onClick={() => setOIDCOpen(true)}>
+                    Configure OIDC
+                  </Button>
                 </div>
               </section>
-            );
-          })}
-          <BackupBand />
+              <BackupBand />
+            </>
+          )}
         </div>
       </form>
+
+      {oidcOpen && <OIDCDialog close={() => setOIDCOpen(false)} />}
 
       {/* The question, and only the question — what would be lost is on the
           bar above, and the two buttons are the two answers. */}

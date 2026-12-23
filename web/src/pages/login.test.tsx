@@ -157,3 +157,32 @@ test("409 (no admin account yet) surfaces a message pointing at first-run setup"
   expect(screen.getByRole("button", { name: /go to setup/i })).toBeInTheDocument();
   expect(errorSpy).not.toHaveBeenCalled();
 });
+
+test("OIDC failure keeps both single sign-on and local credentials available", async () => {
+  server.use(
+    http.get("/api/v1/auth/me", () => HttpResponse.json({}, { status: 401 })),
+    http.get("/api/v1/setup", () =>
+      HttpResponse.json({ setup_required: false, oidc_enabled: true }),
+    ),
+  );
+  renderWithProviders(<App />, { route: "/?oidc=failed" });
+  expect(await screen.findByRole("link", { name: "Sign in with SSO" })).toHaveAttribute(
+    "href",
+    "/api/v1/auth/oidc/start",
+  );
+  expect(screen.getByText(/single sign-on failed/i)).toBeVisible();
+  expect(screen.getByLabelText(/^password$/i)).toBeInTheDocument();
+});
+
+test("OIDC-only deployment skips setup until the admin adds a local fallback", async () => {
+  server.use(
+    http.get("/api/v1/auth/me", () => HttpResponse.json({}, { status: 401 })),
+    http.get("/api/v1/setup", () =>
+      HttpResponse.json({ setup_required: false, oidc_enabled: true, local_enabled: false }),
+    ),
+  );
+  renderWithProviders(<App />);
+  expect(await screen.findByRole("link", { name: "Sign in with SSO" })).toBeVisible();
+  expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument();
+  expect(screen.queryByText(/get started/i)).not.toBeInTheDocument();
+});

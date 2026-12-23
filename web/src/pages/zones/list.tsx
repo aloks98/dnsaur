@@ -1,3 +1,4 @@
+import { useReadOnly } from "../../hooks/use-auth";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import {
@@ -62,7 +63,7 @@ import {
   useZones,
 } from "../../hooks/use-zones";
 import { useTSIGKeys } from "../../hooks/use-tsig-keys";
-import { useManagedBy } from "../../hooks/use-sync";
+import { useSharedReadOnly } from "../../hooks/use-sync";
 import { ManagedNotice } from "../../components/managed-notice";
 import { StaleDataAlert } from "../../components/stale-data-alert";
 import { relativeTime } from "../../lib/format";
@@ -645,8 +646,9 @@ function ZoneRow({
   const warning = pullWarning(zone);
   // Zone *definitions* travel in the bundle, so on a replica clone, enable, disable
   // and delete are the main's.
-  const managedBy = useManagedBy();
+  const sharedReadOnly = useSharedReadOnly();
   const pullVerb = pullVerbFor(zone);
+  const viewer = useReadOnly();
   const refreshZone = useRefreshZone();
   const updateZone = useUpdateZone();
   const fetches = zone.type === "stub";
@@ -763,7 +765,10 @@ function ZoneRow({
                 {/* Only secondary and stub zones have a master to refresh from. */}
                 {pullsFromAMaster(zone.type) && (
                   <>
-                    <DropdownMenuItem onClick={onPullNow} disabled={refreshZone.isPending}>
+                    <DropdownMenuItem
+                      onClick={onPullNow}
+                      disabled={viewer || refreshZone.isPending}
+                    >
                       {refreshZone.isPending ? pullVerb.retrying : pullVerb.retry}
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
@@ -773,13 +778,13 @@ function ZoneRow({
                     the same hosts, the same ACL, the same notify targets.
                     The server does the copying (POST /zones/{id}/clone) —
                     this only asks for the one value a copy cannot inherit. */}
-                <DropdownMenuItem disabled={managedBy !== ""} onClick={onClone}>
+                <DropdownMenuItem disabled={sharedReadOnly} onClick={onClone}>
                   Clone
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onClick={onToggleEnabled}
-                  disabled={updateZone.isPending || managedBy !== ""}
+                  disabled={updateZone.isPending || sharedReadOnly}
                 >
                   {zone.enabled ? "Disable" : "Enable"}
                 </DropdownMenuItem>
@@ -789,7 +794,7 @@ function ZoneRow({
                     destructive variant. */}
                 <DropdownMenuItem
                   variant="destructive"
-                  disabled={managedBy !== ""}
+                  disabled={sharedReadOnly}
                   onClick={onDelete}
                 >
                   Delete zone
@@ -834,7 +839,7 @@ export function ZonesList() {
   const zones = useZones();
   const deleteZone = useDeleteZone();
   const cloneZone = useCloneZone();
-  const managedBy = useManagedBy();
+  const sharedReadOnly = useSharedReadOnly();
   // The Records column is the one thing here a transfer changes that the
   // zones response does not carry, so it follows the zone rather than
   // polling on its own — see useRecordsFollowTransfers.
@@ -924,7 +929,7 @@ export function ZonesList() {
               <Button
                 type="button"
                 size="sm"
-                disabled={managedBy !== ""}
+                disabled={sharedReadOnly}
                 onClick={() => setAddOpen(true)}
               >
                 <Plus />
@@ -944,12 +949,12 @@ export function ZonesList() {
           {mine.length} {mine.length === 1 ? "zone" : "zones"}
         </span>
         <div className="ml-auto flex items-center gap-3">
-          {managedBy !== "" && <ManagedNotice />}
+          {sharedReadOnly && <ManagedNotice />}
           {!addOpen && (
             <Button
               type="button"
               size="sm"
-              disabled={managedBy !== ""}
+              disabled={sharedReadOnly}
               onClick={() => setAddOpen(true)}
             >
               <Plus />

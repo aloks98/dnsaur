@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useReadOnly } from "./use-auth";
 import { api } from "../api/client";
 import type { PairingCode, SyncStatus } from "../api/types";
 import { settingsKeys, syncKeys, useResolverStatus } from "./use-settings";
@@ -31,6 +32,11 @@ export function useManagedBy(): string {
   const status = useResolverStatus();
   const sync = status.data?.sync;
   return sync?.role === "replica" ? (sync.peer_url ?? "") : "";
+}
+
+export function useSharedReadOnly() {
+  const viewer = useReadOnly();
+  return useManagedBy() !== "" || viewer;
 }
 
 /** POST /sync/pairing-code — "Add replica" on a main. */

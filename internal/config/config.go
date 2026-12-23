@@ -20,11 +20,18 @@ import (
 // DefaultPath is the bootstrap file Load reads when -config names nothing else.
 const DefaultPath = "dnsaur.yaml"
 
+// OIDCFields can be set individually in the dashboard or pinned by the environment.
+var OIDCFields = []string{"enabled", "issuer", "client_id", "client_secret", "dashboard_url", "auto_provision", "allowed_groups", "allowed_emails", "allowed_subjects",
+	"admin_groups", "admin_emails", "admin_subjects", "groups_claim", "scopes", "session_hours"}
+
 type Config struct {
-	DNSListen  []string `yaml:"dns_listen"`
-	HTTPListen string   `yaml:"http_listen"`
-	DataDir    string   `yaml:"data_dir"`
-	LogLevel   string   `yaml:"log_level"`
+	LocalAdminUsername string            `yaml:"-"`
+	LocalAdminPassword string            `yaml:"-"`
+	OIDCEnv            map[string]string `yaml:"-"`
+	DNSListen          []string          `yaml:"dns_listen"`
+	HTTPListen         string            `yaml:"http_listen"`
+	DataDir            string            `yaml:"data_dir"`
+	LogLevel           string            `yaml:"log_level"`
 	// LogFormat picks the slog handler: "json" (the default, and what every
 	// install that predates this key was already emitting) or "text", which
 	// is what a human reading `journalctl` actually wants.
@@ -210,6 +217,17 @@ func Load(path string) (*Config, error) {
 	c := &Config{Sources: sources}
 	if err := k.UnmarshalWithConf("", c, koanf.UnmarshalConf{Tag: "yaml"}); err != nil {
 		return nil, fmt.Errorf("decode config: %w", err)
+	}
+	c.LocalAdminUsername = os.Getenv("DNSAUR_LOCAL_ADMIN_USERNAME")
+	c.LocalAdminPassword = os.Getenv("DNSAUR_LOCAL_ADMIN_PASSWORD")
+	if (c.LocalAdminUsername == "") != (c.LocalAdminPassword == "") {
+		return nil, errors.New("set both DNSAUR_LOCAL_ADMIN_USERNAME and DNSAUR_LOCAL_ADMIN_PASSWORD")
+	}
+	c.OIDCEnv = make(map[string]string)
+	for _, key := range OIDCFields {
+		if v, ok := os.LookupEnv("DNSAUR_OIDC_" + strings.ToUpper(key)); ok {
+			c.OIDCEnv[key] = v
+		}
 	}
 	c.DNSListen = listenAddrs(k)
 	proxies, err := trustedProxies(k)

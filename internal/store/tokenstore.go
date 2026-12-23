@@ -8,6 +8,23 @@ import (
 
 type tokenStore struct{ s *sqlStore }
 
+// Revocations closes when a token is removed. Streams then recheck their own token.
+func (s *sqlStore) Revocations() <-chan struct{} {
+	s.revocationMu.Lock()
+	defer s.revocationMu.Unlock()
+	return s.revoked
+}
+
+func (s *sqlStore) notifyRevocation(result sql.Result) {
+	if n, err := result.RowsAffected(); err == nil && n == 0 {
+		return
+	}
+	s.revocationMu.Lock()
+	defer s.revocationMu.Unlock()
+	close(s.revoked)
+	s.revoked = make(chan struct{})
+}
+
 func (t *tokenStore) Create(ctx context.Context, tok AuthToken) (int64, error) {
 	return t.s.insert(ctx, `INSERT INTO auth_tokens (user_id, kind, name, token_hash, scope, created_at, expires_at, last_used) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		tok.UserID, tok.Kind, tok.Name, tok.TokenHash, tok.Scope, tok.CreatedAt, tok.ExpiresAt, tok.LastUsed)
@@ -24,7 +41,10 @@ func (t *tokenStore) ByHash(ctx context.Context, hash string) (AuthToken, bool, 
 }
 
 func (t *tokenStore) Delete(ctx context.Context, id int64) error {
-	_, err := t.s.db.ExecContext(ctx, t.s.q(`DELETE FROM auth_tokens WHERE id = ?`), id)
+	result, err := t.s.db.ExecContext(ctx, t.s.q(`DELETE FROM auth_tokens WHERE id = ?`), id)
+	if err == nil {
+		t.s.notifyRevocation(result)
+	}
 	return err
 }
 
@@ -63,7 +83,10 @@ func (t *tokenStore) SetExpiry(ctx context.Context, id, ts int64) error {
 func (t *tokenStore) DeleteSessions(ctx context.Context, userID, exceptID int64) error {
 	// Not execOne: deleting nothing is the ordinary case (an account with
 	// one browser open has no other session to revoke), not a missing row.
-	_, err := t.s.db.ExecContext(ctx,
+	result, err := t.s.db.ExecContext(ctx,
 		t.s.q(`DELETE FROM auth_tokens WHERE user_id = ? AND kind = 'session' AND id <> ?`), userID, exceptID)
+	if err == nil {
+		t.s.notifyRevocation(result)
+	}
 	return err
 }

@@ -1065,9 +1065,24 @@ export function Account() {
               />
             </div>
           )}
-          <TotpCard enabled={me.data.totp_enabled} />
-          <TokensCard />
-          <PasswordCard />
+          {me.data.auth_method === "oidc" ? (
+            <div className="p-5">
+              <Alert variant="info">
+                <AlertTitle>
+                  {me.data.role === "read" ? "Read-only" : "Administrator"} · Single sign-on
+                </AlertTitle>
+                <AlertDescription>
+                  Your identity provider manages your password and multi-factor authentication.
+                </AlertDescription>
+              </Alert>
+            </div>
+          ) : (
+            <>
+              <TotpCard enabled={me.data.totp_enabled} />
+              <TokensCard />
+              <PasswordCard />
+            </>
+          )}
         </>
       )}
     </div>

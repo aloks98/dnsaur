@@ -6,7 +6,7 @@ lists routes, payloads and status codes. Read the running version at
 
 ## Authentication
 
-Complete setup in the dashboard. For scripts, create a token under
+For scripts, sign in locally and create a token under
 **Account & security** and store it when shown. Choose `read` for GET and
 HEAD requests. Use `write` only when needed. Read tokens receive redacted
 TSIG secrets. Use HTTPS when sending credentials over the network.
@@ -32,12 +32,18 @@ database and a bound DNS listener. Both are public.
   `404` missing resource and `409` a conflict. Respect `Retry-After` on `429`.
 - Browser clients use `POST /auth/login` and the `dnsaur_session` cookie.
   Supply `totp_code` when login returns `428`. Use `POST /auth/logout` to sign out.
+- When `GET /setup` reports `oidc_enabled`, navigate to `GET /auth/oidc/start`.
+  The callback sets a session cookie. Show the password form when
+  `local_enabled` is true. `GET /auth/me` reports `auth_method` and `role`.
+  Read-only sessions can read and log out. OIDC settings require admin access.
 
 ## Common operations
 
 | Task | Endpoint |
 | --- | --- |
 | Read or update [settings](configuration.md#database-managed-settings) | `GET /settings` or `PUT /settings` with a map of string values |
+| [OIDC](configuration.md#openid-connect) | `GET /settings/oidc` or `PUT /settings/oidc` with changed `values` and a recent admin SSO session or local session plus `current_password` |
+| Create the [local fallback](configuration.md#local-fallback) | `PUT /settings/local-admin` with `username` and `password` from a recent admin SSO session |
 | Inspect filtering | `GET /groups`, `GET /clients`, `GET /filters/lists` |
 | Inspect zones and TSIG keys | `GET /zones`, `GET /zones/{id}/records`, `GET /tsig-keys` |
 | Monitor traffic | `GET /queries`, `GET /queries/tail` (server-sent events), `GET /stats/overview` |

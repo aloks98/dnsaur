@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aloks98/dnsaur/internal/auth"
 	"github.com/aloks98/dnsaur/internal/dnssrv"
 	"github.com/aloks98/dnsaur/internal/qlog"
 	"github.com/aloks98/dnsaur/internal/store"
@@ -315,5 +317,69 @@ func TestQueryLogRowsCarryNoHostnameWhenAnonymised(t *testing.T) {
 		if _, ok := row["hostname"]; ok {
 			t.Errorf("row for %s carries a hostname under qlog.privacy=anon: %v", ip, row)
 		}
+	}
+}
+
+func TestSSETailRevocation(t *testing.T) {
+	for _, reason := range []string{"logout", "policy", "demotion", "expiry"} {
+		t.Run(reason, func(t *testing.T) {
+			env := oidcEnv(testIssuer(t))
+			if reason == "demotion" {
+				delete(env, "admin_subjects")
+				env["admin_groups"] = "operators"
+				env["allowed_groups"] = "operators,viewers"
+			}
+			srv, st, _ := testServer(t, func(d *Deps) { d.OIDCEnv = env })
+			srv.deps.Logger = qlog.New(&nullQLStore{}, qlog.Options{InstanceID: "i", FlushEvery: time.Hour, BatchSize: 100})
+			srv.tailHeartbeat = time.Hour
+			h := srv.Handler()
+			c := oidcSession(t, h, "operator")
+			if c == nil {
+				t.Fatal("login")
+			}
+			if reason == "expiry" {
+				tok, ok, err := st.Tokens().ByHash(t.Context(), auth.HashToken(c.Value))
+				if err != nil || !ok {
+					t.Fatal("missing token")
+				}
+				if err := st.Tokens().SetExpiry(t.Context(), tok.ID, time.Now().Add(300*time.Millisecond).UnixMilli()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ts := httptest.NewServer(h)
+			defer ts.Close()
+			req, err := http.NewRequest("GET", ts.URL+"/api/v1/queries/tail", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.AddCookie(c)
+			client := ts.Client()
+			client.Timeout = 2 * time.Second
+			resp, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode != 200 {
+				t.Fatal(resp.Status)
+			}
+			switch reason {
+			case "demotion":
+				if oidcSession(t, h, "demoted") == nil {
+					t.Fatal("role update")
+				}
+			case "logout":
+				if w := doReq(t, h, "POST", "/api/v1/auth/logout", "", c); w.Code >= 300 {
+					t.Fatal(w.Code)
+				}
+			case "policy":
+				if w := doReq(t, h, "PUT", oidcSettingsPath, `{"values":{"session_hours":"1"}}`, c); w.Code != 204 {
+					t.Fatal(w.Code)
+				}
+			}
+			if _, err = io.Copy(io.Discard, resp.Body); err != nil {
+				t.Fatal("stream failed to close cleanly", err)
+			}
+		})
 	}
 }

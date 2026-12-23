@@ -47,7 +47,7 @@ import {
   useSetGroupLists,
   useToggleGroup,
 } from "../../hooks/use-groups";
-import { useManagedBy } from "../../hooks/use-sync";
+import { useSharedReadOnly } from "../../hooks/use-sync";
 import { ManagedNotice } from "../../components/managed-notice";
 import { PauseControl } from "../../components/pause-control";
 import { StaleDataAlert } from "../../components/stale-data-alert";
@@ -290,7 +290,7 @@ function RenameGroupDialog({ group, onClose }: { group: Group | null; onClose: (
 function GroupListsCell({ group, allLists }: { group: Group; allLists: List[] }) {
   const groupLists = useGroupLists(group.id);
   const setGroupLists = useSetGroupLists();
-  const managedBy = useManagedBy();
+  const sharedReadOnly = useSharedReadOnly();
   const assignedIds = useMemo(
     () => new Set(groupLists.data?.map((l) => l.id) ?? []),
     [groupLists.data],
@@ -336,7 +336,7 @@ function GroupListsCell({ group, allLists }: { group: Group; allLists: List[] })
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        disabled={managedBy !== ""}
+        disabled={sharedReadOnly}
         render={<Button type="button" variant="outline" size="sm" />}
       >
         {/* A single text node, not "Lists" + a sibling element — the ARIA
@@ -395,7 +395,7 @@ function GroupRow({
 }) {
   const toggleGroup = useToggleGroup();
   const deleteGroup = useDeleteGroup();
-  const managedBy = useManagedBy();
+  const sharedReadOnly = useSharedReadOnly();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const isDefault = group.id === DEFAULT_GROUP_ID;
   // The server refuses the delete while any client still points at the group
@@ -431,7 +431,7 @@ function GroupRow({
         <span>
           <Switch
             checked={group.enabled}
-            disabled={toggleGroup.isPending || managedBy !== ""}
+            disabled={toggleGroup.isPending || sharedReadOnly}
             onCheckedChange={(enabled) =>
               toggleGroup.mutate(
                 { id: group.id, enabled },
@@ -466,7 +466,7 @@ function GroupRow({
             size="icon-sm"
             variant="ghost"
             aria-label={`Rename ${group.name}`}
-            disabled={managedBy !== ""}
+            disabled={sharedReadOnly}
             onClick={onRename}
           >
             <Pencil />
@@ -475,7 +475,7 @@ function GroupRow({
             type="button"
             size="icon-sm"
             variant="ghost"
-            disabled={isDefault || inUse || managedBy !== ""}
+            disabled={isDefault || inUse || sharedReadOnly}
             aria-label={`Delete ${group.name}`}
             onClick={() => setDeleteOpen(true)}
           >
@@ -734,7 +734,7 @@ export function GroupsClientsTab() {
   const deleteClient = useDeleteClient();
   // Groups and clients are synced configuration, so on a replica every write here is
   // a 409 before the store is touched.
-  const managedBy = useManagedBy();
+  const sharedReadOnly = useSharedReadOnly();
   const leaseHostnames = useLeaseHostnames();
 
   const [selectedGroup, setSelectedGroup] = useState<number | null>(null);
@@ -863,7 +863,7 @@ export function GroupsClientsTab() {
               size="sm"
               variant="ghost"
               aria-label={`Delete ${client.name || client.matcher}`}
-              disabled={managedBy !== ""}
+              disabled={sharedReadOnly}
               onClick={() => setDeleteTarget(client)}
             >
               Delete
@@ -898,13 +898,13 @@ export function GroupsClientsTab() {
         )}
         <div className="ml-auto flex items-center gap-3">
           <ClientMatchingPopover />
-          {managedBy !== "" && <ManagedNotice />}
+          {sharedReadOnly && <ManagedNotice />}
           {!addGroupOpen && (
             <Button
               type="button"
               size="sm"
               variant="outline"
-              disabled={managedBy !== ""}
+              disabled={sharedReadOnly}
               onClick={() => setAddGroupOpen(true)}
             >
               <Plus />
@@ -950,7 +950,7 @@ export function GroupsClientsTab() {
             size="sm"
             variant="outline"
             className="ml-auto"
-            disabled={managedBy !== ""}
+            disabled={sharedReadOnly}
             onClick={() => setAddClientOpen(true)}
           >
             <Plus />

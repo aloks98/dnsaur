@@ -1,3 +1,4 @@
+import { useReadOnly } from "../../hooks/use-auth";
 import { useMemo, useState, type ReactNode } from "react";
 import { Pencil, Plus, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
@@ -44,7 +45,7 @@ import {
   useRenameList,
   useToggleList,
 } from "../../hooks/use-filters";
-import { useManagedBy } from "../../hooks/use-sync";
+import { useSharedReadOnly } from "../../hooks/use-sync";
 import { formatDuration, relativeTime } from "../../lib/format";
 import { deriveListName } from "../../lib/list-name";
 import { ManagedNotice } from "../../components/managed-notice";
@@ -150,7 +151,7 @@ const renameListSchema = z.object({
 function AddListDialog() {
   const [open, setOpen] = useState(false);
   const addList = useAddList();
-  const managedBy = useManagedBy();
+  const sharedReadOnly = useSharedReadOnly();
   const form = useForm<AddListValues>({
     resolver: zodResolver(addListSchema),
     defaultValues: ADD_LIST_DEFAULTS,
@@ -182,7 +183,7 @@ function AddListDialog() {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogTrigger disabled={managedBy !== ""} render={<Button type="button" size="sm" />}>
+      <DialogTrigger disabled={sharedReadOnly} render={<Button type="button" size="sm" />}>
         <Plus />
         Add list
       </DialogTrigger>
@@ -313,7 +314,8 @@ export function ListsTab() {
   const refresh = useRefreshFilters();
   const refreshList = useRefreshList();
   // Lists are synced; a refresh is not.
-  const managedBy = useManagedBy();
+  const viewer = useReadOnly();
+  const sharedReadOnly = useSharedReadOnly();
 
   const [search, setSearch] = useState("");
   const [kindFilter, setKindFilter] = useState<"" | List["kind"]>("");
@@ -454,7 +456,7 @@ export function ListsTab() {
           <span>
             <Switch
               checked={list.enabled}
-              disabled={togglingId === list.id || managedBy !== ""}
+              disabled={togglingId === list.id || sharedReadOnly}
               onCheckedChange={(checked) => onToggle(list, checked)}
               aria-label={`${list.enabled ? "Disable" : "Enable"} ${list.name}`}
             />
@@ -488,7 +490,7 @@ export function ListsTab() {
               size="icon-sm"
               variant="ghost"
               aria-label={`Refresh ${list.name}`}
-              disabled={refreshingId === list.id}
+              disabled={viewer || refreshingId === list.id}
               onClick={() => onRefreshOne(list)}
             >
               <RefreshCw className={refreshingId === list.id ? "animate-spin" : undefined} />
@@ -498,7 +500,7 @@ export function ListsTab() {
               size="icon-sm"
               variant="ghost"
               aria-label={`Rename ${list.name}`}
-              disabled={managedBy !== ""}
+              disabled={sharedReadOnly}
               onClick={() => setRenameTarget(list)}
             >
               <Pencil />
@@ -508,7 +510,7 @@ export function ListsTab() {
               size="icon-sm"
               variant="ghost"
               aria-label={`Delete ${list.name}`}
-              disabled={managedBy !== ""}
+              disabled={sharedReadOnly}
               onClick={() => setDeleteTarget(list)}
             >
               <Trash2 />
@@ -567,12 +569,12 @@ export function ListsTab() {
             variant="outline"
             size="sm"
             onClick={onRefresh}
-            disabled={refresh.isPending}
+            disabled={viewer || refresh.isPending}
           >
             <RefreshCw className={refresh.isPending ? "animate-spin" : undefined} />
             {refresh.isPending ? "Refreshing…" : "Refresh all"}
           </Button>
-          {managedBy !== "" && <ManagedNotice />}
+          {sharedReadOnly && <ManagedNotice />}
           <AddListDialog />
         </div>
       </div>

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { CircleAlert, UserRound } from "lucide-react";
+import { useSearchParams } from "react-router";
+import { CircleAlert, KeyRound, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -10,6 +11,7 @@ import {
   AlertDescription,
   AlertTitle,
   Button,
+  buttonVariants,
   Card,
   cn,
   Form,
@@ -84,7 +86,18 @@ function SubmitError({ children }: { children: ReactNode }) {
 }
 
 /** Login screen with an optional TOTP second step. */
-export function Login() {
+export function Login({
+  oidcEnabled = false,
+  localEnabled = true,
+}: {
+  oidcEnabled?: boolean;
+  localEnabled?: boolean;
+}) {
+  const [params, setParams] = useSearchParams();
+  const [oidcFailed] = useState(params.get("oidc") === "failed");
+  useEffect(() => {
+    if (params.get("oidc") === "failed") setParams({}, { replace: true });
+  }, [params, setParams]);
   const qc = useQueryClient();
   const login = useLogin();
   const health = useHealth();
@@ -177,17 +190,39 @@ export function Login() {
       }
     >
       <Card className="gap-4 p-5">
-        {/* Nothing on the code step, deliberately. */}
-        {onCredentials && (
-          <p className="text-sm text-pretty text-muted-foreground">
-            Enter your credentials to continue.
-          </p>
+        {onCredentials && oidcFailed && !formError && (
+          <Alert variant="destructive">
+            <CircleAlert />
+            <AlertTitle>Single sign-on failed</AlertTitle>
+            <AlertDescription>
+              {localEnabled
+                ? "Try again or use your local password."
+                : "Check your access with your administrator and try again."}
+            </AlertDescription>
+          </Alert>
         )}
+        {onCredentials &&
+          (oidcEnabled ? (
+            <>
+              <a className={buttonVariants({ variant: "outline" })} href="/api/v1/auth/oidc/start">
+                <KeyRound aria-hidden /> Sign in with SSO
+              </a>
+              {localEnabled && (
+                <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                  <span className="h-px flex-1 bg-border" />
+                  or use your local account
+                  <span className="h-px flex-1 bg-border" />
+                </div>
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-pretty text-muted-foreground">
+              {localEnabled
+                ? "Enter your credentials to continue."
+                : "Sign-in is unavailable. Check the OIDC configuration or provision a local administrator."}
+            </p>
+          ))}
 
-        {/* Only the "there is no admin account" case keeps a banner: it is
-            the one failure that is not about what was typed, and the only
-            one with somewhere else to send you. Rejected credentials speak
-            next to the field instead. */}
         {formError?.setupRequired && (
           <Alert variant="info">
             <CircleAlert />
@@ -201,106 +236,108 @@ export function Login() {
           </Alert>
         )}
 
-        <Form {...form}>
-          <form
-            className={cn(
-              "flex flex-col gap-4 motion-safe:transition-all motion-safe:duration-200 motion-safe:ease-out",
-              settled ? "translate-y-0 opacity-100" : "translate-y-1 opacity-0",
-            )}
-            onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
-            noValidate
-          >
-            {onCredentials ? (
-              <>
-                <FormField
-                  control={form.control}
-                  name="username"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Username</FormLabel>
-                      <FormControl>
-                        <Input {...field} autoComplete="username" />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="password"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Password</FormLabel>
-                      <FormControl>
-                        <Input
-                          {...field}
-                          type="password"
-                          autoComplete="current-password"
-                          aria-invalid={rejected || undefined}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                      {rejected && <SubmitError>{formError.message}</SubmitError>}
-                    </FormItem>
-                  )}
-                />
-                <Button type="submit" disabled={login.isPending}>
-                  {login.isPending ? "Logging in…" : "Log in"}
-                </Button>
-              </>
-            ) : (
-              <>
-                {/* Who the code is for. On the second step the username is
+        {localEnabled && (
+          <Form {...form}>
+            <form
+              className={cn(
+                "flex flex-col gap-4 motion-safe:transition-all motion-safe:duration-200 motion-safe:ease-out",
+                settled ? "translate-y-0 opacity-100" : "translate-y-1 opacity-0",
+              )}
+              onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
+              noValidate
+            >
+              {onCredentials ? (
+                <>
+                  <FormField
+                    control={form.control}
+                    name="username"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Username</FormLabel>
+                        <FormControl>
+                          <Input {...field} autoComplete="username" />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="password"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Password</FormLabel>
+                        <FormControl>
+                          <Input
+                            {...field}
+                            type="password"
+                            autoComplete="current-password"
+                            aria-invalid={rejected || undefined}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                        {rejected && <SubmitError>{formError.message}</SubmitError>}
+                      </FormItem>
+                    )}
+                  />
+                  <Button type="submit" disabled={login.isPending}>
+                    {login.isPending ? "Logging in…" : "Log in"}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  {/* Who the code is for. On the second step the username is
                     off screen, and a code typed against the wrong account
                     fails with no hint as to why. */}
-                <div className="flex items-center gap-2.5 border border-border bg-background p-2.5">
-                  <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                  <span className="min-w-0 flex-1 truncate font-mono text-sm">
-                    {form.getValues("username")}
-                  </span>
-                </div>
+                  <div className="flex items-center gap-2.5 border border-border bg-background p-2.5">
+                    <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate font-mono text-sm">
+                      {form.getValues("username")}
+                    </span>
+                  </div>
 
-                <FormField
-                  control={form.control}
-                  name="totpCode"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>6-digit code</FormLabel>
-                      <FormControl>
-                        <Input
-                          {...field}
-                          // Not type="number": a leading zero is significant
-                          // and spinners are nonsense here. inputMode gets
-                          // the numeric keypad on a phone without either.
-                          inputMode="numeric"
-                          autoComplete="one-time-code"
-                          maxLength={6}
-                          placeholder="000000"
-                          aria-invalid={rejected || undefined}
-                          className="h-11 text-center font-mono text-2xl tracking-widest"
-                        />
-                      </FormControl>
-                      <FormMessage />
-                      {/* No hint. "6-digit code" over a 000000 placeholder
+                  <FormField
+                    control={form.control}
+                    name="totpCode"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>6-digit code</FormLabel>
+                        <FormControl>
+                          <Input
+                            {...field}
+                            // Not type="number": a leading zero is significant
+                            // and spinners are nonsense here. inputMode gets
+                            // the numeric keypad on a phone without either.
+                            inputMode="numeric"
+                            autoComplete="one-time-code"
+                            maxLength={6}
+                            placeholder="000000"
+                            aria-invalid={rejected || undefined}
+                            className="h-11 text-center font-mono text-2xl tracking-widest"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                        {/* No hint. "6-digit code" over a 000000 placeholder
                           on a 2FA prompt does not need explaining to someone
                           who set 2FA up. */}
-                      {rejected && <SubmitError>{formError.message}</SubmitError>}
-                    </FormItem>
-                  )}
-                />
+                        {rejected && <SubmitError>{formError.message}</SubmitError>}
+                      </FormItem>
+                    )}
+                  />
 
-                <div className="flex flex-col gap-2">
-                  <Button type="submit" disabled={login.isPending}>
-                    {login.isPending ? "Verifying…" : "Verify and sign in"}
-                  </Button>
-                  <Button type="button" variant="ghost" onClick={backToCredentials}>
-                    Back to password
-                  </Button>
-                </div>
-              </>
-            )}
-          </form>
-        </Form>
+                  <div className="flex flex-col gap-2">
+                    <Button type="submit" disabled={login.isPending}>
+                      {login.isPending ? "Verifying…" : "Verify and sign in"}
+                    </Button>
+                    <Button type="button" variant="ghost" onClick={backToCredentials}>
+                      Back to password
+                    </Button>
+                  </div>
+                </>
+              )}
+            </form>
+          </Form>
+        )}
       </Card>
     </AuthLayout>
   );

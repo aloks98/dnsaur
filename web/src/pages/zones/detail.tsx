@@ -1,3 +1,4 @@
+import { useReadOnly } from "../../hooks/use-auth";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import {
@@ -71,7 +72,7 @@ import {
   type ZoneUpdateInput,
 } from "../../hooks/use-zones";
 import { useTSIGKeys } from "../../hooks/use-tsig-keys";
-import { useManagedBy } from "../../hooks/use-sync";
+import { useSharedReadOnly } from "../../hooks/use-sync";
 import { ManagedNotice } from "../../components/managed-notice";
 import { StaleDataAlert } from "../../components/stale-data-alert";
 import { NotFound } from "../not-found";
@@ -691,7 +692,7 @@ function SoaField({
 function SoaBand({ zone }: { zone: Zone }) {
   const [open, setOpen] = useState(false);
   const updateZone = useUpdateZone();
-  const managedBy = useManagedBy();
+  const sharedReadOnly = useSharedReadOnly();
   const form = useForm<SoaFormValues>({
     resolver: zodResolver(soaFormSchema),
     defaultValues: soaDefaults(zone),
@@ -771,7 +772,7 @@ function SoaBand({ zone }: { zone: Zone }) {
                     type="submit"
                     size="sm"
                     variant="ghost"
-                    disabled={!form.formState.isDirty || updateZone.isPending || managedBy !== ""}
+                    disabled={!form.formState.isDirty || updateZone.isPending || sharedReadOnly}
                   >
                     {updateZone.isPending ? "Saving…" : "Save SOA"}
                   </Button>
@@ -1128,7 +1129,7 @@ function InlineValueRow({
 }) {
   // Every row built on this — the transfer ACL, a copy's primaries, the notify
   // targets — is a field on the zone, and a zone belongs to the main on a replica.
-  const managedBy = useManagedBy();
+  const sharedReadOnly = useSharedReadOnly();
   return (
     <Form {...edit.form}>
       <form
@@ -1194,7 +1195,7 @@ function InlineValueRow({
                         title={editLabel}
                         aria-label={editLabel}
                         className="ml-auto shrink-0"
-                        disabled={managedBy !== ""}
+                        disabled={sharedReadOnly}
                         onClick={edit.start}
                       >
                         <Pencil />
@@ -1782,7 +1783,7 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
   const deleteZone = useDeleteZone();
   const deleteRecord = useDeleteZoneRecord();
   // Zone definitions and their records are the main's on a replica.
-  const managedBy = useManagedBy();
+  const sharedReadOnly = useSharedReadOnly();
 
   /** The filter field, so `/` can put the caret in it. */
   const filterRef = useRef<HTMLInputElement>(null);
@@ -1802,6 +1803,7 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
   const [ttlOpen, setTTLOpen] = useState(false);
   const [deleteZoneOpen, setDeleteZoneOpen] = useState(false);
   const [deleteRecordTarget, setDeleteRecordTarget] = useState<ZoneRecord | null>(null);
+  const viewer = useReadOnly();
   const refreshZone = useRefreshZone();
   const setRecordsTTL = useSetZoneRecordsTTL();
 
@@ -1855,7 +1857,7 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
 
   /** The `n` shortcut's gate, asked before the branch below that would make
    * it unreachable from an effect. Same rule as `recordsReadOnly`. */
-  const readOnly = recordsAreReadOnly(zone.data?.type, managedBy !== "");
+  const readOnly = recordsAreReadOnly(zone.data?.type, sharedReadOnly);
 
   /**
    * The three keys the record grid is worth having: `/` to filter, `n` to add, Esc
@@ -2018,7 +2020,7 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
   const isForwarder = z.type === "forwarder";
   const isStub = z.type === "stub";
   const isRouting = isForwarder || isStub;
-  const recordsReadOnly = recordsAreReadOnly(z.type, managedBy !== "");
+  const recordsReadOnly = recordsAreReadOnly(z.type, sharedReadOnly);
 
   let body: ReactNode;
   if (records.isPending) {
@@ -2135,7 +2137,7 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
           </span>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-3">
-          {managedBy !== "" && <ManagedNotice />}
+          {sharedReadOnly && <ManagedNotice />}
           {!recordsReadOnly && (
             <Button type="button" size="sm" onClick={openAdd}>
               <Plus />
@@ -2145,7 +2147,12 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
           {/* The primary action for a zone that pulls: not "write a record", which it
               cannot do, but "go and get the current version now". */}
           {(isSecondary || isStub) && (
-            <Button type="button" size="sm" onClick={onRefreshNow} disabled={refreshZone.isPending}>
+            <Button
+              type="button"
+              size="sm"
+              onClick={onRefreshNow}
+              disabled={viewer || refreshZone.isPending}
+            >
               <RotateCw />
               {refreshZone.isPending ? (isStub ? "Fetching…" : "Transferring…") : "Refresh now"}
             </Button>
@@ -2161,7 +2168,7 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
                 size="sm"
                 variant="ghost"
                 onClick={onToggleEnabled}
-                disabled={updateZone.isPending || managedBy !== ""}
+                disabled={updateZone.isPending || sharedReadOnly}
               >
                 {z.enabled ? "Disable zone" : "Enable zone"}
               </Button>
@@ -2169,7 +2176,7 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
                 type="button"
                 size="sm"
                 variant="ghost"
-                disabled={managedBy !== ""}
+                disabled={sharedReadOnly}
                 onClick={() => setDeleteZoneOpen(true)}
               >
                 Delete zone

@@ -82,6 +82,7 @@ type ProtocolStatus struct {
 }
 
 type Deps struct {
+	OIDCEnv  map[string]string
 	Store    store.Store
 	Auth     *auth.Service
 	Engine   *filter.Engine
@@ -121,6 +122,7 @@ type routeReg struct {
 }
 
 type Server struct {
+	oidc oidcLogins
 	deps Deps
 	// routes records registrations for route coverage and authentication tests.
 	routes      []routeReg
@@ -140,7 +142,11 @@ type Server struct {
 }
 
 func New(d Deps) *Server {
-	s := &Server{deps: d, attempts: newAttemptLimiter(), tailHeartbeat: sseHeartbeat,
+	s := &Server{
+		deps:          d,
+		oidc:          oidcLogins{limiter: newAttemptLimiter(), pending: make(map[string]*oidcAttempt)},
+		attempts:      newAttemptLimiter(),
+		tailHeartbeat: sseHeartbeat,
 		followTimeout: syncFollowTimeout}
 	s.registerRoutes()
 	return s
@@ -460,6 +466,20 @@ func (s *Server) clientIP(r *http.Request) string {
 	return addr.String()
 }
 
+func (s *Server) validAccess(ctx context.Context, u store.User, at store.AuthToken) bool {
+	if u.OIDCIssuer == "" {
+		return true
+	}
+	cfg, err := s.oidcConfig(ctx)
+	return err == nil && cfg.enabled() && at.Kind == "session" && at.Name == cfg.policy() && u.OIDCRole != "" && (u.OIDCRole == "admin" || at.Scope == "read")
+}
+
+func (s *Server) revalidate(r *http.Request) bool {
+	tok := tokenFrom(r)
+	u, at, err := s.deps.Auth.Revalidate(r.Context(), tok.TokenHash)
+	return err == nil && at.ID == tok.ID && at.Scope == tok.Scope && s.validAccess(r.Context(), u, at)
+}
+
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var token string
@@ -486,7 +506,21 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			errJSON(w, http.StatusUnauthorized, "authentication required")
 			return
 		}
-		if at.Scope == "read" && r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if u.OIDCIssuer != "" {
+			if !s.validAccess(r.Context(), u, at) {
+				errJSON(w, 401, "sign in again")
+				return
+			}
+			if at.Scope == "read" {
+				u.OIDCRole = "read"
+			}
+			if strings.HasPrefix(r.URL.Path, "/api/v1/auth/totp/") || r.URL.Path == "/api/v1/auth/password" || (r.URL.Path == "/api/v1/tokens" && r.Method == "POST") {
+				errJSON(w, 403, "requires a local account")
+				return
+			}
+		}
+		logout := at.Kind == "session" && r.URL.Path == "/api/v1/auth/logout"
+		if at.Scope == "read" && r.Method != http.MethodGet && r.Method != http.MethodHead && !logout {
 			errJSON(w, http.StatusForbidden, "read-only token")
 			return
 		}

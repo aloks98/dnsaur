@@ -119,6 +119,11 @@ func (s *Server) handleQueriesTail(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, http.StatusInternalServerError, "streaming unsupported")
 		return
 	}
+	revoked := s.deps.Store.Revocations()
+	if !s.revalidate(r) {
+		errJSON(w, 401, "sign in again")
+		return
+	}
 	ch, cancel := s.deps.Logger.Subscribe()
 	defer cancel()
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -130,18 +135,44 @@ func (s *Server) handleQueriesTail(w http.ResponseWriter, r *http.Request) {
 	// SSE comment frames keep idle connections alive without dispatching an event.
 	ping := time.NewTicker(s.tailHeartbeat)
 	defer ping.Stop()
+	// Close at the original deadline even if the stream stays busy.
+	expiry := tokenFrom(r).ExpiresAt
+	var deadline <-chan time.Time
+	if expiry > 0 {
+		timer := time.NewTimer(time.UnixMilli(expiry).Sub(s.deps.Auth.Now()))
+		defer timer.Stop()
+		deadline = timer.C
+	}
 	for {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-revoked:
+			revoked = s.deps.Store.Revocations()
+			if !s.revalidate(r) {
+				return
+			}
+		case <-deadline:
+			return
 		case <-ping.C:
+			if !s.revalidate(r) {
+				return
+			}
 			if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
 				return
 			}
 			fl.Flush()
 		case e, open := <-ch:
-			if !open {
+			if !open || (expiry > 0 && s.deps.Auth.Now().UnixMilli() >= expiry) {
 				return
+			}
+			select {
+			case <-revoked:
+				revoked = s.deps.Store.Revocations()
+				if !s.revalidate(r) {
+					return
+				}
+			default:
 			}
 			b, err := json.Marshal(s.withHostname(e))
 			if err != nil {

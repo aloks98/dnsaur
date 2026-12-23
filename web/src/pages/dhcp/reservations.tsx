@@ -30,7 +30,7 @@ import {
   useScopes,
   useUpdateReservation,
 } from "../../hooks/use-dhcp";
-import { useManagedBy } from "../../hooks/use-sync";
+import { useSharedReadOnly } from "../../hooks/use-sync";
 import { ManagedNotice } from "../../components/managed-notice";
 import { StaleDataAlert } from "../../components/stale-data-alert";
 import { ConfirmDeleteDialog } from "../dialogs";
@@ -272,8 +272,8 @@ function ReservationRow({
 export function DHCPReservations() {
   const reservations = useReservations();
   const scopes = useScopes();
-  const managedBy = useManagedBy();
-  const managed = managedBy !== "";
+  const sharedReadOnly = useSharedReadOnly();
+  const managed = sharedReadOnly;
   const deleteReservation = useDeleteReservation();
   const [params, setParams] = useSearchParams();
 

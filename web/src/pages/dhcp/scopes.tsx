@@ -54,7 +54,7 @@ import {
   useUpdateScope,
   type ScopeInput,
 } from "../../hooks/use-dhcp";
-import { useManagedBy } from "../../hooks/use-sync";
+import { useSharedReadOnly } from "../../hooks/use-sync";
 import { ManagedNotice } from "../../components/managed-notice";
 import { StaleDataAlert } from "../../components/stale-data-alert";
 import { ConfirmDeleteDialog } from "../dialogs";
@@ -1300,8 +1300,8 @@ export function DHCPScopes() {
   const scopes = useScopes();
   const status = useDHCPStatus();
   const reservations = useReservationCounts();
-  const managedBy = useManagedBy();
-  const managed = managedBy !== "";
+  const sharedReadOnly = useSharedReadOnly();
+  const managed = sharedReadOnly;
   const deleteScope = useDeleteScope();
 
   const [dialogFor, setDialogFor] = useState<DHCPScope | null | undefined>(undefined);

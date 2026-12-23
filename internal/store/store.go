@@ -44,6 +44,9 @@ func (e *MissingRef) Unwrap() error { return ErrReference }
 
 // User represents an authenticated user.
 type User struct {
+	OIDCIssuer   string `json:"-"`
+	OIDCSubject  string `json:"-"`
+	OIDCRole     string `json:"-"`
 	ID           int64  `json:"id"`
 	Username     string `json:"username"`
 	PasswordHash string `json:"-"`
@@ -80,6 +83,8 @@ type Store interface {
 	// ImportBundle replaces every synced table with the bundle's rows, keeping the
 	// bundle's ids, in one transaction, and bumps config_version once.
 	ImportBundle(ctx context.Context, b Bundle) error
+	ApplyOIDC(ctx context.Context, settings, policy string) error
+	Revocations() <-chan struct{}
 	Clients() ClientStore
 	Filters() FilterStore
 	Settings() SettingsStore
@@ -268,9 +273,9 @@ type SettingsStore interface {
 // UserStore manages user accounts.
 type UserStore interface {
 	Create(ctx context.Context, u User) (int64, error)
-	// CreateIfNone atomically inserts u only if the users table is empty,
-	// so two concurrent first-run setup requests can't both create an
-	// admin account. created is true iff this call won the race.
+	LocalAdmin(ctx context.Context) (User, bool, error)
+	OIDCUser(ctx context.Context, issuer, subject, role string, provision bool) (User, bool, error)
+	// CreateIfNone atomically creates the first local administrator.
 	CreateIfNone(ctx context.Context, u User) (created bool, err error)
 	ByUsername(ctx context.Context, name string) (User, bool, error)
 	ByID(ctx context.Context, id int64) (User, bool, error)
@@ -332,5 +337,5 @@ func Open(ctx context.Context, driver, dsn string) (Store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &sqlStore{db: db, dialect: driver}, nil
+	return &sqlStore{db: db, dialect: driver, revoked: make(chan struct{})}, nil
 }

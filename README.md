@@ -59,6 +59,11 @@ Tarballs include the binary, unit and [example config](contrib/dnsaur.example.ya
 
 ### First run
 
+[Configure OIDC](docs/configuration.md#openid-connect) before deployment
+to skip public setup. Each identity gets its own admin or read-only account.
+You can also [seed a local fallback](docs/configuration.md#local-fallback).
+For an unconfigured installation, follow these steps.
+
 1. Open `http://192.168.1.10:8080` and create the admin account. Choose starter
    blocklists or skip them to start with filtering off.
 2. From a client, check readiness and query both DNS transports.
@@ -81,7 +86,7 @@ Tarballs include the binary, unit and [example config](contrib/dnsaur.example.ya
 | Local DNS | Host primary and secondary zones, create reverse records automatically, and exchange zones with other nameservers using AXFR, TSIG and NOTIFY. |
 | Forwarding | Route specific suffixes through forwarder or stub zones. Race upstreams, try them in order or prefer the fastest. Control TTLs, cache negative answers and serve stale records during outages. |
 | Encrypted DNS | Use DNS over TLS (DoT) or DNS over HTTPS (DoH) independently for upstream connections and client queries. |
-| Dashboard and API | Inspect matched rules, upstreams and latency in the query log. Track trends with hourly statistics. Protect accounts with TOTP and automate through scoped API tokens. |
+| Dashboard and API | Inspect matched rules, upstreams and latency in the query log. Track trends with hourly statistics. Sign in with [OIDC](docs/configuration.md#openid-connect) or a local password with optional TOTP. Use scoped API tokens for automation. |
 | High availability | Serve DNS from multiple nodes, sync configuration from one main and optionally run DHCPv4 in hot standby with ISC Kea. |
 
 ## Architecture

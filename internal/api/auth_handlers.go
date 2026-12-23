@@ -94,6 +94,11 @@ func (s *Server) throttle(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (s *Server) authRoutes() {
+	s.route("GET /api/v1/auth/oidc/start", s.handleOIDCStart)
+	s.route("GET /api/v1/auth/oidc/callback", s.handleOIDCCallback)
+	s.route("PUT /api/v1/settings/local-admin", s.requireAuth(s.handleLocalAdmin))
+	s.route("GET /api/v1/settings/oidc", s.requireAuth(s.handleOIDCSettings))
+	s.route("PUT /api/v1/settings/oidc", s.requireAuth(s.handleOIDCUpdate))
 	s.route("GET /api/v1/setup", s.handleSetupState)
 	s.route("POST /api/v1/setup", s.handleSetup)
 	s.route("POST /api/v1/auth/login", s.handleLogin)
@@ -109,7 +114,17 @@ func (s *Server) handleSetupState(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"setup_required": req})
+	cfg, err := s.oidcConfig(r.Context())
+	if err != nil && req {
+		storeErr(w, err)
+		return
+	}
+	_, local, err := s.deps.Store.Users().LocalAdmin(r.Context())
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"setup_required": req && !cfg.reservesSetup(), "oidc_enabled": cfg.enabled(), "local_enabled": local})
 }
 
 type credsReq struct {
@@ -126,9 +141,50 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	cfg, err := s.oidcConfig(r.Context())
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	required, err := s.deps.Auth.SetupRequired(r.Context())
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	if cfg.reservesSetup() || !required {
+		errJSON(w, 409, "setup already completed")
+		return
+	}
+	s.createLocalAdmin(w, r, body, true)
+}
+
+func (s *Server) handleLocalAdmin(w http.ResponseWriter, r *http.Request) {
+	if userFrom(r).OIDCRole != "admin" {
+		errJSON(w, 403, "requires an OIDC administrator")
+		return
+	}
+	if !s.adminSession(w, r) {
+		return
+	}
+	body, ok := decodeOr400[credsReq](w, r)
+	if !ok {
+		return
+	}
+	s.oidc.settingsMu.Lock()
+	defer s.oidc.settingsMu.Unlock()
+	if s.recentAdmin(w, r) {
+		s.createLocalAdmin(w, r, body, false)
+	}
+}
+
+func (s *Server) createLocalAdmin(w http.ResponseWriter, r *http.Request, body credsReq, setup bool) {
 	switch err := s.deps.Auth.CreateAdmin(r.Context(), body.Username, body.Password); {
 	case err == nil:
-		writeJSON(w, http.StatusCreated, map[string]string{"status": "created"})
+		if setup {
+			writeJSON(w, http.StatusCreated, map[string]string{"status": "created"})
+		} else {
+			w.WriteHeader(204)
+		}
 	case errors.Is(err, auth.ErrSetupDone):
 		errJSON(w, http.StatusConflict, "setup already completed")
 	case errors.Is(err, auth.ErrInvalidInput):
@@ -155,6 +211,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, serr)
 		return
 	} else if req {
+		if cfg, err := s.oidcConfig(r.Context()); err != nil || cfg.reservesSetup() {
+			errJSON(w, 401, "bad credentials")
+			return
+		}
 		errJSON(w, http.StatusConflict, "setup required")
 		return
 	}
@@ -184,8 +244,12 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
+	method, role, name := "local", "admin", u.Username
+	if u.OIDCIssuer != "" {
+		method, role, name = "oidc", u.OIDCRole, u.OIDCSubject
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"id": u.ID, "username": u.Username, "totp_enabled": u.TOTPSecret != "",
+		"id": u.ID, "username": name, "totp_enabled": u.TOTPSecret != "", "role": role, "auth_method": method,
 	})
 }
 

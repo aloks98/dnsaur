@@ -14,6 +14,8 @@ import (
 // unauthenticatedRoutes is the allowlist of registered patterns that deliberately
 // answer without credentials, mapped to the reason each one is exempt.
 var unauthenticatedRoutes = map[string]string{
+	"GET /api/v1/auth/oidc/start":    "Starts a browser-bound OIDC login.",
+	"GET /api/v1/auth/oidc/callback": "Validates state, the code and the ID token before creating a session.",
 	"GET /api/v1/health": "liveness probe: container/monitoring healthchecks have no credentials to " +
 		"present, and it discloses only that the process is up and its version.",
 
@@ -29,7 +31,7 @@ var unauthenticatedRoutes = map[string]string{
 	"POST /api/v1/auth/login": "mints the session in the first place. Requiring a session to log in " +
 		"is circular. It authenticates by credentials in the body and answers 401 on bad ones.",
 
-	"GET /api/v1/setup": "first-run state. Reports only whether an admin exists yet; the dashboard " +
+	"GET /api/v1/setup": "Reports setup and sign-in options. The dashboard " +
 		"must be able to ask before any credential can exist.",
 
 	"POST /api/v1/setup": "first-run admin creation. Cannot require a credential because it is what " +

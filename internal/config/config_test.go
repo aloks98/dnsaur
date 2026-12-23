@@ -290,3 +290,40 @@ func TestKeaSocketPathLength(t *testing.T) {
 		t.Fatalf("Load = %v, want a kea_socket length error", err)
 	}
 }
+
+func TestOIDCEnvironment(t *testing.T) {
+	t.Setenv("DNSAUR_OIDC_ENABLED", "false")
+	t.Setenv("DNSAUR_OIDC_CLIENT_SECRET", "secret-for-test")
+	t.Setenv("DNSAUR_OIDC_ISSUER", "https://id.example.org")
+	c, err := Load(noConfigFile(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.OIDCEnv["enabled"] != "false" || c.OIDCEnv["client_secret"] != "secret-for-test" || c.OIDCEnv["issuer"] != "https://id.example.org" {
+		t.Fatal("missing OIDC environment overrides")
+	}
+	for _, entry := range c.Effective() {
+		if strings.Contains(entry.Value, "secret-for-test") {
+			t.Fatal("startup log exposed client secret")
+		}
+	}
+}
+
+func TestLocalAdminEnvironment(t *testing.T) {
+	t.Setenv("DNSAUR_LOCAL_ADMIN_USERNAME", "emergency")
+	t.Setenv("DNSAUR_LOCAL_ADMIN_PASSWORD", "never-log-me")
+	t.Setenv("DNSAUR_OIDC_ALLOWED_GROUPS", "operators,viewers")
+	t.Setenv("DNSAUR_OIDC_AUTO_PROVISION", "true")
+	cfg, err := Load(noConfigFile(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LocalAdminUsername != "emergency" || cfg.LocalAdminPassword != "never-log-me" || cfg.OIDCEnv["allowed_groups"] != "operators,viewers" || cfg.OIDCEnv["auto_provision"] != "true" {
+		t.Fatal("missing bootstrap overrides")
+	}
+	for _, v := range cfg.Effective() {
+		if strings.Contains(v.Value, "never-log-me") {
+			t.Fatal("logged local password")
+		}
+	}
+}

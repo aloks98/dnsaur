@@ -12,7 +12,17 @@ import (
 	"github.com/aloks98/dnsaur/internal/store"
 )
 
-type memUsers struct{ users []store.User }
+type memUsers struct {
+	store.UserStore
+	users []store.User
+}
+
+func (m *memUsers) LocalAdmin(ctx context.Context) (store.User, bool, error) {
+	if len(m.users) == 0 {
+		return store.User{}, false, nil
+	}
+	return m.users[0], true, nil
+}
 
 func (m *memUsers) Create(ctx context.Context, u store.User) (int64, error) {
 	u.ID = int64(len(m.users) + 1)

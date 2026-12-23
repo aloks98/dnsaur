@@ -100,6 +100,33 @@ func (st *settingsStore) SetInternal(ctx context.Context, key, value string) err
 	return err
 }
 
+const OIDCSettingsKey = "instance.oidc"
+
+// ApplyOIDC retires superseded sessions even when an environment change is later reverted.
+// Empty settings reconcile the current policy at startup without changing stored values.
+func (s *sqlStore) ApplyOIDC(ctx context.Context, settings, policy string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if settings != "" {
+		if _, err = tx.ExecContext(ctx, s.q(settingUpsert), OIDCSettingsKey, settings); err != nil {
+			return err
+		}
+	}
+	result, err := tx.ExecContext(ctx, s.q(`DELETE FROM auth_tokens WHERE kind='session' AND name<>?
+        AND user_id IN (SELECT id FROM users WHERE oidc_issuer IS NOT NULL)`), policy)
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.notifyRevocation(result)
+	return nil
+}
+
 func (st *settingsStore) SeedDefaults(ctx context.Context, defaults map[string]string) error {
 	for k, v := range defaults {
 		if _, err := st.s.db.ExecContext(ctx, st.s.q(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING`), k, v); err != nil {

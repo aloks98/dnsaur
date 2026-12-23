@@ -992,3 +992,120 @@ test("a replica may still name its own DHCP interfaces", async () => {
   expect(screen.getByLabelText(/^lease dns suffix/i)).toBeDisabled();
   expect(screen.getByLabelText(/^dhcp interfaces/i)).toBeEnabled();
 });
+
+test("OIDC settings lock env values and preserve the stored secret on save", async () => {
+  const user = userEvent.setup();
+  mockSettings(fullSettings());
+  const saved = vi.fn<(body: unknown) => void>();
+  server.use(
+    http.get("/api/v1/settings/oidc", () =>
+      HttpResponse.json({
+        values: {
+          issuer: "https://id.example",
+          client_id: "web",
+          allowed_subjects: "one",
+          dashboard_url: "https://dns.example",
+          enabled: "true",
+        },
+        locked: ["issuer"],
+        has_secret: true,
+      }),
+    ),
+    http.put("/api/v1/settings/oidc", async ({ request }) => {
+      saved(await request.json());
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderWithProviders(<SettingsPage />);
+  await user.click(await screen.findByRole("button", { name: "Configure OIDC" }));
+  expect(await screen.findByDisplayValue("https://id.example")).toBeDisabled();
+  expect(screen.getByText("https://dns.example/api/v1/auth/oidc/callback")).toBeInTheDocument();
+  expect(screen.getByLabelText("Client secret")).toHaveValue("");
+  await user.type(screen.getByLabelText("Allowed subjects"), "-two");
+  await user.type(screen.getByLabelText("Current local password"), "example");
+  await user.click(screen.getByRole("button", { name: "Save OIDC" }));
+  await waitFor(() =>
+    expect(saved).toHaveBeenCalledWith({
+      current_password: "example",
+      values: { allowed_subjects: "one-two" },
+    }),
+  );
+});
+
+test("an OIDC admin can create a local fallback and configure role rules without a local password", async () => {
+  const user = userEvent.setup();
+  mockSettings(fullSettings());
+  const saved = vi.fn<(body: unknown) => void>();
+  server.use(
+    http.get("/api/v1/auth/me", () =>
+      HttpResponse.json({
+        id: 2,
+        username: "alice",
+        auth_method: "oidc",
+        role: "admin",
+        totp_enabled: false,
+      }),
+    ),
+    http.get("/api/v1/settings/oidc", () =>
+      HttpResponse.json({
+        values: {
+          enabled: "true",
+          issuer: "https://id.example",
+          dashboard_url: "https://dns.example",
+          client_id: "web",
+          allowed_groups: "staff",
+          admin_groups: "operators",
+        },
+        locked: ["allowed_groups"],
+        has_secret: true,
+        has_local_admin: false,
+      }),
+    ),
+    http.put("/api/v1/settings/local-admin", async ({ request }) => {
+      saved(await request.json());
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderWithProviders(<SettingsPage />);
+  await user.click(await screen.findByRole("button", { name: "Configure OIDC" }));
+  expect(await screen.findByLabelText("Allowed groups")).toBeDisabled();
+  expect(screen.getByLabelText("Admin groups")).toHaveValue("operators");
+  expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute(
+    "href",
+    "/api/v1/auth/oidc/start?reauth=1",
+  );
+  expect(screen.getByLabelText("Admin emails")).toBeEnabled();
+  expect(screen.queryByLabelText("Current local password")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Local fallback" }));
+  expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute(
+    "href",
+    "/api/v1/auth/oidc/start?reauth=1",
+  );
+  await user.type(screen.getByLabelText("Local username"), "rescue");
+  await user.type(screen.getByLabelText("Local password"), "password123");
+  await user.click(screen.getByRole("button", { name: "Create local admin" }));
+  await waitFor(() =>
+    expect(saved).toHaveBeenCalledWith({ username: "rescue", password: "password123" }),
+  );
+});
+
+test("read-only users cannot edit settings or access OIDC configuration", async () => {
+  mockSettings(fullSettings());
+  server.use(
+    http.get("/api/v1/auth/me", () =>
+      HttpResponse.json({
+        id: 3,
+        username: "viewer",
+        auth_method: "oidc",
+        role: "read",
+        totp_enabled: false,
+      }),
+    ),
+  );
+  renderWithProviders(<SettingsPage />);
+  await screen.findByText("Upstreams");
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Configure OIDC" })).not.toBeInTheDocument(),
+  );
+  expect(screen.getByLabelText(/^minimum cache ttl/i)).toBeDisabled();
+});

@@ -2,19 +2,22 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
+	"time"
 )
 
 type userStore struct{ s *sqlStore }
 
 // userColumns is the select list every user read shares, so a column added
 // to User is added to one place rather than three that can disagree.
-const userColumns = `id, username, password_hash, totp_secret, totp_last_step, created_at`
+const userColumns = `id, username, password_hash, totp_secret, totp_last_step, created_at,
+ COALESCE(oidc_issuer,''), COALESCE(oidc_subject,''), oidc_role`
 
 func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	var usr User
-	err := row.Scan(&usr.ID, &usr.Username, &usr.PasswordHash, &usr.TOTPSecret, &usr.TOTPLastStep, &usr.CreatedAt)
+	err := row.Scan(&usr.ID, &usr.Username, &usr.PasswordHash, &usr.TOTPSecret, &usr.TOTPLastStep, &usr.CreatedAt, &usr.OIDCIssuer, &usr.OIDCSubject, &usr.OIDCRole)
 	return usr, err
 }
 
@@ -24,7 +27,7 @@ func (u *userStore) Create(ctx context.Context, usr User) (int64, error) {
 }
 
 const createIfNoneQuery = `INSERT INTO users (username, password_hash, totp_secret, created_at)
-	SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users)`
+	SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users WHERE oidc_issuer IS NULL)`
 
 // pgSetupLockKey is an arbitrary fixed key for the postgres advisory lock
 // CreateIfNone takes around first-admin creation; the value has no meaning
@@ -32,9 +35,7 @@ const createIfNoneQuery = `INSERT INTO users (username, password_hash, totp_secr
 // codebase might take in the future.
 const pgSetupLockKey = 8199244102
 
-// CreateIfNone inserts usr only if the users table is currently empty, so two
-// concurrent first-run setup requests can't both create an admin account
-// (Count-then-Create is not atomic and races).
+// CreateIfNone ignores OIDC identities when provisioning the local fallback.
 func (u *userStore) CreateIfNone(ctx context.Context, usr User) (bool, error) {
 	if u.s.dialect == "postgres" {
 		return u.createIfNonePostgres(ctx, usr)
@@ -80,7 +81,7 @@ func (u *userStore) createIfNonePostgres(ctx context.Context, usr User) (bool, e
 }
 
 func (u *userStore) ByUsername(ctx context.Context, name string) (User, bool, error) {
-	usr, err := scanUser(u.s.db.QueryRowContext(ctx, u.s.q(`SELECT `+userColumns+` FROM users WHERE username = ?`), name))
+	usr, err := scanUser(u.s.db.QueryRowContext(ctx, u.s.q(`SELECT `+userColumns+` FROM users WHERE username = ? AND oidc_issuer IS NULL`), name))
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, false, nil
 	}
@@ -128,4 +129,46 @@ func (u *userStore) ClaimTOTPStep(ctx context.Context, id, step int64) (bool, er
 		return false, err
 	}
 	return n == 1, nil
+}
+
+func (u *userStore) LocalAdmin(ctx context.Context) (User, bool, error) {
+	usr, err := scanUser(u.s.db.QueryRowContext(ctx, `SELECT `+userColumns+` FROM users WHERE oidc_issuer IS NULL LIMIT 1`))
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, false, nil
+	}
+	return usr, err == nil, err
+}
+
+// Identity is always the issuer/subject pair, even when two email addresses match.
+func (u *userStore) OIDCUser(ctx context.Context, issuer, subject, role string, provision bool) (User, bool, error) {
+	tx, err := u.s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return User{}, false, err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, u.s.q(`DELETE FROM auth_tokens WHERE kind='session' AND user_id IN
+ (SELECT id FROM users WHERE oidc_issuer=? AND oidc_subject=? AND oidc_role<>?)`), issuer, subject, role)
+	if err != nil {
+		return User{}, false, err
+	}
+	query := `UPDATE users SET oidc_role=? WHERE oidc_issuer=? AND oidc_subject=?`
+	args := []any{role, issuer, subject}
+	if provision && role != "" {
+		query = `INSERT INTO users (username,password_hash,created_at,oidc_issuer,oidc_subject,oidc_role)
+         VALUES (?, '', ?, ?, ?, ?)
+         ON CONFLICT (oidc_issuer,oidc_subject) DO UPDATE SET oidc_role=excluded.oidc_role`
+		args = []any{"oidc:" + rand.Text(), time.Now().UnixMilli(), issuer, subject, role}
+	}
+	usr, err := scanUser(tx.QueryRowContext(ctx, u.s.q(query+" RETURNING "+userColumns), args...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, false, nil
+	}
+	if err != nil {
+		return User{}, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return User{}, false, err
+	}
+	u.s.notifyRevocation(result)
+	return usr, true, nil
 }

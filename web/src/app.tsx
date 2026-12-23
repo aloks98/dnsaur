@@ -74,7 +74,14 @@ function UnauthenticatedGate({ apiUnreachable }: { apiUnreachable: boolean }) {
     return <FullPageSpinner />;
   }
 
-  return setupState.data.setup_required ? <Setup /> : <Login />;
+  return setupState.data.setup_required ? (
+    <Setup />
+  ) : (
+    <Login
+      oidcEnabled={setupState.data.oidc_enabled}
+      localEnabled={setupState.data.local_enabled}
+    />
+  );
 }
 
 export function App() {

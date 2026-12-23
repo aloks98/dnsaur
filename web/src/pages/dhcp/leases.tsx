@@ -1,3 +1,4 @@
+import { useReadOnly } from "../../hooks/use-auth";
 import type { ReactNode } from "react";
 import { TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
@@ -5,7 +6,7 @@ import { Alert, AlertDescription, AlertTitle, Button, cn, Skeleton } from "@e412
 import { ApiError } from "../../api/client";
 import type { DHCPLease } from "../../api/types";
 import { useLeases, useReleaseLease, useReserveLease, useScopes } from "../../hooks/use-dhcp";
-import { useManagedBy } from "../../hooks/use-sync";
+import { useSharedReadOnly } from "../../hooks/use-sync";
 import { ManagedNotice } from "../../components/managed-notice";
 import { StaleDataAlert } from "../../components/stale-data-alert";
 import { formatDuration } from "../../lib/format";
@@ -38,6 +39,7 @@ function LeaseRow({
   orphaned: boolean;
   managed: boolean;
 }) {
+  const viewer = useReadOnly();
   const release = useReleaseLease();
   const reserve = useReserveLease();
   // A reservation nothing has leased: the operator pinned the address and no
@@ -96,7 +98,7 @@ function LeaseRow({
           type="button"
           size="sm"
           variant="ghost"
-          disabled={nothingToRelease || release.isPending}
+          disabled={viewer || nothingToRelease || release.isPending}
           onClick={() =>
             release.mutate(lease.ip, {
               onError: (err) =>
@@ -114,7 +116,7 @@ function LeaseRow({
 export function DHCPLeases() {
   const leases = useLeases();
   const scopes = useScopes();
-  const managed = useManagedBy() !== "";
+  const managed = useSharedReadOnly();
 
   const rows = leases.data ?? [];
   const reserved = rows.filter((l) => l.reserved).length;

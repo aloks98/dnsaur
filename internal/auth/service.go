@@ -66,11 +66,11 @@ func (s *Service) CreateAdmin(ctx context.Context, username, password string) er
 	if err := validatePassword(password); err != nil {
 		return err
 	}
-	n, err := s.users.Count(ctx)
+	_, exists, err := s.users.LocalAdmin(ctx)
 	if err != nil {
 		return err
 	}
-	if n > 0 {
+	if exists {
 		return ErrSetupDone
 	}
 	hash, err := s.hashPassword(password)
@@ -167,20 +167,38 @@ func (s *Service) Login(ctx context.Context, username, password, totpCode string
 			return "", ErrBadCredentials
 		}
 	}
+	return s.NewSession(ctx, u, "", SessionTTL)
+}
+
+// NewSession issues a session after local or OIDC authentication.
+func (s *Service) NewSession(ctx context.Context, u store.User, policy string, ttl time.Duration) (string, error) {
 	plain, hash, err := NewToken()
 	if err != nil {
 		return "", err
 	}
 	now := s.Now()
+	scope := "write"
+	if u.OIDCIssuer != "" && u.OIDCRole != "admin" {
+		scope = "read"
+	}
 	_, err = s.tokens.Create(ctx, store.AuthToken{
-		UserID: u.ID, Kind: "session", TokenHash: hash, Scope: "write",
-		CreatedAt: now.UnixMilli(), ExpiresAt: now.Add(SessionTTL).UnixMilli(),
+		UserID: u.ID, Kind: "session", Name: policy, TokenHash: hash, Scope: scope,
+		CreatedAt: now.UnixMilli(), ExpiresAt: now.Add(ttl).UnixMilli(),
 	})
 	return plain, err
 }
 
 func (s *Service) Authenticate(ctx context.Context, plain string) (store.User, store.AuthToken, error) {
-	tok, ok, err := s.tokens.ByHash(ctx, HashToken(plain))
+	return s.authenticate(ctx, HashToken(plain), true)
+}
+
+// Revalidate checks existing access without extending the session.
+func (s *Service) Revalidate(ctx context.Context, hash string) (store.User, store.AuthToken, error) {
+	return s.authenticate(ctx, hash, false)
+}
+
+func (s *Service) authenticate(ctx context.Context, hash string, active bool) (store.User, store.AuthToken, error) {
+	tok, ok, err := s.tokens.ByHash(ctx, hash)
 	if err != nil {
 		return store.User{}, store.AuthToken{}, err
 	}
@@ -197,15 +215,18 @@ func (s *Service) Authenticate(ctx context.Context, plain string) (store.User, s
 		_ = s.tokens.Delete(ctx, tok.ID)
 		return store.User{}, store.AuthToken{}, ErrBadCredentials
 	}
-	_ = s.tokens.Touch(ctx, tok.ID, now.UnixMilli())
-	// Sessions only, the same restriction sessionCeiling makes and for the
-	// mirror-image reason.
-	if tok.Kind == "session" && tok.ExpiresAt > 0 && time.UnixMilli(tok.ExpiresAt).Sub(now) < SessionTTL/2 {
-		exp := now.Add(SessionTTL) // sliding renewal
-		if capped && exp.After(ceiling) {
-			exp = ceiling
+	if active {
+		_ = s.tokens.Touch(ctx, tok.ID, now.UnixMilli())
+		// OIDC sessions carry a policy fingerprint and must recheck claims at expiry.
+		if tok.Kind == "session" && tok.Name == "" && tok.ExpiresAt > 0 && time.UnixMilli(tok.ExpiresAt).Sub(now) < SessionTTL/2 {
+			exp := now.Add(SessionTTL) // sliding renewal
+			if capped && exp.After(ceiling) {
+				exp = ceiling
+			}
+			if s.tokens.SetExpiry(ctx, tok.ID, exp.UnixMilli()) == nil {
+				tok.ExpiresAt = exp.UnixMilli()
+			}
 		}
-		_ = s.tokens.SetExpiry(ctx, tok.ID, exp.UnixMilli())
 	}
 	u, ok, err := s.users.ByID(ctx, tok.UserID)
 	if err != nil || !ok {

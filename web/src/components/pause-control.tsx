@@ -19,7 +19,7 @@ import {
   useResumeBlocking,
   type BlockingStatus,
 } from "../hooks/use-blocking";
-import { useManagedBy } from "../hooks/use-sync";
+import { useSharedReadOnly } from "../hooks/use-sync";
 import { formatCountdown } from "../lib/format";
 
 const PAUSE_OPTIONS = [
@@ -47,7 +47,7 @@ export function PauseControl({ groupId = 0, clientId = 0, variant = "button" }: 
   const status = useBlockingStatus({ groupId, clientId });
   const pauseBlocking = usePauseBlocking();
   const resumeBlocking = useResumeBlocking();
-  const managedBy = useManagedBy();
+  const sharedReadOnly = useSharedReadOnly();
 
   const pausedUntil = status.data?.paused_until ?? 0;
 
@@ -111,7 +111,7 @@ export function PauseControl({ groupId = 0, clientId = 0, variant = "button" }: 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        disabled={busy || managedBy !== ""}
+        disabled={busy || sharedReadOnly}
         className={variant === "chrome" ? cn(CHROME_CELL, chromeTone) : undefined}
         render={
           variant === "chrome" ? undefined : (
