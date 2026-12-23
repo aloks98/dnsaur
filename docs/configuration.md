@@ -97,6 +97,35 @@ Local fallback** or set both `DNSAUR_LOCAL_ADMIN_USERNAME` and
 once. Remove the seed credentials after setup. Changing them never resets
 an existing account. Local login supports TOTP and API token creation.
 
+To replace an authenticator, disable it under **Account** with your password
+and a fresh code. Confirm the new authenticator in the same session within
+five minutes. Each code works once across login and account changes.
+
+## Passkeys
+
+Passkeys are optional for the local administrator. OIDC users manage
+passkeys at their identity provider. Use a trusted HTTPS hostname. LAN IP
+addresses are unsupported. For development, HTTP is allowed on `localhost`.
+
+1. Sign in locally. Open **Settings → Configure passkeys** or set either
+   or both environment variables. Each variable locks its field.
+
+   ```dotenv
+   DNSAUR_PASSKEY_ENABLED=true
+   DNSAUR_PASSKEY_ORIGIN=https://dns.example.net
+   ```
+
+2. Open that exact origin, including any nonstandard port. Choose
+   **Account → Passkeys → Add passkey**. Confirm with your password and
+   a fresh TOTP code if enabled. Repeat for a spare device.
+3. Choose **Sign in with a passkey** and verify on your device. Password
+   login with any configured TOTP remains available for recovery.
+
+Removing a key signs out its sessions. Disabling passkeys ends all passkey
+sessions immediately in Settings or on restart for environment changes.
+Registered keys remain available when re-enabled. Each HA node has its own
+credentials and challenges. Preserve the Host header and [forward HTTPS](#behind-a-reverse-proxy).
+
 ## Database-managed settings
 
 Use **Settings** or [`PUT /api/v1/settings`](api.md). Values are strings.

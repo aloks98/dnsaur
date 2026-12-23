@@ -82,12 +82,13 @@ type ProtocolStatus struct {
 }
 
 type Deps struct {
-	OIDCEnv  map[string]string
-	Store    store.Store
-	Auth     *auth.Service
-	Engine   *filter.Engine
-	Reloader Reloader
-	Logger   *qlog.Logger
+	PasskeyEnv map[string]string
+	OIDCEnv    map[string]string
+	Store      store.Store
+	Auth       *auth.Service
+	Engine     *filter.Engine
+	Reloader   Reloader
+	Logger     *qlog.Logger
 	// Refresher keeps filter lists current; ZoneRefresher keeps secondary zones
 	// current.
 	Refresher *filter.Refresher
@@ -122,8 +123,9 @@ type routeReg struct {
 }
 
 type Server struct {
-	oidc oidcLogins
-	deps Deps
+	localAuth localAuthState
+	oidc      oidcLogins
+	deps      Deps
 	// routes records registrations for route coverage and authentication tests.
 	routes      []routeReg
 	mux         *http.ServeMux
@@ -144,6 +146,7 @@ type Server struct {
 func New(d Deps) *Server {
 	s := &Server{
 		deps:          d,
+		localAuth:     localAuthState{totp: make(map[string]totpSetup), limiter: newAttemptLimiter(), pending: make(map[string]keyChallenge)},
 		oidc:          oidcLogins{limiter: newAttemptLimiter(), pending: make(map[string]*oidcAttempt)},
 		attempts:      newAttemptLimiter(),
 		tailHeartbeat: sseHeartbeat,
@@ -168,6 +171,7 @@ func (s *Server) registerRoutes() {
 		_, _ = w.Write(openapiDoc)
 	})
 	s.authRoutes()
+	s.passkeyRoutes()
 	s.settingsRoutes()
 	s.clientsRoutes()
 	s.filtersRoutes()

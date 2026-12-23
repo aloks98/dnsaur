@@ -101,22 +101,38 @@ func (st *settingsStore) SetInternal(ctx context.Context, key, value string) err
 }
 
 const OIDCSettingsKey = "instance.oidc"
+const PasskeySettingsKey = "instance.passkeys"
+
+func (s *sqlStore) ApplyPasskeys(ctx context.Context, settings string, enabled bool) error {
+	if enabled {
+		if settings == "" {
+			return nil
+		}
+		return s.Settings().SetInternal(ctx, PasskeySettingsKey, settings)
+	}
+	return s.applyAuthSettings(ctx, PasskeySettingsKey, settings, `DELETE FROM auth_tokens WHERE kind='session' AND passkey_id IS NOT NULL`)
+}
 
 // ApplyOIDC retires superseded sessions even when an environment change is later reverted.
 // Empty settings reconcile the current policy at startup without changing stored values.
 func (s *sqlStore) ApplyOIDC(ctx context.Context, settings, policy string) error {
+	return s.applyAuthSettings(ctx, OIDCSettingsKey, settings, `DELETE FROM auth_tokens WHERE kind='session' AND name<>?
+        AND user_id IN (SELECT id FROM users WHERE oidc_issuer IS NOT NULL)`, policy)
+}
+
+// Commit policy changes and session revocation together. Empty settings reconcile on startup.
+func (s *sqlStore) applyAuthSettings(ctx context.Context, key, settings, revoke string, args ...any) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	if settings != "" {
-		if _, err = tx.ExecContext(ctx, s.q(settingUpsert), OIDCSettingsKey, settings); err != nil {
+		if _, err = tx.ExecContext(ctx, s.q(settingUpsert), key, settings); err != nil {
 			return err
 		}
 	}
-	result, err := tx.ExecContext(ctx, s.q(`DELETE FROM auth_tokens WHERE kind='session' AND name<>?
-        AND user_id IN (SELECT id FROM users WHERE oidc_issuer IS NOT NULL)`), policy)
+	result, err := tx.ExecContext(ctx, s.q(revoke), args...)
 	if err != nil {
 		return err
 	}

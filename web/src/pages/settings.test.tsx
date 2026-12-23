@@ -1105,3 +1105,30 @@ test("read-only users cannot edit settings or access OIDC configuration", async 
   );
   expect(screen.getByLabelText(/^minimum cache ttl/i)).toBeDisabled();
 });
+
+test("passkey settings preserve pinned environment fields and require local confirmation", async () => {
+  const user = userEvent.setup();
+  mockSettings(fullSettings());
+  const saved = vi.fn<(body: unknown) => void>();
+  server.use(
+    http.get("/api/v1/settings/passkeys", () =>
+      HttpResponse.json({ values: { origin: "https://dns.example" }, locked: ["origin"] }),
+    ),
+    http.put("/api/v1/settings/passkeys", async ({ request }) => {
+      saved(await request.json());
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderWithProviders(<SettingsPage />);
+  await user.click(await screen.findByRole("button", { name: "Configure passkeys" }));
+  expect(await screen.findByLabelText("Dashboard origin")).toBeDisabled();
+  await user.click(screen.getByLabelText("Enable passkeys"));
+  await user.type(screen.getByLabelText("Current password"), "password123");
+  await user.click(screen.getByRole("button", { name: "Save passkeys" }));
+  await waitFor(() =>
+    expect(saved).toHaveBeenCalledWith({
+      values: { enabled: "true" },
+      current_password: "password123",
+    }),
+  );
+});

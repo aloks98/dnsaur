@@ -26,14 +26,14 @@ func (s *sqlStore) notifyRevocation(result sql.Result) {
 }
 
 func (t *tokenStore) Create(ctx context.Context, tok AuthToken) (int64, error) {
-	return t.s.insert(ctx, `INSERT INTO auth_tokens (user_id, kind, name, token_hash, scope, created_at, expires_at, last_used) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		tok.UserID, tok.Kind, tok.Name, tok.TokenHash, tok.Scope, tok.CreatedAt, tok.ExpiresAt, tok.LastUsed)
+	return t.s.insert(ctx, `INSERT INTO auth_tokens (user_id, kind, name, token_hash, scope, created_at, expires_at, last_used,passkey_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?,0))`,
+		tok.UserID, tok.Kind, tok.Name, tok.TokenHash, tok.Scope, tok.CreatedAt, tok.ExpiresAt, tok.LastUsed, tok.PasskeyID)
 }
 
 func (t *tokenStore) ByHash(ctx context.Context, hash string) (AuthToken, bool, error) {
 	var tok AuthToken
-	err := t.s.db.QueryRowContext(ctx, t.s.q(`SELECT id, user_id, kind, name, token_hash, scope, created_at, expires_at, last_used FROM auth_tokens WHERE token_hash = ?`), hash).
-		Scan(&tok.ID, &tok.UserID, &tok.Kind, &tok.Name, &tok.TokenHash, &tok.Scope, &tok.CreatedAt, &tok.ExpiresAt, &tok.LastUsed)
+	err := t.s.db.QueryRowContext(ctx, t.s.q(`SELECT id, user_id, kind, name, token_hash, scope, created_at, expires_at, last_used, COALESCE(passkey_id,0) FROM auth_tokens WHERE token_hash = ?`), hash).
+		Scan(&tok.ID, &tok.UserID, &tok.Kind, &tok.Name, &tok.TokenHash, &tok.Scope, &tok.CreatedAt, &tok.ExpiresAt, &tok.LastUsed, &tok.PasskeyID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AuthToken{}, false, nil
 	}

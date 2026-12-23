@@ -79,6 +79,7 @@ function UnauthenticatedGate({ apiUnreachable }: { apiUnreachable: boolean }) {
   ) : (
     <Login
       oidcEnabled={setupState.data.oidc_enabled}
+      passkeyEnabled={setupState.data.passkey_enabled}
       localEnabled={setupState.data.local_enabled}
     />
   );

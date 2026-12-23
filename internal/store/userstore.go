@@ -102,12 +102,9 @@ func (u *userStore) Count(ctx context.Context) (int64, error) {
 	return n, err
 }
 
-// SetTOTP also clears totp_last_step: the counter only means anything relative to
-// the secret it was recorded against, and a new secret (or the removal of one)
-// starts a fresh sequence.
-func (u *userStore) SetTOTP(ctx context.Context, id int64, secret string) error {
-	_, err := u.s.db.ExecContext(ctx, u.s.q(`UPDATE users SET totp_secret = ?, totp_last_step = 0 WHERE id = ?`), secret, id)
-	return err
+func (u *userStore) EnrollTOTP(ctx context.Context, id int64, secret string, step int64) error {
+	return u.s.execOne(ctx, `UPDATE users SET totp_secret=?,totp_last_step=?
+ WHERE id=? AND oidc_issuer IS NULL AND totp_secret=''`, secret, step, id)
 }
 
 func (u *userStore) SetPassword(ctx context.Context, id int64, hash string) error {
@@ -115,12 +112,14 @@ func (u *userStore) SetPassword(ctx context.Context, id int64, hash string) erro
 	return err
 }
 
-func (u *userStore) ClaimTOTPStep(ctx context.Context, id, step int64) (bool, error) {
-	// One conditional UPDATE, not a read followed by a write: two logins
-	// presenting the same code at the same moment must not both find the
-	// stored step lower than theirs and both proceed.
-	res, err := u.s.db.ExecContext(ctx,
-		u.s.q(`UPDATE users SET totp_last_step = ? WHERE id = ? AND totp_last_step < ?`), step, id, step)
+func (u *userStore) ClaimTOTPStep(ctx context.Context, id int64, secret string, step int64, disable bool) (bool, error) {
+	// Check the factor and consume its step in the same write, including on removal.
+	nextSecret, lastStep := secret, step
+	if disable {
+		nextSecret, lastStep = "", 0
+	}
+	res, err := u.s.db.ExecContext(ctx, u.s.q(`UPDATE users SET totp_secret=?,totp_last_step=?
+ WHERE id=? AND totp_secret=? AND totp_secret<>'' AND totp_last_step<?`), nextSecret, lastStep, id, secret, step)
 	if err != nil {
 		return false, err
 	}

@@ -10,6 +10,7 @@ export interface SetupState {
   setup_required: boolean;
   oidc_enabled?: boolean;
   local_enabled?: boolean;
+  passkey_enabled?: boolean;
 }
 
 export interface HealthStatus {

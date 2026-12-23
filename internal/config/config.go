@@ -27,6 +27,7 @@ var OIDCFields = []string{"enabled", "issuer", "client_id", "client_secret", "da
 type Config struct {
 	LocalAdminUsername string            `yaml:"-"`
 	LocalAdminPassword string            `yaml:"-"`
+	PasskeyEnv         map[string]string `yaml:"-"`
 	OIDCEnv            map[string]string `yaml:"-"`
 	DNSListen          []string          `yaml:"dns_listen"`
 	HTTPListen         string            `yaml:"http_listen"`
@@ -222,6 +223,12 @@ func Load(path string) (*Config, error) {
 	c.LocalAdminPassword = os.Getenv("DNSAUR_LOCAL_ADMIN_PASSWORD")
 	if (c.LocalAdminUsername == "") != (c.LocalAdminPassword == "") {
 		return nil, errors.New("set both DNSAUR_LOCAL_ADMIN_USERNAME and DNSAUR_LOCAL_ADMIN_PASSWORD")
+	}
+	c.PasskeyEnv = make(map[string]string)
+	for _, key := range []string{"enabled", "origin"} {
+		if v, ok := os.LookupEnv("DNSAUR_PASSKEY_" + strings.ToUpper(key)); ok {
+			c.PasskeyEnv[key] = v
+		}
 	}
 	c.OIDCEnv = make(map[string]string)
 	for _, key := range OIDCFields {

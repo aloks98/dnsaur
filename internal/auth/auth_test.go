@@ -54,11 +54,14 @@ func (m *memUsers) ByID(ctx context.Context, id int64) (store.User, bool, error)
 	return store.User{}, false, nil
 }
 func (m *memUsers) Count(ctx context.Context) (int64, error) { return int64(len(m.users)), nil }
-func (m *memUsers) SetTOTP(ctx context.Context, id int64, secret string) error {
+func (m *memUsers) EnrollTOTP(ctx context.Context, id int64, secret string, step int64) error {
 	for i := range m.users {
 		if m.users[i].ID == id {
+			if m.users[i].TOTPSecret != "" {
+				return store.ErrNotFound
+			}
 			m.users[i].TOTPSecret = secret
-			m.users[i].TOTPLastStep = 0
+			m.users[i].TOTPLastStep = step
 		}
 	}
 	return nil
@@ -71,13 +74,17 @@ func (m *memUsers) SetPassword(ctx context.Context, id int64, hash string) error
 	}
 	return nil
 }
-func (m *memUsers) ClaimTOTPStep(ctx context.Context, id, step int64) (bool, error) {
+func (m *memUsers) ClaimTOTPStep(ctx context.Context, id int64, secret string, step int64, disable bool) (bool, error) {
 	for i := range m.users {
 		if m.users[i].ID == id {
-			if step <= m.users[i].TOTPLastStep {
+			if secret == "" || secret != m.users[i].TOTPSecret || step <= m.users[i].TOTPLastStep {
 				return false, nil
 			}
 			m.users[i].TOTPLastStep = step
+			if disable {
+				m.users[i].TOTPSecret = ""
+				m.users[i].TOTPLastStep = 0
+			}
 			return true, nil
 		}
 	}

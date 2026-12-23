@@ -145,33 +145,55 @@ func (s *Service) Login(ctx context.Context, username, password, totpCode string
 		_, _ = VerifyPassword(dummyHash, password)
 		return "", ErrBadCredentials
 	}
-	match, err := VerifyPassword(u.PasswordHash, password)
-	if err != nil || !match {
-		return "", ErrBadCredentials
-	}
-	if u.TOTPSecret != "" {
-		if totpCode == "" {
-			return "", ErrTOTPRequired
-		}
-		step, ok := s.verifyTOTP(u.TOTPSecret, totpCode, s.Now())
-		if !ok {
-			return "", ErrBadCredentials
-		}
-		// RFC 6238 §5.2: a code that has authenticated once must not authenticate
-		// again.
-		claimed, cerr := s.users.ClaimTOTPStep(ctx, u.ID, step)
-		if cerr != nil {
-			return "", cerr
-		}
-		if !claimed {
-			return "", ErrBadCredentials
-		}
+	if err := s.VerifyLocal(ctx, u, password, totpCode); err != nil {
+		return "", err
 	}
 	return s.NewSession(ctx, u, "", SessionTTL)
 }
 
+// VerifyLocal checks all configured local factors without creating a session.
+func (s *Service) VerifyLocal(ctx context.Context, u store.User, password, totpCode string) error {
+	if u.OIDCIssuer != "" {
+		return ErrBadCredentials
+	}
+	match, err := VerifyPassword(u.PasswordHash, password)
+	if err != nil || !match {
+		return ErrBadCredentials
+	}
+	if u.TOTPSecret != "" {
+		if totpCode == "" {
+			return ErrTOTPRequired
+		}
+		step, ok := s.verifyTOTP(u.TOTPSecret, totpCode, s.Now())
+		if !ok {
+			return ErrBadCredentials
+		}
+		// RFC 6238 §5.2: a code that has authenticated once must not authenticate
+		// again.
+		claimed, cerr := s.users.ClaimTOTPStep(ctx, u.ID, u.TOTPSecret, step, false)
+		if cerr != nil {
+			return cerr
+		}
+		if !claimed {
+			return ErrBadCredentials
+		}
+	}
+	return nil
+}
+
 // NewSession issues a session after local or OIDC authentication.
 func (s *Service) NewSession(ctx context.Context, u store.User, policy string, ttl time.Duration) (string, error) {
+	return s.newSession(ctx, u, policy, ttl, 0)
+}
+
+func (s *Service) NewPasskeySession(ctx context.Context, u store.User, keyID int64) (string, error) {
+	if u.OIDCIssuer != "" || keyID <= 0 {
+		return "", ErrBadCredentials
+	}
+	return s.newSession(ctx, u, "", SessionTTL, keyID)
+}
+
+func (s *Service) newSession(ctx context.Context, u store.User, policy string, ttl time.Duration, keyID int64) (string, error) {
 	plain, hash, err := NewToken()
 	if err != nil {
 		return "", err
@@ -182,7 +204,7 @@ func (s *Service) NewSession(ctx context.Context, u store.User, policy string, t
 		scope = "read"
 	}
 	_, err = s.tokens.Create(ctx, store.AuthToken{
-		UserID: u.ID, Kind: "session", Name: policy, TokenHash: hash, Scope: scope,
+		UserID: u.ID, PasskeyID: keyID, Kind: "session", Name: policy, TokenHash: hash, Scope: scope,
 		CreatedAt: now.UnixMilli(), ExpiresAt: now.Add(ttl).UnixMilli(),
 	})
 	return plain, err

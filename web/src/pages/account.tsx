@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
+  Fingerprint,
   Eye,
   KeyRound,
   Pencil,
@@ -47,6 +48,7 @@ import {
   InputOTPSlot,
   Skeleton,
 } from "@e412/rnui-react";
+import { PasskeyList } from "../components/passkeys";
 import { ApiError } from "../api/client";
 import type { ApiToken } from "../api/types";
 import { useChangePassword, useMe, useRevokeSessions } from "../hooks/use-auth";
@@ -83,9 +85,30 @@ function CopyableCode({ value, label }: { value: string; label: string }) {
 
 // Both TOTP dialogs (enable and disable) ask for the same six digits, so
 // they share one schema as well as one field component.
-const codeFormSchema = z.object({ code: totpCodeSchema });
+const codeFormSchema = z.object({
+  current_password: z.string().min(1, "Enter your current password"),
+  code: totpCodeSchema,
+});
 
 type CodeFormValues = z.infer<typeof codeFormSchema>;
+
+function FactorPassword({ control }: { control: Control<CodeFormValues> }) {
+  return (
+    <FormField
+      control={control}
+      name="current_password"
+      render={({ field }) => (
+        <FormItem>
+          <FormLabel>Confirm current password</FormLabel>
+          <FormControl>
+            <Input {...field} type="password" autoComplete="current-password" />
+          </FormControl>
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+}
 
 function CodeField({
   control,
@@ -139,18 +162,19 @@ function TotpEnrollRow({
 }) {
   const form = useForm<CodeFormValues>({
     resolver: zodResolver(codeFormSchema),
-    defaultValues: { code: "" },
+    defaultValues: { current_password: "", code: "" },
   });
 
   function onSubmit(values: CodeFormValues) {
     totpConfirm.mutate(
-      { secret: enrollment.secret, code: values.code },
+      { secret: enrollment.secret, ...values },
       {
         onSuccess: () => {
           toast.success("Two-factor authentication enabled");
           onDone();
         },
         onError: (err) => {
+          totpConfirm.reset();
           form.setError("code", {
             message: err instanceof ApiError ? err.message : "Invalid code — try again",
           });
@@ -190,7 +214,7 @@ function TotpEnrollRow({
           <div className="flex flex-col gap-1.5">
             <p className="text-sm font-medium">Or enter this secret manually</p>
             <CopyableCode value={enrollment.secret} label="setup key" />
-            <p className="text-xs text-muted-foreground">Confirm the code to enable 2FA.</p>
+            <p className="text-xs text-muted-foreground">Confirm within five minutes.</p>
           </div>
 
           {/* No width cap on the field: CodeField renders six OTP slots and
@@ -198,6 +222,7 @@ function TotpEnrollRow({
               made the button overlap the last slots. Each item sizes itself
               and the row wraps if the band is narrow. */}
           <div className="flex flex-wrap items-end gap-3">
+            <FactorPassword control={form.control} />
             <CodeField control={form.control} />
             <Button type="submit" disabled={totpConfirm.isPending}>
               {totpConfirm.isPending ? "Confirming…" : "Turn on 2FA"}
@@ -228,31 +253,29 @@ function TotpDisableDialog({
 }) {
   const form = useForm<CodeFormValues>({
     resolver: zodResolver(codeFormSchema),
-    defaultValues: { code: "" },
+    defaultValues: { current_password: "", code: "" },
   });
 
   useEffect(() => {
-    if (open) form.reset({ code: "" });
+    if (open) form.reset({ current_password: "", code: "" });
   }, [open, form]);
 
   function onSubmit(values: CodeFormValues) {
-    totpDisable.mutate(
-      { code: values.code },
-      {
-        onSuccess: () => {
-          toast.success("Two-factor authentication disabled");
-          onOpenChange(false);
-        },
-        onError: (err) => {
-          form.setError("code", {
-            message: err instanceof ApiError ? err.message : "Invalid code — try again",
-          });
-          // `keepError` matters here — resetField clears a field's error by default,
-          // which would silently wipe the message just set above in the same tick.
-          form.resetField("code", { keepError: true });
-        },
+    totpDisable.mutate(values, {
+      onSuccess: () => {
+        toast.success("Two-factor authentication disabled");
+        onOpenChange(false);
       },
-    );
+      onError: (err) => {
+        totpDisable.reset();
+        form.setError("code", {
+          message: err instanceof ApiError ? err.message : "Invalid code — try again",
+        });
+        // `keepError` matters here — resetField clears a field's error by default,
+        // which would silently wipe the message just set above in the same tick.
+        form.resetField("code", { keepError: true });
+      },
+    });
   }
 
   return (
@@ -261,8 +284,8 @@ function TotpDisableDialog({
         <DialogHeader>
           <DialogTitle>Disable two-factor authentication</DialogTitle>
           <DialogDescription>
-            Enter a current code from your authenticator app. Signing in will need only a password
-            afterward.
+            Enter your password and an unused authenticator code. To switch authenticators, set up
+            2FA again afterward.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -271,6 +294,7 @@ function TotpDisableDialog({
             onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
             noValidate
           >
+            <FactorPassword control={form.control} />
             <CodeField control={form.control} />
             <DialogFooter>
               <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
@@ -1066,6 +1090,13 @@ export function Account() {
           ) : (
             <>
               <TotpCard enabled={me.data.totp_enabled} />
+              <Section
+                title="Passkeys"
+                icon={Fingerprint}
+                description="Sign in with your device or security key."
+              >
+                <PasskeyList />
+              </Section>
               <TokensCard />
               <PasswordCard />
             </>

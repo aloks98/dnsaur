@@ -61,7 +61,8 @@ Tarballs include the binary, unit and [example config](contrib/dnsaur.example.ya
 
 [Configure OIDC](docs/configuration.md#openid-connect) before deployment
 to skip public setup. Each identity gets its own admin or read-only account.
-You can also [seed a local fallback](docs/configuration.md#local-fallback).
+You can also [seed a local fallback](docs/configuration.md#local-fallback)
+and enable [passkeys](docs/configuration.md#passkeys) for that account.
 For an unconfigured installation, follow these steps.
 
 1. Open `http://192.168.1.10:8080` and create the admin account. Choose starter
@@ -86,7 +87,7 @@ For an unconfigured installation, follow these steps.
 | Local DNS | Host primary and secondary zones, create reverse records automatically, and exchange zones with other nameservers using AXFR, TSIG and NOTIFY. |
 | Forwarding | Route specific suffixes through forwarder or stub zones. Race upstreams, try them in order or prefer the fastest. Control TTLs, cache negative answers and serve stale records during outages. |
 | Encrypted DNS | Use DNS over TLS (DoT) or DNS over HTTPS (DoH) independently for upstream connections and client queries. |
-| Dashboard and API | Inspect matched rules, upstreams and latency in the query log. Track trends with hourly statistics. Sign in with [OIDC](docs/configuration.md#openid-connect) or a local password with optional TOTP. Use scoped API tokens for automation. |
+| Dashboard and API | Inspect matched rules, upstreams and latency in the query log. Track trends with hourly statistics. Sign in with [OIDC](docs/configuration.md#openid-connect), a [passkey](docs/configuration.md#passkeys) or a local password with optional TOTP. Use scoped API tokens for automation. |
 | High availability | Serve DNS from multiple nodes, sync configuration from one main and optionally run DHCPv4 in hot standby with ISC Kea. |
 
 ## Architecture

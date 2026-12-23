@@ -295,6 +295,8 @@ export function dhcpHandlers({
 }
 
 export const handlers = [
+  http.get("/api/v1/auth/passkeys", () => HttpResponse.json([])),
+  http.get("/api/v1/settings/passkeys", () => HttpResponse.json({ values: {}, locked: [] })),
   http.get("/api/v1/auth/me", () => {
     const me: MeResponse = { id: 1, username: "admin", totp_enabled: false };
     return HttpResponse.json(me);

@@ -41,10 +41,11 @@ func (s *Service) EnableTOTPStart(ctx context.Context, userID int64, username st
 
 // EnableTOTPConfirm enables TOTP and revokes all sessions except keepSessionID.
 func (s *Service) EnableTOTPConfirm(ctx context.Context, userID int64, secret, code string, keepSessionID int64) error {
-	if _, ok := verifyTOTPStep(secret, code, s.Now()); !ok {
+	step, ok := s.verifyTOTP(secret, code, s.Now())
+	if !ok {
 		return fmt.Errorf("invalid totp code")
 	}
-	if err := s.users.SetTOTP(ctx, userID, secret); err != nil {
+	if err := s.users.EnrollTOTP(ctx, userID, secret, step); err != nil {
 		return err
 	}
 	return s.tokens.DeleteSessions(ctx, userID, keepSessionID)
@@ -61,11 +62,16 @@ func (s *Service) DisableTOTP(ctx context.Context, userID int64, code string, ke
 	if u.TOTPSecret == "" {
 		return fmt.Errorf("invalid totp code")
 	}
-	if _, ok := verifyTOTPStep(u.TOTPSecret, code, s.Now()); !ok {
+	step, ok := s.verifyTOTP(u.TOTPSecret, code, s.Now())
+	if !ok {
 		return fmt.Errorf("invalid totp code")
 	}
-	if err := s.users.SetTOTP(ctx, userID, ""); err != nil {
+	claimed, err := s.users.ClaimTOTPStep(ctx, userID, u.TOTPSecret, step, true)
+	if err != nil {
 		return err
+	}
+	if !claimed {
+		return ErrBadCredentials
 	}
 	return s.tokens.DeleteSessions(ctx, userID, keepSessionID)
 }

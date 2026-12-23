@@ -45,7 +45,8 @@ import { ApiError } from "../api/client";
 import type { Settings } from "../api/types";
 import { useBackup, useSettings, useUpdateSetting } from "../hooks/use-settings";
 import { useDHCPEnabled } from "../hooks/use-dhcp";
-import { useReadOnly } from "../hooks/use-auth";
+import { PasskeySettings } from "../components/passkeys";
+import { useMe, useReadOnly } from "../hooks/use-auth";
 import { useManagedBy } from "../hooks/use-sync";
 import { OIDCDialog } from "../components/oidc-settings";
 import { ManagedNotice } from "../components/managed-notice";
@@ -899,6 +900,8 @@ function SaveBar({
 
 function SettingsForm({ settings }: { settings: Settings }) {
   const viewer = useReadOnly();
+  const local = useMe().data?.auth_method !== "oidc";
+  const [passkeysOpen, setPasskeysOpen] = useState(false);
   const [oidcOpen, setOIDCOpen] = useState(false);
   const updateSetting = useUpdateSetting();
   const managedBy = useManagedBy();
@@ -1142,12 +1145,31 @@ function SettingsForm({ settings }: { settings: Settings }) {
                   </Button>
                 </div>
               </section>
+              {local && (
+                <section
+                  id="passkeys"
+                  className="grid grid-cols-[288px_1fr] border-b border-border"
+                >
+                  <div className="flex flex-col gap-2 border-r border-border p-5">
+                    <h2 className="font-heading text-base font-semibold">Passkeys</h2>
+                    <p className="text-xs text-pretty text-muted-foreground">
+                      Allow passwordless sign-in for the local administrator.
+                    </p>
+                  </div>
+                  <div className="flex items-center px-5 py-4">
+                    <Button type="button" variant="outline" onClick={() => setPasskeysOpen(true)}>
+                      Configure passkeys
+                    </Button>
+                  </div>
+                </section>
+              )}
               <BackupBand />
             </>
           )}
         </div>
       </form>
 
+      {passkeysOpen && local && <PasskeySettings close={() => setPasskeysOpen(false)} />}
       {oidcOpen && <OIDCDialog close={() => setOIDCOpen(false)} />}
 
       {/* The question, and only the question — what would be lost is on the

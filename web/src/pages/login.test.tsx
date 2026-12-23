@@ -186,3 +186,44 @@ test("OIDC-only deployment skips setup until the admin adds a local fallback", a
   expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument();
   expect(screen.queryByText(/get started/i)).not.toBeInTheDocument();
 });
+
+test("passkey cancellation keeps the local fallback available", async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal("isSecureContext", true);
+  vi.stubGlobal(
+    "PublicKeyCredential",
+    class {
+      static parseRequestOptionsFromJSON() {
+        return {};
+      }
+      static parseCreationOptionsFromJSON() {
+        return {};
+      }
+      toJSON() {
+        return {};
+      }
+    },
+  );
+  const original = Object.getOwnPropertyDescriptor(navigator, "credentials");
+  Object.defineProperty(navigator, "credentials", {
+    configurable: true,
+    value: {
+      get: vi
+        .fn<() => Promise<Credential | null>>()
+        .mockRejectedValue(new DOMException("Cancelled", "NotAllowedError")),
+    },
+  });
+  try {
+    server.use(
+      http.post("/api/v1/auth/passkeys/login/start", () => HttpResponse.json({ publicKey: {} })),
+    );
+    renderWithProviders(<Login passkeyEnabled />);
+    await user.click(screen.getByRole("button", { name: "Sign in with a passkey" }));
+    expect(await screen.findByText(/passkey sign-in canceled/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Password")).toBeEnabled();
+  } finally {
+    vi.unstubAllGlobals();
+    if (original) Object.defineProperty(navigator, "credentials", original);
+    else Reflect.deleteProperty(navigator, "credentials");
+  }
+});

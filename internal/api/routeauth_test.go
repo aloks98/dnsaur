@@ -14,8 +14,10 @@ import (
 // unauthenticatedRoutes is the allowlist of registered patterns that deliberately
 // answer without credentials, mapped to the reason each one is exempt.
 var unauthenticatedRoutes = map[string]string{
-	"GET /api/v1/auth/oidc/start":    "Starts a browser-bound OIDC login.",
-	"GET /api/v1/auth/oidc/callback": "Validates state, the code and the ID token before creating a session.",
+	"POST /api/v1/auth/passkeys/login/start":  "Creates a discoverable WebAuthn challenge.",
+	"POST /api/v1/auth/passkeys/login/finish": "Authenticates the assertion before issuing a session.",
+	"GET /api/v1/auth/oidc/start":             "Starts a browser-bound OIDC login.",
+	"GET /api/v1/auth/oidc/callback":          "Validates state, the code and the ID token before creating a session.",
 	"GET /api/v1/health": "liveness probe: container/monitoring healthchecks have no credentials to " +
 		"present, and it discloses only that the process is up and its version.",
 
@@ -151,7 +153,7 @@ func TestEveryRouteEnforcesAuth(t *testing.T) {
 		}
 	}
 
-	_ = login(t, srv, s) // creates admin user id 1
+	session := login(t, srv, s) // creates admin user id 1
 	_, readTok, err := srv.deps.Auth.CreateAPIToken(context.Background(), 1, "route-auth-read", "read", 0)
 	if err != nil {
 		t.Fatal(err)
@@ -191,6 +193,12 @@ func TestEveryRouteEnforcesAuth(t *testing.T) {
 					if w := bearerReq(h, method, url, writeTok); w.Code != http.StatusUnauthorized {
 						t.Fatalf("%s is listed in replicaSecretRoutes but answers %d to a write-scope "+
 							"API token, want 401.\nRecorded reason: %s", rt.pattern, w.Code, reason)
+					}
+					return
+				}
+				if url == "/api/v1/auth/passkeys" || url == "/api/v1/settings/passkeys" {
+					if bearerReq(h, method, url, writeTok).Code != 403 || doReq(t, h, method, url, "", session).Code != 200 {
+						t.Fatal("expected local session access only")
 					}
 					return
 				}

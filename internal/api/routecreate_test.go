@@ -13,6 +13,11 @@ import (
 // noLocationRoutes are the registered POST patterns that do not answer 201 with a
 // Location, mapped to the reason.
 var noLocationRoutes = map[string]string{
+	"POST /api/v1/auth/passkeys/login/start":     "Issues a challenge.",
+	"POST /api/v1/auth/passkeys/login/finish":    "Issues a session cookie.",
+	"POST /api/v1/auth/passkeys/register/start":  "Issues registration options.",
+	"POST /api/v1/auth/passkeys/register/finish": "Enrolls a credential on the existing local account, listed via GET /auth/passkeys.",
+	"POST /api/v1/auth/passkeys/{id}/revoke":     "Revokes an existing credential.",
 	"POST /api/v1/setup": "creates the admin account, which this API exposes no URL for — " +
 		"GET /auth/me needs a session that setup deliberately does not mint.",
 	"POST /api/v1/auth/login":        "mints a session cookie, not a resource with an address.",

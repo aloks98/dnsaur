@@ -650,8 +650,9 @@ func (a *App) Start(ctx context.Context) error {
 	}
 
 	deps := api.Deps{
-		OIDCEnv: a.cfg.OIDCEnv,
-		Store:   a.st, Auth: auth.New(a.st.Users(), a.st.Tokens()),
+		PasskeyEnv: a.cfg.PasskeyEnv,
+		OIDCEnv:    a.cfg.OIDCEnv,
+		Store:      a.st, Auth: auth.New(a.st.Users(), a.st.Tokens()),
 		Engine: a.engine, Reloader: a, Logger: a.logger, Refresher: a.refresher,
 		ZoneRefresher: a.zoneRefresh,
 		// a, again: App is what knows the ladder fell to plaintext defaults.
@@ -674,6 +675,10 @@ func (a *App) Start(ctx context.Context) error {
 	if err := apiSrv.ReconcileOIDCSessions(ctx); err != nil {
 		stopWhatStarted()
 		return fmt.Errorf("reconcile OIDC sessions: %w", err)
+	}
+	if err := apiSrv.ReconcilePasskeySessions(ctx); err != nil {
+		stopWhatStarted()
+		return fmt.Errorf("reconcile passkey sessions: %w", err)
 	}
 	ln, err := net.Listen("tcp", a.cfg.HTTPListen)
 	if err != nil {

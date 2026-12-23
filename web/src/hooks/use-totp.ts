@@ -23,7 +23,8 @@ export function useTotpStart() {
 export function useTotpConfirm() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { secret: string; code: string }) => api.post<void>("/auth/totp/confirm", v),
+    mutationFn: (v: { current_password: string; secret: string; code: string }) =>
+      api.post<void>("/auth/totp/confirm", v),
     onSuccess: () => qc.invalidateQueries({ queryKey: authKeys.me }),
     gcTime: 0,
   });
@@ -32,7 +33,8 @@ export function useTotpConfirm() {
 export function useTotpDisable() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { code: string }) => api.post<void>("/auth/totp/disable", v),
+    mutationFn: (v: { current_password: string; code: string }) =>
+      api.post<void>("/auth/totp/disable", v),
     onSuccess: () => qc.invalidateQueries({ queryKey: authKeys.me }),
     gcTime: 0,
   });

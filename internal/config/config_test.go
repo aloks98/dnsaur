@@ -327,3 +327,15 @@ func TestLocalAdminEnvironment(t *testing.T) {
 		}
 	}
 }
+
+func TestPasskeyEnvironment(t *testing.T) {
+	t.Setenv("DNSAUR_PASSKEY_ENABLED", "false")
+	t.Setenv("DNSAUR_PASSKEY_ORIGIN", "https://dns.example.org:8443")
+	cfg, err := Load(noConfigFile(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PasskeyEnv["enabled"] != "false" || cfg.PasskeyEnv["origin"] != "https://dns.example.org:8443" {
+		t.Fatal("missing passkey overrides")
+	}
+}

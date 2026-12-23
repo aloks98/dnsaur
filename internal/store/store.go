@@ -63,6 +63,7 @@ type AuthToken struct {
 	UserID    int64  `json:"user_id"`
 	Kind      string `json:"kind"` // "session" or "api"
 	Name      string `json:"name"`
+	PasskeyID int64  `json:"-"`
 	TokenHash string `json:"-"`
 	Scope     string `json:"scope"` // "read" or "write"
 	CreatedAt int64  `json:"created_at"`
@@ -84,6 +85,7 @@ type Store interface {
 	// bundle's ids, in one transaction, and bumps config_version once.
 	ImportBundle(ctx context.Context, b Bundle) error
 	ApplyOIDC(ctx context.Context, settings, policy string) error
+	ApplyPasskeys(ctx context.Context, settings string, enabled bool) error
 	Revocations() <-chan struct{}
 	Clients() ClientStore
 	Filters() FilterStore
@@ -91,6 +93,7 @@ type Store interface {
 	QueryLog() QueryLogStore
 	Stats() StatsStore
 	Users() UserStore
+	Passkeys() PasskeyStore
 	Tokens() TokenStore
 	Zones() ZoneStore
 	TSIGKeys() TSIGKeyStore
@@ -280,12 +283,11 @@ type UserStore interface {
 	ByUsername(ctx context.Context, name string) (User, bool, error)
 	ByID(ctx context.Context, id int64) (User, bool, error)
 	Count(ctx context.Context) (int64, error)
-	SetTOTP(ctx context.Context, id int64, secret string) error
+	EnrollTOTP(ctx context.Context, id int64, secret string, step int64) error
 	// SetPassword replaces one account's argon2id hash.
 	SetPassword(ctx context.Context, id int64, hash string) error
-	// ClaimTOTPStep records step as the last TOTP time step user id authenticated
-	// with, and reports whether the claim was granted.
-	ClaimTOTPStep(ctx context.Context, id, step int64) (bool, error)
+	// ClaimTOTPStep consumes a fresh step and optionally removes the matching factor.
+	ClaimTOTPStep(ctx context.Context, id int64, secret string, step int64, disable bool) (bool, error)
 }
 
 // TokenStore manages API and session tokens.

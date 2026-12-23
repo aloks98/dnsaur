@@ -12,6 +12,8 @@ import (
 func TestTOTPEnableConfirmLogin(t *testing.T) {
 	ctx := context.Background()
 	svc := New(&memUsers{}, newMemTokens())
+	now := time.Now()
+	svc.Now = func() time.Time { return now }
 	_ = svc.CreateAdmin(ctx, "admin", "password123")
 	u, _, _ := svc.users.ByUsername(ctx, "admin")
 
@@ -19,21 +21,23 @@ func TestTOTPEnableConfirmLogin(t *testing.T) {
 	if err != nil || secret == "" || url == "" {
 		t.Fatalf("start: %q %q %v", secret, url, err)
 	}
-	if err := svc.EnableTOTPConfirm(ctx, u.ID, secret, "000000", 0); err == nil {
+	if err := svc.EnableTOTPConfirm(ctx, u.ID, secret, "invalid", 0); err == nil {
 		t.Fatal("bad code accepted")
 	}
-	code, _ := totp.GenerateCode(secret, time.Now())
+	code := mustCode(t, secret, now)
 	if err := svc.EnableTOTPConfirm(ctx, u.ID, secret, code, 0); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Login(ctx, "admin", "password123", ""); err != ErrTOTPRequired {
 		t.Fatalf("login without code: %v", err)
 	}
-	code, _ = totp.GenerateCode(secret, time.Now())
+	now = now.Add(time.Minute)
+	code = mustCode(t, secret, now)
 	if _, err := svc.Login(ctx, "admin", "password123", code); err != nil {
 		t.Fatalf("login with code: %v", err)
 	}
-	code, _ = totp.GenerateCode(secret, time.Now())
+	now = now.Add(time.Minute)
+	code = mustCode(t, secret, now)
 	if err := svc.DisableTOTP(ctx, u.ID, code, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -64,6 +68,11 @@ func TestTOTPCodeCannotBeReplayed(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := svc.Login(ctx, "admin", "password123", code); !errors.Is(err, ErrBadCredentials) {
+		t.Fatal("setup code reused")
+	}
+	now = now.Add(time.Minute)
+	code = mustCode(t, secret, now)
 	if _, err := svc.Login(ctx, "admin", "password123", code); err != nil {
 		t.Fatalf("first login with the code: %v", err)
 	}

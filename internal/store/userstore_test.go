@@ -29,7 +29,7 @@ func TestUserLifecycle(t *testing.T) {
 		if _, ok, err := s.Users().ByID(ctx, 999999); ok || err != nil {
 			t.Fatalf("byid absent: %v %v", ok, err)
 		}
-		if err := s.Users().SetTOTP(ctx, id, "SECRET"); err != nil {
+		if err := s.Users().EnrollTOTP(ctx, id, "SECRET", 1); err != nil {
 			t.Fatal(err)
 		}
 		u, _, _ = s.Users().ByUsername(ctx, "admin")
@@ -45,20 +45,20 @@ func TestUserLifecycle(t *testing.T) {
 func TestClaimTOTPStepRefusesReuse(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
-		id, err := s.Users().Create(ctx, User{Username: "totp-step", PasswordHash: "h", CreatedAt: 1})
+		id, err := s.Users().Create(ctx, User{Username: "totp-step", TOTPSecret: "SECRET", PasswordHash: "h", CreatedAt: 1})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if ok, err := s.Users().ClaimTOTPStep(ctx, id, 100); err != nil || !ok {
+		if ok, err := s.Users().ClaimTOTPStep(ctx, id, "SECRET", 100, false); err != nil || !ok {
 			t.Fatalf("first claim: ok=%v err=%v", ok, err)
 		}
-		if ok, err := s.Users().ClaimTOTPStep(ctx, id, 100); err != nil || ok {
+		if ok, err := s.Users().ClaimTOTPStep(ctx, id, "SECRET", 100, false); err != nil || ok {
 			t.Fatalf("replay of step 100 granted: ok=%v err=%v", ok, err)
 		}
-		if ok, err := s.Users().ClaimTOTPStep(ctx, id, 99); err != nil || ok {
+		if ok, err := s.Users().ClaimTOTPStep(ctx, id, "SECRET", 99, false); err != nil || ok {
 			t.Fatalf("older step 99 granted: ok=%v err=%v", ok, err)
 		}
-		if ok, err := s.Users().ClaimTOTPStep(ctx, id, 101); err != nil || !ok {
+		if ok, err := s.Users().ClaimTOTPStep(ctx, id, "SECRET", 101, false); err != nil || !ok {
 			t.Fatalf("next step 101 refused: ok=%v err=%v", ok, err)
 		}
 		u, _, err := s.Users().ByID(ctx, id)
@@ -66,12 +66,23 @@ func TestClaimTOTPStepRefusesReuse(t *testing.T) {
 			t.Fatalf("stored step = %d, err = %v", u.TOTPLastStep, err)
 		}
 
-		// Re-enrolment starts a fresh sequence.
-		if err := s.Users().SetTOTP(ctx, id, "NEWSECRET"); err != nil {
+		if err := s.Users().EnrollTOTP(ctx, id, "NEWSECRET", 102); err == nil {
+			t.Fatal("replaced active TOTP")
+		}
+		if ok, err := s.Users().ClaimTOTPStep(ctx, id, "SECRET", 101, true); err != nil || ok {
+			t.Fatal("disabled with used code")
+		}
+		if ok, err := s.Users().ClaimTOTPStep(ctx, id, "SECRET", 102, true); err != nil || !ok {
+			t.Fatal("fresh disable failed")
+		}
+		if err := s.Users().EnrollTOTP(ctx, id, "NEWSECRET", 103); err != nil {
 			t.Fatal(err)
 		}
-		if u, _, _ := s.Users().ByID(ctx, id); u.TOTPLastStep != 0 {
-			t.Fatalf("SetTOTP left step %d behind", u.TOTPLastStep)
+		if ok, err := s.Users().ClaimTOTPStep(ctx, id, "SECRET", 104, false); err != nil || ok {
+			t.Fatal("previous factor accepted")
+		}
+		if ok, err := s.Users().ClaimTOTPStep(ctx, id, "NEWSECRET", 103, false); err != nil || ok {
+			t.Fatal("enrollment code reused")
 		}
 
 		// One winner only, however many callers race for the same step.
@@ -83,7 +94,7 @@ func TestClaimTOTPStepRefusesReuse(t *testing.T) {
 			wg.Add(1)
 			go func(i int) {
 				defer wg.Done()
-				granted[i], errs[i] = s.Users().ClaimTOTPStep(ctx, id, 500)
+				granted[i], errs[i] = s.Users().ClaimTOTPStep(ctx, id, "NEWSECRET", 500, false)
 			}(i)
 		}
 		wg.Wait()

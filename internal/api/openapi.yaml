@@ -5,10 +5,12 @@ info:
   description: >
     REST API for the dnsaur DNS/DHCP server. All paths are prefixed
     /api/v1. Authenticate with either the dnsaur_session cookie (set by
-    POST /auth/login or GET /auth/oidc/callback) or an Authorization: Bearer <token> API token
+    POST /auth/login, POST /auth/passkeys/login/finish or GET /auth/oidc/callback)
+    or an Authorization: Bearer <token> API token
     (see /tokens). API tokens may have scope "read" (GET/HEAD only) or
     "write". OIDC sessions have admin or read-only access. Read-only sessions
     may also log out. Password, TOTP and API token creation require a local account.
+    Passkey settings and enrollment require a local administrator session.
     A read-scoped token used for a POST/PUT/PATCH/DELETE request is
     rejected with 403 {"error": "read-only token"} — see the 403
     response documented on each mutating operation below. Scope is
@@ -77,6 +79,25 @@ components:
       scheme: bearer
       description: API token minted via POST /tokens, sent as "Authorization Bearer <token>".
   schemas:
+    LocalProof:
+      type: object
+      required: [current_password]
+      properties:
+        current_password: { type: string, format: password }
+        totp_code: { type: string, description: Required if TOTP is enabled }
+    Passkey:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        rp_id: { type: string }
+        created_at: { type: integer, description: Unix milliseconds }
+        last_used: { type: integer, description: Unix milliseconds or zero if unused }
+    PasskeyValues:
+      type: object
+      properties:
+        enabled: { type: string, enum: ["true", "false"] }
+        origin: { type: string, format: uri }
     Error:
       type: object
       properties:
@@ -1120,6 +1141,7 @@ paths:
                 properties:
                   setup_required: { type: boolean }
                   oidc_enabled: { type: boolean }
+                  passkey_enabled: { type: boolean }
                   local_enabled: { type: boolean }
         "503":
           description: storage unavailable
@@ -1167,6 +1189,176 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+
+  /settings/passkeys:
+    get:
+      tags: [Settings]
+      security: [{ cookieAuth: [] }]
+      summary: Passkey configuration and locked environment overrides
+      responses:
+        "200":
+          description: Effective values and locked field names
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  values: { $ref: "#/components/schemas/PasskeyValues" }
+                  locked: { type: array, items: { type: string } }
+        "401": { description: Authentication failed }
+        "403": { description: Forbidden origin or account }
+    put:
+      tags: [Settings]
+      security: [{ cookieAuth: [] }]
+      summary: Update passkeys for this node
+      description: Disabling passkeys ends all passkey sessions and keeps registered keys.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/LocalProof" }
+                - type: object
+                  required: [values]
+                  properties:
+                    values: { $ref: "#/components/schemas/PasskeyValues" }
+      responses:
+        "204":
+          description: Settings saved
+        "400": { description: Invalid request or expired challenge }
+        "401": { description: Authentication failed }
+        "403": { description: Forbidden origin or account }
+        "429": { description: Too many attempts }
+  /auth/passkeys:
+    get:
+      tags: [Auth]
+      security: [{ cookieAuth: [] }]
+      summary: List local passkeys
+      responses:
+        "200":
+          description: Registered passkeys
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Passkey" }
+        "401": { description: Authentication failed }
+        "403": { description: Forbidden origin or account }
+  /auth/passkeys/register/start:
+    post:
+      tags: [Auth]
+      security: [{ cookieAuth: [] }]
+      summary: Start registration with the local password and any required TOTP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/LocalProof" }
+                - type: object
+                  required: [name]
+                  properties:
+                    name: { type: string }
+      responses:
+        "200":
+          description: WebAuthn creation options and challenge cookie
+        "400": { description: Invalid request or expired challenge }
+        "401": { description: Authentication failed }
+        "403": { description: Forbidden origin or account }
+        "429": { description: Too many attempts }
+  /auth/passkeys/register/finish:
+    post:
+      tags: [Auth]
+      security: [{ cookieAuth: [] }]
+      summary: Verify the WebAuthn registration response
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: PublicKeyCredential JSON from the browser
+      responses:
+        "204":
+          description: Credential enrolled
+        "400": { description: Invalid request or expired challenge }
+        "401": { description: Authentication failed }
+        "403": { description: Forbidden origin or account }
+        "409": { description: Already enrolled }
+  /auth/passkeys/login/start:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Start discoverable passkey login
+      responses:
+        "200":
+          description: WebAuthn request options and challenge cookie
+        "400": { description: Invalid request or expired challenge }
+        "403": { description: Forbidden origin or account }
+        "429": { description: Too many attempts }
+  /auth/passkeys/login/finish:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Verify the WebAuthn assertion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: PublicKeyCredential JSON from the browser
+      responses:
+        "204":
+          description: Session cookie issued
+        "400": { description: Invalid request or expired challenge }
+        "401": { description: Authentication failed }
+        "403": { description: Forbidden origin or account }
+  /auth/passkeys/{id}:
+    put:
+      tags: [Auth]
+      security: [{ cookieAuth: [] }]
+      summary: Rename a passkey
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties: { name: { type: string } }
+      responses:
+        "204":
+          description: Renamed
+        "400": { description: Invalid request or expired challenge }
+        "401": { description: Authentication failed }
+        "403": { description: Forbidden origin or account }
+        "404": { description: Unknown passkey }
+  /auth/passkeys/{id}/revoke:
+    post:
+      tags: [Auth]
+      security: [{ cookieAuth: [] }]
+      summary: Revoke a passkey and its sessions
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LocalProof"
+      responses:
+        "204":
+          description: Removed
+        "400": { description: Invalid request or expired challenge }
+        "401": { description: Authentication failed }
+        "403": { description: Forbidden origin or account }
+        "404": { description: Unknown passkey }
+        "429": { description: Too many attempts }
 
   /auth/oidc/start:
     get:
@@ -1466,8 +1658,9 @@ paths:
   /auth/totp/start:
     post:
       tags: [Auth]
+      security: [{ cookieAuth: [] }]
       summary: Begin enrolling TOTP for the current user
-      description: Generates a new secret; must be confirmed via /auth/totp/confirm to take effect.
+      description: Confirm the new secret in this local session within five minutes. Disable any existing authenticator first.
       responses:
         "200":
           description: OK
@@ -1487,8 +1680,9 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
-        "403":
-          $ref: "#/components/responses/ReadOnlyToken"
+        "403": { description: Local administrator session required }
+        "409": { description: TOTP already enabled }
+        "429": { description: Too many attempts }
         "500":
           description: totp generation failed
           content:
@@ -1498,25 +1692,27 @@ paths:
   /auth/totp/confirm:
     post:
       tags: [Auth]
+      security: [{ cookieAuth: [] }]
       summary: Confirm and enable TOTP with a code from the secret
       description: >
-        Also revokes every other session belonging to this account -- the
-        session making the request survives, and API tokens are untouched.
+        Consumes the setup code and ends all other sessions for this account.
+        Password and TOTP changes cancel pending registrations.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [secret, code]
+              required: [current_password, secret, code]
               properties:
                 secret: { type: string }
+                current_password: { type: string, format: password }
                 code: { type: string }
       responses:
         "204":
           description: No Content, TOTP now enabled
         "400":
-          description: invalid json or wrong code
+          description: Invalid request, password or authenticator code
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -1525,30 +1721,32 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
-        "403":
-          $ref: "#/components/responses/ReadOnlyToken"
+        "403": { description: Local administrator session required }
+        "409": { description: TOTP already enabled }
+        "429": { description: Too many attempts }
 
   /auth/totp/disable:
     post:
       tags: [Auth]
+      security: [{ cookieAuth: [] }]
       summary: Disable TOTP for the current user
       description: >
-        Also revokes every other session belonging to this account, for the
-        same reason enabling does. The session making the request survives.
+        Requires a fresh code and ends all other sessions for this account.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [code]
+              required: [current_password, code]
               properties:
+                current_password: { type: string, format: password }
                 code: { type: string }
       responses:
         "204":
           description: No Content, TOTP now disabled
         "400":
-          description: invalid json or wrong code
+          description: Invalid request, password or authenticator code
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -1557,8 +1755,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
-        "403":
-          $ref: "#/components/responses/ReadOnlyToken"
+        "403": { description: Local administrator session required }
+        "429": { description: Too many attempts }
 
   /resolver/status:
     get:

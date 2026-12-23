@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"encoding/base64"
 	"image/png"
+	"maps"
 	"net/http"
+	"time"
 
 	"github.com/pquerna/otp"
 
+	"github.com/aloks98/dnsaur/internal/auth"
 	"github.com/aloks98/dnsaur/internal/store"
 )
 
@@ -15,9 +18,9 @@ func (s *Server) tokensRoutes() {
 	s.route("GET /api/v1/tokens", s.requireAuth(s.handleTokensList))
 	s.route("POST /api/v1/tokens", s.requireAuth(s.handleTokenCreate))
 	s.route("DELETE /api/v1/tokens/{id}", s.requireAuth(s.handleTokenRevoke))
-	s.route("POST /api/v1/auth/totp/start", s.requireAuth(s.handleTOTPStart))
-	s.route("POST /api/v1/auth/totp/confirm", s.requireAuth(s.handleTOTPConfirm))
-	s.route("POST /api/v1/auth/totp/disable", s.requireAuth(s.handleTOTPDisable))
+	s.route("POST /api/v1/auth/totp/start", s.localSession(s.handleTOTPStart))
+	s.route("POST /api/v1/auth/totp/confirm", s.localSession(s.handleTOTPConfirm))
+	s.route("POST /api/v1/auth/totp/disable", s.localSession(s.handleTOTPDisable))
 }
 
 func (s *Server) handleTokensList(w http.ResponseWriter, r *http.Request) {
@@ -87,8 +90,20 @@ func (s *Server) handleTokenRevoke(w http.ResponseWriter, r *http.Request) {
 // stays sharp on a hidpi screen.
 const qrPixels = 320
 
+type totpSetup struct {
+	secretHash string
+	expires    time.Time
+}
+
 func (s *Server) handleTOTPStart(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
+	if u.TOTPSecret != "" {
+		errJSON(w, 409, "disable the existing authenticator first")
+		return
+	}
+	if !s.throttle(w, r) {
+		return
+	}
 	secret, otpURL, err := s.deps.Auth.EnableTOTPStart(r.Context(), u.ID, u.Username)
 	if err != nil {
 		errJSON(w, http.StatusInternalServerError, "totp generation failed")
@@ -99,6 +114,15 @@ func (s *Server) handleTOTPStart(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, http.StatusInternalServerError, "totp generation failed")
 		return
 	}
+	s.localAuth.Lock()
+	defer s.localAuth.Unlock()
+	if !s.currentLocalSession(r) {
+		errJSON(w, 401, "sign in again")
+		return
+	}
+	now := s.deps.Auth.Now()
+	maps.DeleteFunc(s.localAuth.totp, func(_ string, setup totpSetup) bool { return !now.Before(setup.expires) })
+	s.localAuth.totp[tokenFrom(r).TokenHash] = totpSetup{auth.HashToken(secret), now.Add(5 * time.Minute)}
 	writeJSON(w, http.StatusOK, map[string]string{
 		"secret":      secret,
 		"otpauth_url": otpURL,
@@ -123,38 +147,58 @@ func totpQRPNG(otpURL string) (string, error) {
 	return base64.StdEncoding.EncodeToString(buf.Bytes()), nil
 }
 
-type totpConfirm struct {
-	Secret string `json:"secret"`
-	Code   string `json:"code"`
+type totpProof struct {
+	Password string `json:"current_password"`
+	Code     string `json:"code"`
 }
 
 func (s *Server) handleTOTPConfirm(w http.ResponseWriter, r *http.Request) {
-	body, ok := decodeOr400[totpConfirm](w, r)
-	if !ok {
+	if userFrom(r).TOTPSecret != "" {
+		errJSON(w, 409, "disable the existing authenticator first")
 		return
 	}
-	// The caller's own token is kept: enabling TOTP logs every other
-	// session out, and logging the user out of the tab they are enrolling
-	// from would be a bug rather than a safeguard.
-	if err := s.deps.Auth.EnableTOTPConfirm(r.Context(), userFrom(r).ID, body.Secret, body.Code, tokenFrom(r).ID); err != nil {
-		errJSON(w, http.StatusBadRequest, err.Error())
+	body, ok := decodeOr400[struct {
+		totpProof
+		Secret string `json:"secret"`
+	}](w, r)
+	if !ok || !s.confirmPassword(w, r, body.Password) {
 		return
 	}
+	s.localAuth.Lock()
+	defer s.localAuth.Unlock()
+	tok := tokenFrom(r)
+	setup, ok := s.localAuth.totp[tok.TokenHash]
+	if !ok || !s.deps.Auth.Now().Before(setup.expires) || auth.HashToken(body.Secret) != setup.secretHash {
+		errJSON(w, 400, "restart authenticator setup")
+		return
+	}
+	if !s.currentLocalSession(r) {
+		errJSON(w, 401, "sign in again")
+		return
+	}
+	if err := s.deps.Auth.EnableTOTPConfirm(r.Context(), userFrom(r).ID, body.Secret, body.Code, tok.ID); err != nil {
+		errJSON(w, 400, "invalid authenticator code")
+		return
+	}
+	s.localAuth.invalidateEnrollments()
 	w.WriteHeader(http.StatusNoContent)
 }
 
-type totpDisable struct {
-	Code string `json:"code"`
-}
-
 func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request) {
-	body, ok := decodeOr400[totpDisable](w, r)
-	if !ok {
+	body, ok := decodeOr400[totpProof](w, r)
+	if !ok || !s.confirmPassword(w, r, body.Password) {
+		return
+	}
+	s.localAuth.Lock()
+	defer s.localAuth.Unlock()
+	if !s.currentLocalSession(r) {
+		errJSON(w, 401, "sign in again")
 		return
 	}
 	if err := s.deps.Auth.DisableTOTP(r.Context(), userFrom(r).ID, body.Code, tokenFrom(r).ID); err != nil {
-		errJSON(w, http.StatusBadRequest, err.Error())
+		errJSON(w, 400, "enter a fresh authenticator code")
 		return
 	}
+	s.localAuth.invalidateEnrollments()
 	w.WriteHeader(http.StatusNoContent)
 }

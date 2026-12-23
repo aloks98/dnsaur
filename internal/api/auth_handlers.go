@@ -119,12 +119,12 @@ func (s *Server) handleSetupState(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
-	_, local, err := s.deps.Store.Users().LocalAdmin(r.Context())
+	admin, local, err := s.deps.Store.Users().LocalAdmin(r.Context())
 	if err != nil {
 		storeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"setup_required": req && !cfg.reservesSetup(), "oidc_enabled": cfg.enabled(), "local_enabled": local})
+	writeJSON(w, http.StatusOK, map[string]bool{"setup_required": req && !cfg.reservesSetup(), "oidc_enabled": cfg.enabled(), "local_enabled": local, "passkey_enabled": local && s.hasPasskey(r, admin.ID)})
 }
 
 type credsReq struct {
@@ -267,14 +267,17 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// The caller's own credential is kept: the change logs every other
-	// session out, and logging them out of the tab they made it from would
-	// be a bug rather than a safeguard — the same rule the TOTP handlers
-	// follow.
+	s.localAuth.Lock()
+	defer s.localAuth.Unlock()
+	if !s.revalidate(r) {
+		errJSON(w, 401, "sign in again")
+		return
+	}
 	err := s.deps.Auth.ChangePassword(r.Context(), userFrom(r).ID,
 		body.CurrentPassword, body.NewPassword, tokenFrom(r).ID)
 	switch {
 	case err == nil:
+		s.localAuth.invalidateEnrollments()
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, auth.ErrBadCredentials):
 		// Reject a wrong current password as a validation error. A 401 would sign

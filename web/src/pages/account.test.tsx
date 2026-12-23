@@ -244,10 +244,17 @@ test("TOTP enable: start then confirm with a code refetches me and flips the car
   );
   expect(screen.getByText(/setting up/i)).toBeInTheDocument();
 
+  await user.type(screen.getByLabelText("Confirm current password"), "password123");
   await user.type(screen.getByLabelText(/verification code/i), "123456");
   await user.click(screen.getByRole("button", { name: /^turn on 2fa$/i }));
 
-  await waitFor(() => expect(confirmBody).toEqual({ secret: "JBSWY3DPEHPK3PXP", code: "123456" }));
+  await waitFor(() =>
+    expect(confirmBody).toEqual({
+      current_password: "password123",
+      secret: "JBSWY3DPEHPK3PXP",
+      code: "123456",
+    }),
+  );
   await waitFor(() => expect(successSpy).toHaveBeenCalledWith("Two-factor authentication enabled"));
 
   // me was invalidated and refetched — the card now shows the enabled state.
@@ -314,6 +321,7 @@ test("TOTP enable: the shared secret is gone from mutation state once enrollment
   // mutation state, so the assertion below is testing something.
   expect(mutationStateJson(client)).toContain(TOTP_SECRET);
 
+  await user.type(screen.getByLabelText("Confirm current password"), "password123");
   await user.type(screen.getByLabelText(/verification code/i), "123456");
   await user.click(screen.getByRole("button", { name: /^turn on 2fa$/i }));
 
@@ -342,15 +350,19 @@ test("TOTP disable: a valid code disables 2FA, me refetches, and the code doesn'
   await user.click(screen.getByRole("button", { name: /^disable 2fa$/i }));
 
   const dialog = await screen.findByRole("dialog");
+  await user.type(within(dialog).getByLabelText("Confirm current password"), "password123");
   await user.type(within(dialog).getByLabelText(/verification code/i), "654321");
   await user.click(within(dialog).getByRole("button", { name: /^disable 2fa$/i }));
 
-  await waitFor(() => expect(disableBody).toEqual({ code: "654321" }));
+  await waitFor(() =>
+    expect(disableBody).toEqual({ current_password: "password123", code: "654321" }),
+  );
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(await screen.findByRole("button", { name: /^set up 2fa$/i })).toBeInTheDocument();
   // Lower stakes than the shared secret (single-use, time-limited) but the
   // same lingering-variables leak, closed the same way.
   await waitFor(() => expect(mutationStateJson(client)).not.toContain("654321"));
+  expect(mutationStateJson(client)).not.toContain("password123");
 });
 
 test("TOTP disable: an invalid code shows an inline error and keeps the dialog open", async () => {
@@ -368,6 +380,7 @@ test("TOTP disable: an invalid code shows an inline error and keeps the dialog o
   await user.click(screen.getByRole("button", { name: /^disable 2fa$/i }));
 
   const dialog = await screen.findByRole("dialog");
+  await user.type(within(dialog).getByLabelText("Confirm current password"), "password123");
   await user.type(within(dialog).getByLabelText(/verification code/i), "000000");
   await user.click(within(dialog).getByRole("button", { name: /^disable 2fa$/i }));
 

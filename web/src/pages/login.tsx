@@ -23,6 +23,7 @@ import {
   Input,
 } from "@e412/rnui-react";
 import { ApiError } from "../api/client";
+import { PasskeyLogin } from "../components/passkeys";
 import { AuthLayout } from "../components/auth-layout";
 import { authKeys, useLogin } from "../hooks/use-auth";
 import { useHealth } from "../hooks/use-stats";
@@ -87,9 +88,11 @@ function SubmitError({ children }: { children: ReactNode }) {
 
 /** Login screen with an optional TOTP second step. */
 export function Login({
+  passkeyEnabled = false,
   oidcEnabled = false,
   localEnabled = true,
 }: {
+  passkeyEnabled?: boolean;
   oidcEnabled?: boolean;
   localEnabled?: boolean;
 }) {
@@ -215,6 +218,7 @@ export function Login({
             )}
           </>
         )}
+        {onCredentials && localEnabled && passkeyEnabled && <PasskeyLogin />}
         {onCredentials && !oidcEnabled && !localEnabled && (
           <p className="text-sm text-pretty text-muted-foreground">
             Sign-in is unavailable. Check the OIDC configuration or provision a local administrator.

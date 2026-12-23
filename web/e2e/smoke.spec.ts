@@ -323,3 +323,98 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   await expect(page.getByRole("heading", { name: "Password", exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/account$/);
 });
+
+test("local passkey registration, passwordless login and revocation", async ({ page }) => {
+  const origin = "http://localhost:8381";
+  const api = origin + "/api/v1";
+  const creds = { username: USERNAME, password: PASSWORD };
+  if ((await (await page.request.get(api + "/setup")).json()).setup_required) {
+    expect((await page.request.post(api + "/setup", { data: creds })).ok()).toBeTruthy();
+  }
+  expect((await page.request.post(api + "/auth/login", { data: creds })).ok()).toBeTruthy();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  await page.goto(origin + "/settings");
+  await page.getByRole("button", { name: "Configure passkeys" }).click();
+  await page.getByLabel("Enable passkeys").check();
+  await page.getByLabel("Dashboard origin").fill(origin);
+  await page.getByLabel("Current password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Save passkeys" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goto(origin + "/account");
+  await page.getByRole("button", { name: "Add passkey" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Passkey name").fill("Laptop");
+  await dialog.getByLabel("Current password", { exact: true }).fill(PASSWORD);
+  await dialog.getByRole("button", { name: "Register passkey" }).click();
+  await expect(page.getByText("Laptop", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Rename Laptop" }).click();
+  await dialog.getByLabel("Passkey name").fill("Home key");
+  await dialog.getByRole("button", { name: "Save name" }).click();
+  await expect(page.getByText("Home key", { exact: true })).toBeVisible();
+  const passwordSession = await page.context().cookies();
+  await page.context().clearCookies();
+  const signInWithKey = async () => {
+    await page.goto(origin);
+    await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+    await expect(page.getByRole("heading", { name: "Dashboard", exact: true })).toBeVisible();
+  };
+  await signInWithKey();
+  await page.goto(origin + "/settings");
+  await page.getByRole("button", { name: "Configure passkeys" }).click();
+  await page.getByLabel("Enable passkeys").uncheck();
+  await dialog.getByLabel("Current password", { exact: true }).fill(PASSWORD);
+  await dialog.getByRole("button", { name: "Save passkeys" }).click();
+  await expect(page.getByRole("heading", { name: "Log in to dnsaur" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in with a passkey" })).toHaveCount(0);
+
+  await page.context().addCookies(passwordSession);
+  const enabled = await page.request.put(api + "/settings/passkeys", {
+    data: { current_password: PASSWORD, values: { enabled: "true" } },
+  });
+  expect(enabled.status()).toBe(204);
+  await page.request.post(api + "/auth/logout");
+  await signInWithKey();
+  await page.goto(origin + "/account");
+  const session = (await page.context().cookies()).find((c) => c.name === "dnsaur_session")!;
+  await page.getByRole("button", { name: "Remove Home key" }).click();
+  await dialog.getByLabel("Current password", { exact: true }).fill(PASSWORD);
+  await dialog.getByRole("button", { name: "Remove passkey" }).click();
+  await expect(page.getByRole("heading", { name: "Log in to dnsaur" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in with a passkey" })).toHaveCount(0);
+  expect(
+    (
+      await page.request.get(api + "/auth/me", {
+        headers: { Authorization: "Bearer " + session.value },
+      })
+    ).status(),
+  ).toBe(401);
+  // The device still has the credential after server-side removal.
+  const revoked = await page.evaluate(async () => {
+    const url = "/api/v1/auth/passkeys/login/";
+    const options = await (await fetch(url + "start", { method: "POST" })).json();
+    const credential = await navigator.credentials.get({
+      publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options.publicKey),
+    });
+    if (!(credential instanceof PublicKeyCredential)) throw new Error("No credential returned");
+    return (
+      await fetch(url + "finish", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(credential.toJSON()),
+      })
+    ).status;
+  });
+  expect(revoked).toBe(401);
+  expect((await page.request.post(api + "/auth/login", { data: creds })).ok()).toBeTruthy();
+});
