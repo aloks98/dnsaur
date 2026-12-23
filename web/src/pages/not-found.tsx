@@ -13,13 +13,7 @@ export function NotFound() {
         404
       </span>
 
-      <div className="flex max-w-md flex-col items-center gap-2">
-        {/* NXDOMAIN is the DNS response code for a name that does not exist. */}
-        <h1 className="font-heading text-2xl font-bold tracking-tight">NXDOMAIN</h1>
-        <p className="text-center text-sm text-pretty text-muted-foreground">
-          This one&apos;s on the app, not the resolver.
-        </p>
-      </div>
+      <h1 className="font-heading text-2xl font-bold tracking-tight">NXDOMAIN</h1>
 
       <Button size="sm" render={<Link to="/" />}>
         Back to dashboard

@@ -277,7 +277,6 @@ function RenameListDialog({ list, onClose }: { list: List | null; onClose: () =>
     <RenameDialog
       targetId={list?.id ?? null}
       title="Rename this list"
-      description="Used everywhere dnsaur would otherwise print the raw URL."
       // Blank, not the current name: blank is what the server reads as "go back to
       // the URL-derived default", so the field has to be able to mean it.
       initialName=""

@@ -127,7 +127,9 @@ function OIDCForm({ data, close }: { data: OIDCSettings; close: () => void }) {
           onChange={(e) => change("enabled", String(e.target.checked))}
         />
         Enable single sign-on{" "}
-        {locked("enabled") && <span className="text-xs text-muted-foreground">Managed by env</span>}
+        {locked("enabled") && (
+          <span className="text-xs text-muted-foreground">Environment override</span>
+        )}
       </label>
       <label className="flex items-center gap-2 text-sm font-medium">
         <input
@@ -138,7 +140,7 @@ function OIDCForm({ data, close }: { data: OIDCSettings; close: () => void }) {
         />
         Create accounts on first sign-in{" "}
         {locked("auto_provision") && (
-          <span className="text-xs text-muted-foreground">Managed by env</span>
+          <span className="text-xs text-muted-foreground">Environment override</span>
         )}
       </label>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -163,7 +165,7 @@ function OIDCForm({ data, close }: { data: OIDCSettings; close: () => void }) {
                       className="text-xs text-muted-foreground"
                       title={"DNSAUR_OIDC_" + key.toUpperCase()}
                     >
-                      Managed by env
+                      Environment override
                     </span>
                   )}
                 </div>
@@ -198,7 +200,7 @@ function OIDCForm({ data, close }: { data: OIDCSettings; close: () => void }) {
       </div>
       {sso && !data.has_local_admin && (
         <Button type="button" variant="outline" onClick={() => setFallback(true)}>
-          Local fallback
+          Create local administrator
         </Button>
       )}
       {sso && !readOnly && <RecentAuth />}
@@ -278,7 +280,7 @@ function LocalFallback({ close, back }: { close: () => void; back: () => void })
           Back
         </Button>
         <Button type="submit" disabled={create.isPending}>
-          Create local admin
+          Create local administrator
         </Button>
       </DialogFooter>
     </form>

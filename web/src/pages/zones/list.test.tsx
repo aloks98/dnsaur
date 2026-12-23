@@ -179,7 +179,7 @@ test("an internal zone shows Built-in instead of action buttons, and a padlock b
   expect(within(rows[0]).getByText("localhost")).toBeInTheDocument();
 });
 
-test("the header count and the empty state ignore built-in zones — a list of only built-ins shows No zones yet", async () => {
+test("the header count and the empty state ignore built-in zones — a list of only built-ins shows the empty state", async () => {
   mockZones(
     Array.from({ length: 15 }, (_, i) =>
       zone({ id: i + 1, name: `builtin${i}.arpa`, type: "internal" }),
@@ -187,8 +187,7 @@ test("the header count and the empty state ignore built-in zones — a list of o
   );
   renderWithProviders(<ZonesList />);
 
-  expect(await screen.findByText("No zones yet")).toBeInTheDocument();
-  expect(screen.getByText("Everything is forwarded upstream.")).toBeInTheDocument();
+  expect(await screen.findByText("No authoritative zones configured")).toBeInTheDocument();
   expect(screen.getByText("0 zones")).toBeInTheDocument();
   expect(screen.queryByText("15 zones")).not.toBeInTheDocument();
   // The 15 built-ins still exist — just behind their own disclosure, not
@@ -320,8 +319,7 @@ test("shows an empty state with the artboard's exact copy and a New zone action"
   mockZones([]);
   renderWithProviders(<ZonesList />);
 
-  expect(await screen.findByText("No zones yet")).toBeInTheDocument();
-  expect(screen.getByText("Everything is forwarded upstream.")).toBeInTheDocument();
+  expect(await screen.findByText("No authoritative zones configured")).toBeInTheDocument();
   expect(screen.getAllByRole("button", { name: /new zone/i }).length).toBeGreaterThan(0);
 });
 
@@ -560,7 +558,6 @@ test("the extra field's label and placeholder follow the type, and only the mast
     expect(screen.getByLabelText(/tsig key/i)).toBeInTheDocument();
     expect(screen.getByText("Primary servers, comma separated.")).toBeInTheDocument();
     expect(screen.getByText("Optional.")).toBeInTheDocument();
-    expect(screen.queryByText("SOA defaults are filled in.")).not.toBeInTheDocument();
     view.unmount();
   }
 
@@ -574,21 +571,18 @@ test("the extra field's label and placeholder follow the type, and only the mast
   // and tsig_key_id is 400ed on it (checkZoneTransferConfig).
   expect(screen.queryByLabelText(/tsig key/i)).not.toBeInTheDocument();
   expect(screen.getByText("Upstream servers, comma separated.")).toBeInTheDocument();
-  expect(screen.queryByText("SOA defaults are filled in.")).not.toBeInTheDocument();
   forwarder.unmount();
 
   const internal = renderWithProviders(<TypeAwareFieldsHarness type="internal" />);
   expect(screen.queryByLabelText(/^primary servers$/i)).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/^forward to$/i)).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/tsig key/i)).not.toBeInTheDocument();
-  expect(screen.queryByText("SOA defaults are filled in.")).not.toBeInTheDocument();
   internal.unmount();
 
   renderWithProviders(<TypeAwareFieldsHarness type="primary" />);
   expect(screen.queryByLabelText(/^primary servers$/i)).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/^forward to$/i)).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/tsig key/i)).not.toBeInTheDocument();
-  expect(screen.getByText("SOA defaults are filled in.")).toBeInTheDocument();
 });
 
 test("creating a stub posts primaries and the TSIG key's id, like a secondary", async () => {

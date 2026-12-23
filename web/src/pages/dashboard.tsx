@@ -23,7 +23,7 @@ import type { Group, QueryEntry, StatsOverview, TimelineBucket, TopEntry } from 
 import { useAddRule } from "../hooks/use-filters";
 import { useGroups } from "../hooks/use-groups";
 import { useClients } from "../hooks/use-clients";
-import { LIVE_TAIL_CAP, useLiveTail } from "../hooks/use-queries";
+import { useLiveTail } from "../hooks/use-queries";
 import { useStatsOverview, useStatsTimeline, useStatsTop } from "../hooks/use-stats";
 import {
   clockTime,
@@ -176,15 +176,8 @@ function StatStrip({
           />
         </Prose>
       )}
-      {/* The descriptions are not decoration: each one names what its number actually
-          counts, and every one of them is a question this strip has been asked. */}
       <div className="grid grid-cols-2 sm:grid-cols-4">
-        <StatCard
-          className={STAT_CELL}
-          title="Queries"
-          value={total.toLocaleString()}
-          description="every decision, incl. authoritative + error"
-        />
+        <StatCard className={STAT_CELL} title="Queries" value={total.toLocaleString()} />
         <StatCard
           className={STAT_CELL}
           title="Blocked"
@@ -197,12 +190,7 @@ function StatStrip({
           value={pct(cached, total)}
           description={`${cached.toLocaleString()} cached + stale`}
         />
-        <StatCard
-          className={STAT_CELL}
-          title="Client IPs seen"
-          value={clients.toLocaleString()}
-          description="distinct client_ip, not client rows"
-        />
+        <StatCard className={STAT_CELL} title="Client IPs seen" value={clients.toLocaleString()} />
       </div>
     </section>
   );
@@ -510,8 +498,7 @@ function QueryVolume({
     <section aria-labelledby="query-volume-title" className="border-b border-border">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
         <SectionTitle id="query-volume-title">Query volume</SectionTitle>
-        {/* Timeline data is hourly. */}
-        <Note>hourly buckets · stats lag the log by up to 60s</Note>
+        <Note>Statistics update every minute.</Note>
         <div className="ml-auto flex items-center gap-4">
           {/* Listed bottom-up, in stacking order. */}
           <Swatch tone="bg-chart-resolved" label={SERIES_SERVED} />
@@ -625,18 +612,13 @@ function LiveQueries({
         {/* Measured, not fetched — see useArrivalRate. Absent until it has
             watched long enough to mean it. */}
         <RateReadout entries={entries} />
-        {/* No filters exist on this panel — that's what the query log is
-            for — so the notes say what the stream *is*: where the rows come
-            from, how many are held, and which end is new. */}
-        <Note>SSE · {LIVE_TAIL_CAP}-row buffer</Note>
-        <Note className="ml-auto">newest first</Note>
       </div>
 
       {rows.length === 0 ? (
         <Prose>
           <p className="text-sm text-muted-foreground">
             {isStreaming
-              ? "Listening — queries appear here as dnsaur answers them."
+              ? "Waiting for queries"
               : "The live stream isn't connected. The query log has the full history."}
           </p>
         </Prose>
@@ -789,7 +771,7 @@ function RailPanel({
   className,
 }: {
   title: string;
-  note: string;
+  note?: string;
   allTo: string;
   allLabel: string;
   children: ReactNode;
@@ -800,7 +782,7 @@ function RailPanel({
     <section aria-labelledby={titleId} className={className}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3.5 py-3">
         <SectionTitle id={titleId}>{title}</SectionTitle>
-        <Note>{note}</Note>
+        {note && <Note>{note}</Note>}
         <AllLink className="ml-auto" to={allTo} label={allLabel} />
       </div>
       {children}
@@ -1084,7 +1066,6 @@ export function Dashboard() {
               a registered client with two addresses is two rows here. */}
           <RailPanel
             title="Top client IPs"
-            note="all decisions"
             allTo="/filtering/clients"
             allLabel="All clients in Groups & Clients"
           >

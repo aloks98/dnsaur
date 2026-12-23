@@ -145,9 +145,6 @@ export function DHCPLeases() {
     body = (
       <div className="flex h-full flex-col items-center justify-center gap-2.5 p-8 text-center">
         <p className="font-heading text-[15px] font-semibold">No leases yet</p>
-        <p className="text-[12.5px] text-muted-foreground">
-          Rows appear as clients ask for addresses.
-        </p>
       </div>
     );
   } else {

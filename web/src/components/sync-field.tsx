@@ -170,7 +170,7 @@ function ReplicaTable() {
         no standby to pick, so the line would describe nothing. */}
       {dhcpEnabled && replicas.some((r) => !r.dhcp) && (
         <p className="text-[11px] text-muted-foreground">
-          A replica without an engine is never the standby.
+          Only DHCP-enabled replicas can act as standby.
         </p>
       )}
     </>
@@ -189,7 +189,6 @@ function MainState() {
     <>
       <div className="flex items-center gap-2">
         <span className="text-[12.5px] font-medium">Replicas</span>
-        <span className="font-mono text-xs text-muted-foreground">sync.role = main</span>
         <Button
           type="button"
           size="sm"

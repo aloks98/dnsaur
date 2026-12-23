@@ -31,7 +31,7 @@ async function fillAccountForm(
 const DEFAULT_CHOSEN = 3;
 
 function onListsStep() {
-  return screen.findByText(/these download now/i);
+  return screen.findByRole("heading", { name: "Pick starter blocklists" });
 }
 
 function finishButton() {
@@ -126,7 +126,9 @@ test("if the silent sign-in after setup fails, the wizard skips to done pointing
   expect(await screen.findByText(/admin account created/i)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /go to login/i })).toBeInTheDocument();
   // The list step needs a session, so it is skipped entirely.
-  expect(screen.queryByText(/these download now/i)).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("heading", { name: "Pick starter blocklists" }),
+  ).not.toBeInTheDocument();
 });
 
 test("skipping the starter-lists step advances to done without creating anything", async () => {

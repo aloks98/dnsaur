@@ -299,10 +299,8 @@ test("opening in live mode shows the recent history instead of an empty tail", a
 
   expect(await screen.findByText("history-newest.example.com")).toBeInTheDocument();
   expect(screen.getByText("history-older.example.com")).toBeInTheDocument();
-  // Seeded, not filtered: one page of the tail's own size, and the footer
-  // still describes the live tail rather than a paged search.
   expect(urls.at(-1)).toContain("limit=100");
-  expect(screen.getByText(/live tail · 500 row buffer/i)).toBeInTheDocument();
+  expect(screen.getByText("2 rows")).toBeInTheDocument();
   await waitFor(() => expect(getLiveTailStatus().filtered).toBe(false));
 
   // And the stream still prepends on top of the seeded history.
@@ -708,10 +706,8 @@ test("the search box says what the server actually does with % and _", async () 
   await firstSource();
 
   const box = screen.getByRole("textbox", { name: /search domains/i });
-  expect(box).toHaveAttribute("placeholder", "search q_name…");
-  const hint = screen.getByText(/% and _ are ignored/i);
-  expect(box).toHaveAttribute("aria-describedby", hint.id);
-  expect(hint).toHaveTextContent("substring of q_name — % and _ are ignored");
+  expect(box).toHaveAttribute("placeholder", "Search by domain");
+  expect(box).toHaveAccessibleDescription("Search ignores % and _.");
 });
 
 test("the decision filter offers the six decisions the resolver writes, and never 'allowed'", async () => {
@@ -1183,7 +1179,7 @@ test("filtered results page past the first 100 matches instead of stopping there
   expect(await screen.findByText(/all matching queries loaded/i)).toBeInTheDocument();
 });
 
-test("the footer's OLDER button fetches the next page and the footer states the real offset", async () => {
+test("Older fetches the next page and updates the loaded row count", async () => {
   const urls: string[] = [];
   server.use(pagedHandler((offset) => (offset === 0 ? page(0, 100) : page(100, 12)), urls));
 
@@ -1192,30 +1188,23 @@ test("the footer's OLDER button fetches the next page and the footer states the 
   filterByType();
 
   expect(await screen.findByText("hit-0.example.com")).toBeInTheDocument();
-  expect(screen.getByText(/100 rows · limit 100 · offset 0/i)).toBeInTheDocument();
-  // The endpoint orders by id, and id order is the logger's batched flush
-  // order — close enough to look like `at`, wrong often enough to say so.
-  expect(screen.getByText(/ordered by id, not by at/i)).toBeInTheDocument();
+  expect(screen.getByText("100 rows")).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: /older/i }));
 
   await waitFor(() => expect(urls.some((u) => u.includes("offset=100"))).toBe(true));
-  await waitFor(() =>
-    expect(screen.getByText(/112 rows · limit 100 · offset 100/i)).toBeInTheDocument(),
-  );
+  expect(await screen.findByText("112 rows")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /older/i })).toBeDisabled();
 });
 
-test("the footer describes the live tail rather than a page while streaming", async () => {
+test("the live row count uses the singular for one query", async () => {
   renderQueryLog();
   const source = await firstSource();
   act(() => source.emitOpen());
   act(() => source.emit(entry({ q_name: "one.example.com" })));
 
   await screen.findByText("one.example.com");
-  expect(screen.getByText(/1 rows · live tail · 500 row buffer/i)).toBeInTheDocument();
-  // Stream order is not id order — live rows have no id at all yet.
-  expect(screen.queryByText(/ordered by id/i)).not.toBeInTheDocument();
+  expect(screen.getByText("1 row")).toBeInTheDocument();
 });
 
 test("rows re-returned by an offset shift render once, not twice", async () => {
@@ -1333,9 +1322,9 @@ test("selecting a row explains the decision and shows the raw record", async () 
   const listId = within(rail).getByText("list_id").nextElementSibling!;
   expect(listId).toHaveTextContent("0 not attributed");
   const upstream = within(rail).getByText("upstream").nextElementSibling!;
-  expect(upstream).toHaveTextContent("— never left the box");
+  expect(upstream).toHaveTextContent("— Served locally");
   const duration = within(rail).getByText("duration_ms").nextElementSibling!;
-  expect(duration).toHaveTextContent("0 under 1 ms, truncated");
+  expect(duration).toHaveTextContent("0 (<1 ms)");
   // rule_id 5 matched, so it carries no "nothing matched" annotation.
   expect(within(rail).getByText("rule_id").nextElementSibling).toHaveTextContent(/^5$/);
 });

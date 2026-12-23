@@ -190,9 +190,7 @@ function TotpEnrollRow({
           <div className="flex flex-col gap-1.5">
             <p className="text-sm font-medium">Or enter this secret manually</p>
             <CopyableCode value={enrollment.secret} label="setup key" />
-            <p className="text-xs text-muted-foreground">
-              Nothing is saved until you confirm a code.
-            </p>
+            <p className="text-xs text-muted-foreground">Confirm the code to enable 2FA.</p>
           </div>
 
           {/* No width cap on the field: CodeField renders six OTP slots and
@@ -305,7 +303,7 @@ function Section({
   title: string;
   icon: LucideIcon;
   badge?: ReactNode;
-  description: string;
+  description?: string;
   /** Lets the tokens list take the leftover height and scroll inside it. */
   grow?: boolean;
   children: ReactNode;
@@ -323,7 +321,7 @@ function Section({
           {title}
         </h2>
         {badge}
-        <p className="text-xs text-pretty text-muted-foreground">{description}</p>
+        {description && <p className="text-xs text-pretty text-muted-foreground">{description}</p>}
       </div>
       <div className="flex min-w-0 flex-col">{children}</div>
     </section>
@@ -390,9 +388,6 @@ function TotpCard({ enabled }: { enabled: boolean }) {
         />
       ) : (
         <div className="flex flex-wrap items-center gap-5 p-5">
-          <p className="text-sm text-muted-foreground">
-            {enabled ? "Required at every sign-in." : "Password only, right now."}
-          </p>
           <div className="ml-auto">
             {enabled ? (
               <Button
@@ -748,12 +743,7 @@ function TokensCard() {
   }
 
   return (
-    <Section
-      title="API tokens"
-      icon={KeyRound}
-      description="Scoped credentials for scripts and tools."
-      grow
-    >
+    <Section title="API tokens" icon={KeyRound} grow>
       {/* A banner, not a dialog. */}
       {revealResult && (
         <div className="shrink-0 border-b border-border bg-invert p-5 text-invert-foreground">
@@ -794,9 +784,6 @@ function TokensCard() {
             >
               I&apos;ve saved it
             </Button>
-            <span className="ml-auto font-mono text-xs opacity-75">
-              Leaving this page discards it.
-            </span>
           </div>
         </div>
       )}
@@ -934,7 +921,7 @@ function PasswordCard() {
   }
 
   return (
-    <Section title="Password" icon={Lock} description="The password you sign in with.">
+    <Section title="Password" icon={Lock}>
       <Form {...form}>
         <form
           className="flex max-w-sm flex-col gap-4 p-5"

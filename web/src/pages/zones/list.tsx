@@ -378,11 +378,7 @@ export function CreateRowHint({
   return (
     <div className={cn(GRID, "items-start pb-2.5 text-xs text-pretty")}>
       <span>
-        {nameError ? (
-          <FormField control={control} name="name" render={() => <FormMessage />} />
-        ) : type === "primary" ? (
-          <span className="text-muted-foreground">SOA defaults are filled in.</span>
-        ) : null}
+        {nameError && <FormField control={control} name="name" render={() => <FormMessage />} />}
       </span>
       <span />
       <span>
@@ -923,8 +919,7 @@ export function ZonesList() {
         {builtins.length > 0 && <BuiltinsDisclosure zones={builtins} />}
         {mine.length === 0 && (
           <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center">
-            <p className="font-heading text-sm font-semibold">No zones yet</p>
-            <p className="text-sm text-muted-foreground">Everything is forwarded upstream.</p>
+            <p className="font-heading text-sm font-semibold">No authoritative zones configured</p>
             {!addOpen && (
               <Button
                 type="button"

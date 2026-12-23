@@ -42,7 +42,7 @@ const STARTER_LISTS = [
     key: "stevenblack",
     name: "StevenBlack hosts",
     url: "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
-    description: "Ads and malware, the usual default.",
+    description: "Ads and malware",
     size: "~99k",
     default: true,
   },
@@ -50,7 +50,7 @@ const STARTER_LISTS = [
     key: "hagezi",
     name: "hagezi pro",
     url: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro.txt",
-    description: "Larger, more aggressive. Occasional false positives.",
+    description: "Aggressive filtering. May cause false positives.",
     size: "~218k",
     default: true,
   },
@@ -58,7 +58,7 @@ const STARTER_LISTS = [
     key: "oisd",
     name: "OISD small",
     url: "https://small.oisd.nl/",
-    description: "Conservative and well curated.",
+    description: "Conservative filtering",
     size: "~48k",
     default: true,
   },
@@ -66,7 +66,7 @@ const STARTER_LISTS = [
     key: "tracking",
     name: "Kids: tracking",
     url: "https://raw.githubusercontent.com/blocklistproject/Lists/master/tracking.txt",
-    description: "Extra trackers, useful on a kids group.",
+    description: "Additional tracking protection",
     size: "~34k",
     default: false,
   },
@@ -162,7 +162,7 @@ function StepStrip({ stage }: { stage: Stage }) {
 }
 
 /** One line of the final report: what happened, and what it means. */
-function DoneCheck({ ok, label, detail }: { ok: boolean; label: string; detail: string }) {
+function DoneCheck({ ok, label, detail }: { ok: boolean; label: string; detail?: string }) {
   const Icon = ok ? Check : TriangleAlert;
   return (
     <div className="flex items-start gap-2.5">
@@ -172,7 +172,7 @@ function DoneCheck({ ok, label, detail }: { ok: boolean; label: string; detail: 
       />
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="text-sm font-medium">{label}</span>
-        <span className="text-xs text-pretty text-muted-foreground">{detail}</span>
+        {detail && <span className="text-xs text-pretty text-muted-foreground">{detail}</span>}
       </span>
     </div>
   );
@@ -301,31 +301,28 @@ export function Setup() {
   // own LAN address, and the browser already resolved one that works.
   const resolverHost = typeof window === "undefined" ? "dnsaur" : window.location.hostname;
 
-  const COPY: Record<Stage, { title: string; footer?: string; width: string }> = {
+  const COPY: Record<Stage, { title: string; width: string }> = {
     welcome: {
       title: "Set up dnsaur",
       width: "max-w-md",
     },
     admin: {
       title: "Create your admin",
-      footer: "Stored as an argon2 hash. dnsaur never sees it again.",
       width: "max-w-md",
     },
     lists: {
       title: "Pick starter blocklists",
-      footer: "Each list is added separately, so one failure won't stop the others.",
       width: "max-w-lg",
     },
     done: {
       title: "dnsaur is ready",
-      footer: "Nothing is filtered until clients actually query dnsaur.",
       width: "max-w-md",
     },
   };
   const copy = COPY[stage];
 
   return (
-    <AuthLayout title={copy.title} footer={copy.footer} maxWidthClassName={copy.width}>
+    <AuthLayout title={copy.title} maxWidthClassName={copy.width}>
       <Card className="gap-0 p-0">
         {/* Absent on welcome: that screen is before step 1, not part of it. */}
         {stage !== "welcome" && <StepStrip stage={stage} />}
@@ -344,10 +341,6 @@ export function Setup() {
 
           {stage === "admin" && (
             <>
-              <p className="text-sm text-pretty text-muted-foreground">
-                The only account, with full write access. You can add API tokens later.
-              </p>
-
               {formError && (
                 <Alert variant={formError.conflict ? "info" : "destructive"}>
                   <CircleAlert />
@@ -440,10 +433,6 @@ export function Setup() {
               }}
               noValidate
             >
-              <p className="text-sm text-pretty text-muted-foreground">
-                Sensible defaults for a home network. All optional.
-              </p>
-
               <fieldset
                 disabled={applyingStarters}
                 className="flex flex-col border border-border bg-background disabled:opacity-60"
@@ -479,13 +468,8 @@ export function Setup() {
                 })}
               </fieldset>
 
-              {/* Not "downloads in the background": the assign that follows
-                  refreshes filters synchronously, so this button holds until
-                  every list has been fetched and compiled. Saying so is what
-                  makes the wait explicable rather than a hang. */}
               <p className="text-xs text-pretty text-muted-foreground">
-                These download now, so this can take a moment. You can add or remove any of them
-                later.
+                Lists can be changed later.
               </p>
 
               <div className="flex flex-col gap-2">
@@ -549,16 +533,7 @@ export function Setup() {
                     }
                   />
                 )}
-                {/* Deliberately unnamed: `upstreams` is a setting, and a
-                    bootstrap config can already have changed it before this
-                    screen renders (docs/configuration.md). The wizard never
-                    reads it, so naming three resolvers here was a guess
-                    printed as a fact. */}
-                <DoneCheck
-                  ok
-                  label="Resolver is answering"
-                  detail="Forwarding to the upstreams in Settings."
-                />
+                <DoneCheck ok label="Resolver is answering" />
               </div>
 
               <div className="flex flex-col gap-1 border border-border bg-background p-3">

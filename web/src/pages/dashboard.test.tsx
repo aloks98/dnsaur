@@ -12,7 +12,6 @@ import { renderWithProviders } from "../test/render";
 import { FakeEventSource } from "../test/fake-event-source";
 import { makeQueryClient } from "../lib/query-client";
 import { useTheme } from "../lib/theme";
-import { LIVE_TAIL_CAP } from "../hooks/use-queries";
 import type { QueryEntry, TimelineBucket } from "../api/types";
 import { Dashboard } from "./dashboard";
 
@@ -175,14 +174,12 @@ test("the stat strip shows total, blocked %, cache hit rate and client IPs", asy
   expect(statCard("Client IPs seen")).toHaveTextContent("12");
 });
 
-test("each stat says what it actually counts", async () => {
+test("the percentages include the blocked and cached query counts", async () => {
   renderWithProviders(<Dashboard />);
 
   await screen.findByText("1,000");
-  expect(statCard("Queries")).toHaveTextContent("every decision, incl. authoritative + error");
   expect(statCard("Blocked")).toHaveTextContent("250 blocked");
   expect(statCard("Cached")).toHaveTextContent("400 cached + stale");
-  expect(statCard("Client IPs seen")).toHaveTextContent("distinct client_ip, not client rows");
 });
 
 // rnui's StatCard is built on Card, and Card brings a card's chrome.
@@ -401,12 +398,11 @@ test("a same-day window keeps the clock-only label", async () => {
   for (const label of categories()) expect(label).not.toContain(month);
 });
 
-test("the header names the real granularity, admits the lag, and legends all three bands", async () => {
+test("the timeline shows its update interval and all three legend entries", async () => {
   renderWithProviders(<Dashboard />);
   await screen.findByTestId("timeline-chart");
 
-  // The design says "15-min"; the endpoint only ever produces hour buckets.
-  expect(screen.getByText("hourly buckets · stats lag the log by up to 60s")).toBeInTheDocument();
+  expect(screen.getByText("Statistics update every minute.")).toBeInTheDocument();
   expect(screen.queryByText(/15-min/i)).not.toBeInTheDocument();
 
   const header = screen.getByText("Query volume").closest("div");
@@ -528,7 +524,7 @@ test("live rows render from the shared tail, newest first, capped at twelve", as
   expect(FakeEventSource.instances[0]!.url).toBe("/api/v1/queries/tail");
 });
 
-test("the panel header says where the rows come from and which end is new", async () => {
+test("the live queries header shows the active stream", async () => {
   renderWithProviders(<Dashboard />);
   await emitAll(await firstSource(), [entry({ id: 1, q_name: "one.example" })]);
 
@@ -537,9 +533,6 @@ test("the panel header says where the rows come from and which end is new", asyn
   const dot = header.querySelector('[data-slot="status-indicator"]');
   expect(dot).not.toBeNull();
   expect(dot).toHaveAttribute("data-state", "active");
-  // The buffer size is the hook's, not a number typed twice.
-  expect(within(header).getByText(`SSE · ${LIVE_TAIL_CAP}-row buffer`)).toBeInTheDocument();
-  expect(within(header).getByText("newest first")).toBeInTheDocument();
 });
 
 test("the table carries all eight columns, in the design's order", async () => {
@@ -835,7 +828,7 @@ test("each rail panel offers a way through to the full list", async () => {
   );
 });
 
-test("each rail panel says which decisions its numbers count", async () => {
+test("only the blocked panel has a decision filter", async () => {
   renderWithProviders(<Dashboard />);
   await screen.findByText("ads.tracker.example");
 
@@ -845,7 +838,7 @@ test("each rail panel says which decisions its numbers count", async () => {
   // "Client IPs", not "Clients": the metric groups by address, so one
   // registered device with two addresses is two rows.
   const clients = screen.getByRole("region", { name: "Top client IPs" });
-  expect(within(clients).getByText("all decisions")).toBeInTheDocument();
+  expect(within(clients).queryByText("blocked only")).not.toBeInTheDocument();
 });
 
 test("the magnitude fills are the accent wash, not a solid bar", async () => {

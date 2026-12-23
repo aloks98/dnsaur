@@ -85,7 +85,7 @@ interface BaseField {
 
 /** The static one-liner under a field. */
 interface DescribedField extends BaseField {
-  description: string;
+  description?: string;
 }
 
 interface TextField extends DescribedField {
@@ -373,9 +373,6 @@ const SETTING_GROUPS: SettingGroup[] = [
         key: "upstream.strategy",
         kind: "select",
         label: "Upstream strategy",
-        // Kept short on purpose — this sits in a narrow grid column, and a long
-        // run-on wraps into a ragged stack there.
-        description: "Which upstream answers a query. Takes effect immediately.",
         options: [
           { value: "race", label: "race", hint: "All at once, first good answer." },
           { value: "fastest", label: "fastest", hint: "By measured latency." },
@@ -394,7 +391,6 @@ const SETTING_GROUPS: SettingGroup[] = [
         key: "blocking.mode",
         kind: "select",
         label: "Blocking mode",
-        description: "How dnsaur answers a blocked query.",
         options: [
           {
             value: "null-ip",
@@ -429,7 +425,6 @@ const SETTING_GROUPS: SettingGroup[] = [
         key: "cache.min_ttl",
         kind: "int",
         label: "Minimum cache TTL (seconds)",
-        description: "Floor enforced on cached response TTLs.",
         restartRequired: true,
         schema: nonNegIntSchema,
       },
@@ -437,7 +432,6 @@ const SETTING_GROUPS: SettingGroup[] = [
         key: "cache.max_ttl",
         kind: "int",
         label: "Maximum cache TTL (seconds)",
-        description: "Ceiling clamp on cached response TTLs.",
         restartRequired: true,
         schema: nonNegIntSchema,
       },
@@ -445,7 +439,6 @@ const SETTING_GROUPS: SettingGroup[] = [
         key: "cache.max_entries",
         kind: "int",
         label: "Maximum cache entries",
-        description: "Upper bound on how many entries the in-memory cache holds.",
         restartRequired: true,
         schema: nonNegIntSchema,
       },
@@ -468,7 +461,6 @@ const SETTING_GROUPS: SettingGroup[] = [
         key: "qlog.privacy",
         kind: "select",
         label: "Query log privacy",
-        description: "How much per-query detail is recorded.",
         options: [
           {
             value: "full",
@@ -485,7 +477,6 @@ const SETTING_GROUPS: SettingGroup[] = [
         key: "qlog.retention_days",
         kind: "int",
         label: "Retention (days)",
-        description: "How long query log rows are kept before the pruner deletes them.",
         schema: nonNegIntSchema,
       },
       {
@@ -495,7 +486,6 @@ const SETTING_GROUPS: SettingGroup[] = [
         // two fields on one card, and an admin setting one of them has to
         // be able to tell which number they are looking at.
         label: "Statistics retention (days)",
-        description: "How long the hourly totals behind the dashboard are kept.",
         schema: positiveIntSchema,
       },
     ],
@@ -509,7 +499,6 @@ const SETTING_GROUPS: SettingGroup[] = [
         key: "lists.refresh_hours",
         kind: "int",
         label: "Refresh interval (hours)",
-        description: "How often blocklists and allowlists are re-downloaded and recompiled.",
         restartRequired: true,
         schema: positiveIntSchema,
       },
@@ -593,8 +582,7 @@ const SETTING_GROUPS: SettingGroup[] = [
   },
   {
     title: "DHCP",
-    description:
-      "What the engine hands out, and what dnsaur reads back. Scopes override the first two.",
+    description: "Default DHCP settings. Scopes can override the lease time and domain.",
     icon: Router,
     needsDHCP: true,
     fields: [
@@ -612,7 +600,7 @@ const SETTING_GROUPS: SettingGroup[] = [
         key: "dhcp.lease_seconds",
         kind: "int",
         label: "Lease time (seconds)",
-        description: "The default for scopes that set none.",
+        description: "Used unless overridden by a scope.",
         schema: minIntSchema(300),
       },
       {
@@ -635,7 +623,7 @@ const SETTING_GROUPS: SettingGroup[] = [
         key: "serve.dhcp_interfaces",
         kind: "text",
         label: "DHCP interfaces",
-        description: "Empty binds every interface.",
+        description: "Leave blank to listen on all interfaces.",
         placeholder: "eth0, eth0.10",
         schema: interfaceListSchema,
       },
@@ -810,13 +798,11 @@ function SettingRow({
               </FormControl>
             )}
 
-            {/* The description stays put — it says what the setting does, which is
-                worth knowing whether or not the field has been touched. */}
             {fieldState.error ? (
               <FormMessage />
-            ) : field.kind === "upstreams" || field.kind === "opaque" ? null : (
+            ) : "description" in field && field.description ? (
               <FormDescription>{field.description}</FormDescription>
-            )}
+            ) : null}
           </FormItem>
         );
       }}
@@ -1118,12 +1104,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
                     )}
                   >
                     <h2 className="font-heading text-base font-semibold">{group.title}</h2>
-                    {/* The distinction this page exists to make legible: a
-                      value that takes effect on save, versus one that sits
-                      in the database until the process restarts. */}
-                    <Badge variant={restart ? "warning-light" : "success-light"}>
-                      {restart ? "Needs a restart" : "Applies instantly"}
-                    </Badge>
+                    {restart && <Badge variant="warning-light">Needs a restart</Badge>}
                     <p className="text-xs text-pretty text-muted-foreground">{group.description}</p>
                   </div>
                   <div
@@ -1203,8 +1184,7 @@ function BackupBand() {
       <div className="flex flex-col items-start gap-2 border-r border-border p-5">
         <h2 className="font-heading text-base font-semibold">Backup</h2>
         <p className="text-xs text-pretty text-muted-foreground">
-          Writes a copy of the database into the data directory. SQLite only; nothing is scheduled
-          and nothing is deleted.
+          Creates a manual SQLite backup in the data directory.
         </p>
       </div>
       <div className="flex flex-col items-start gap-3 px-5 py-4">

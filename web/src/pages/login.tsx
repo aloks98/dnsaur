@@ -201,27 +201,25 @@ export function Login({
             </AlertDescription>
           </Alert>
         )}
-        {onCredentials &&
-          (oidcEnabled ? (
-            <>
-              <a className={buttonVariants({ variant: "outline" })} href="/api/v1/auth/oidc/start">
-                <KeyRound aria-hidden /> Sign in with SSO
-              </a>
-              {localEnabled && (
-                <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                  <span className="h-px flex-1 bg-border" />
-                  or use your local account
-                  <span className="h-px flex-1 bg-border" />
-                </div>
-              )}
-            </>
-          ) : (
-            <p className="text-sm text-pretty text-muted-foreground">
-              {localEnabled
-                ? "Enter your credentials to continue."
-                : "Sign-in is unavailable. Check the OIDC configuration or provision a local administrator."}
-            </p>
-          ))}
+        {onCredentials && oidcEnabled && (
+          <>
+            <a className={buttonVariants({ variant: "outline" })} href="/api/v1/auth/oidc/start">
+              <KeyRound aria-hidden /> Sign in with SSO
+            </a>
+            {localEnabled && (
+              <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                <span className="h-px flex-1 bg-border" />
+                or use your local account
+                <span className="h-px flex-1 bg-border" />
+              </div>
+            )}
+          </>
+        )}
+        {onCredentials && !oidcEnabled && !localEnabled && (
+          <p className="text-sm text-pretty text-muted-foreground">
+            Sign-in is unavailable. Check the OIDC configuration or provision a local administrator.
+          </p>
+        )}
 
         {formError?.setupRequired && (
           <Alert variant="info">

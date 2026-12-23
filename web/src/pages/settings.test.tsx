@@ -193,9 +193,7 @@ function fieldItem(label: string): HTMLElement {
   return item;
 }
 
-// Required test (c): restart-required fields show the label — and only those fields
-// do.
-test("every section says whether it applies on save or waits for a restart", async () => {
+test("only sections requiring a restart show a badge", async () => {
   mockSettings(fullSettings());
 
   renderWithProviders(<SettingsPage />);
@@ -207,17 +205,14 @@ test("every section says whether it applies on save or waits for a restart", asy
   for (const title of restartSections) {
     const section = screen.getByRole("heading", { name: title }).closest("section")!;
     expect(within(section).getByText(/needs a restart/i)).toBeInTheDocument();
-    expect(within(section).queryByText(/applies instantly/i)).not.toBeInTheDocument();
   }
   for (const title of instantSections) {
     const section = screen.getByRole("heading", { name: title }).closest("section")!;
-    expect(within(section).getByText(/applies instantly/i)).toBeInTheDocument();
     expect(within(section).queryByText(/needs a restart/i)).not.toBeInTheDocument();
   }
 
-  // Belt and braces: every group is labelled, and none twice.
   expect(screen.getAllByText(/needs a restart/i)).toHaveLength(restartSections.length);
-  expect(screen.getAllByText(/applies instantly/i)).toHaveLength(instantSections.length);
+  expect(screen.queryByText(/applies instantly/i)).not.toBeInTheDocument();
 });
 
 test("the upstream strategy field doesn't claim the other strategies are unimplemented", async () => {
@@ -1019,6 +1014,7 @@ test("OIDC settings lock env values and preserve the stored secret on save", asy
   renderWithProviders(<SettingsPage />);
   await user.click(await screen.findByRole("button", { name: "Configure OIDC" }));
   expect(await screen.findByDisplayValue("https://id.example")).toBeDisabled();
+  expect(screen.getByText("Environment override")).toBeVisible();
   expect(screen.getByText("https://dns.example/api/v1/auth/oidc/callback")).toBeInTheDocument();
   expect(screen.getByLabelText("Client secret")).toHaveValue("");
   await user.type(screen.getByLabelText("Allowed subjects"), "-two");
@@ -1076,14 +1072,14 @@ test("an OIDC admin can create a local fallback and configure role rules without
   );
   expect(screen.getByLabelText("Admin emails")).toBeEnabled();
   expect(screen.queryByLabelText("Current local password")).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Local fallback" }));
+  await user.click(screen.getByRole("button", { name: "Create local administrator" }));
   expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute(
     "href",
     "/api/v1/auth/oidc/start?reauth=1",
   );
   await user.type(screen.getByLabelText("Local username"), "rescue");
   await user.type(screen.getByLabelText("Local password"), "password123");
-  await user.click(screen.getByRole("button", { name: "Create local admin" }));
+  await user.click(screen.getByRole("button", { name: "Create local administrator" }));
   await waitFor(() =>
     expect(saved).toHaveBeenCalledWith({ username: "rescue", password: "password123" }),
   );

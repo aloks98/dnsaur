@@ -30,8 +30,7 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
     // description ("Blocked" / "0 blocked").
     await expect(statStrip.getByText(stat, { exact: true })).toBeVisible();
   }
-  await expect(page.getByText("distinct client_ip, not client rows")).toBeVisible();
-  await expect(page.getByText("hourly buckets · stats lag the log by up to 60s")).toBeVisible();
+  await expect(page.getByText("Statistics update every minute.")).toBeVisible();
 
   // The shell is two chrome rows, not a sidebar (see src/components/top-nav.tsx):
   // row 1 holds the four nav *group* menus, row 2 the active group's pages as tabs.

@@ -327,12 +327,10 @@ export function DHCPReservations() {
         <p className="font-heading text-sm font-semibold">
           {filtered ? "No reservations in this scope" : "No reservations yet"}
         </p>
-        {filtered ? (
+        {filtered && (
           <Button type="button" size="sm" variant="outline" onClick={() => setScopeFilter("0")}>
             All scopes
           </Button>
-        ) : (
-          <p className="text-sm text-muted-foreground">Every device takes its turn in the pool.</p>
         )}
       </div>
     );

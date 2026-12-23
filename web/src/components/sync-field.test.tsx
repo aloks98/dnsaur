@@ -91,7 +91,7 @@ function twoReplicas(): SyncStatus {
   };
 }
 
-const noEngineLine = "A replica without an engine is never the standby.";
+const noEngineLine = "Only DHCP-enabled replicas can act as standby.";
 
 test("the DHCP column says engine or no engine, the second muted", async () => {
   mockSyncStatus(twoReplicas());

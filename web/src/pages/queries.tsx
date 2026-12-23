@@ -42,13 +42,7 @@ import { useGroups } from "../hooks/use-groups";
 import { useSettings } from "../hooks/use-settings";
 import { useSharedReadOnly } from "../hooks/use-sync";
 import { useAddRule, useRules, useLists } from "../hooks/use-filters";
-import {
-  DEFAULT_SEARCH_LIMIT,
-  LIVE_TAIL_CAP,
-  useLiveTail,
-  useQuerySearch,
-  type QuerySearchFilter,
-} from "../hooks/use-queries";
+import { useLiveTail, useQuerySearch, type QuerySearchFilter } from "../hooks/use-queries";
 import { useLiveTailPaused, usePublishLiveTailStatus } from "../lib/live-tail";
 import {
   clockTime,
@@ -363,17 +357,12 @@ const FilterBar = memo(function FilterBar({
         aria-label="Search domains"
         aria-describedby="query-search-hint"
         value={value.q}
-        placeholder="search q_name…"
+        placeholder="Search by domain"
         onChange={(event) => onChange({ q: event.target.value })}
         className="h-7 min-w-48 flex-1 text-xs md:text-xs"
       />
-      {/* Search strips % and _ because SQL wildcard escaping differs across the
-          supported databases. */}
-      <span
-        id="query-search-hint"
-        className="hidden shrink-0 text-xs text-muted-foreground 2xl:inline"
-      >
-        substring of q_name — % and _ are ignored
+      <span id="query-search-hint" className="sr-only">
+        Search ignores % and _.
       </span>
 
       {/* A fixed list, so a fixed control: the vocabulary is the resolver's six, and
@@ -704,7 +693,7 @@ function rawRow(entry: QueryEntry): RawField[] {
     {
       name: "upstream",
       value: entry.upstream || UNKNOWN,
-      note: entry.upstream ? undefined : "never left the box",
+      note: entry.upstream ? undefined : "Served locally",
     },
     {
       name: "r_code",
@@ -714,7 +703,7 @@ function rawRow(entry: QueryEntry): RawField[] {
     {
       name: "duration_ms",
       value: String(entry.duration_ms),
-      note: entry.duration_ms === 0 ? "under 1 ms, truncated" : undefined,
+      note: entry.duration_ms === 0 ? "(<1 ms)" : undefined,
     },
   ];
 }
@@ -992,7 +981,6 @@ const Inspector = memo(function Inspector({
 function Footer({
   rows,
   filtered,
-  offset,
   hasMore,
   isFetchingMore,
   onOlder,
@@ -1000,7 +988,6 @@ function Footer({
 }: {
   rows: number;
   filtered: boolean;
-  offset: number;
   hasMore: boolean;
   isFetchingMore: boolean;
   onOlder: () => void;
@@ -1009,16 +996,8 @@ function Footer({
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-4 py-3">
       <Note>
-        {rows} rows ·{" "}
-        {filtered
-          ? `limit ${DEFAULT_SEARCH_LIMIT} · offset ${offset}`
-          : `live tail · ${LIVE_TAIL_CAP} row buffer`}
+        {rows} {rows === 1 ? "row" : "rows"}
       </Note>
-      {/* The search endpoint is `ORDER BY id DESC` (internal/store/search.go),
-          and id order is insertion order — which is the logger's batched
-          flush order, not the order the queries were answered in. Close
-          enough to always look like `at`, wrong often enough to say so. */}
-      {filtered && <Note>ordered by id, not by at</Note>}
       <div className="ml-auto flex items-center gap-3">
         <Button type="button" size="sm" variant="outline" onClick={onNewer}>
           Newer
@@ -1239,9 +1218,6 @@ export function QueryLog() {
   );
   const entries = filtered ? pagedEntries : live.entries;
   const isLoading = filtered && paged.isPending;
-  // The offset the last page was actually asked for: the sum of every page
-  // before it, which is exactly what getNextPageParam handed the fetch.
-  const offset = (pages ?? []).slice(0, -1).reduce((n, page) => n + page.length, 0);
 
   /**
    * Keep the pagination callback stable and guard against duplicate requests when
@@ -1346,7 +1322,6 @@ export function QueryLog() {
       <Footer
         rows={entries.length}
         filtered={filtered}
-        offset={offset}
         hasMore={paged.hasNextPage}
         isFetchingMore={paged.isFetchingNextPage}
         onOlder={fetchMore}
