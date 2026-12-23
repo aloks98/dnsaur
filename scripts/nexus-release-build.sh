@@ -17,6 +17,9 @@ platforms=$(jq -er '.platforms | join(",")' <<<"$image")
 # The dashboard is embedded in both native binaries at compile time.
 (
   cd web
+  # On a mounted checkout pnpm can put its store in the Git worktree.
+  # Use the workflow's private temp directory for both pnpm commands.
+  export pnpm_config_store_dir="${TMPDIR:?}/pnpm-store"
   pnpm install --frozen-lockfile
   pnpm build
   test -s dist/index.html
