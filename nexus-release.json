@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "workflow": "nexus-release.yaml",
-  "helperRevision": "3030ac062210acebd35e0b9c2c85d1c0c0237207",
+  "helperRevision": "7abde59319d5011956849d355aa413bb1727cba9",
   "artifacts": [
     {
       "id": "image",

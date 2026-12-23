@@ -282,8 +282,11 @@ tags, release notes, and publication. The [release contract](../nexus-release.js
 requires the six files above and one multi-architecture image at
 `registry.nexus.e412.in/aloks98/dnsaur:vX.Y.Z`.
 
-1. Configure Forgejo Actions secrets `NEXUS_PUBLISH_USERNAME` (`aloks98`)
-   and `NEXUS_PUBLISH_TOKEN` (a Forgejo token with `write:package` access).
+1. Confirm that Forgejo Actions is enabled and `nexus-releaser` (user ID
+   `39`) has **Write** access. In the owner's **Settings → Authorized
+   Integrations**, check that the existing Releaser integration's
+   `repository_id` rule includes `"50"` for dnsaur. Preserve the other
+   approved IDs and conditions in the [Nexus onboarding guide](https://outline.nexus.e412.in/doc/nexus-release-projects-with-releaser-wESN5hAjYg).
 2. Add `aloks98/dnsaur` in Releaser, tracking `main`, or choose **Sync from
    Forgejo**. The reviewed commit needs a successful `changes` push job.
    Each of `web`, `checks`, `test` and `test-kea` must have passed or been
@@ -296,16 +299,22 @@ requires the six files above and one multi-architecture image at
    workflow at the reviewed commit. Wait for **Released** before using the
    image or [Forgejo release assets](https://git.nexus.e412.in/aloks98/dnsaur/releases).
 
-The workflow verifies the pinned helper checksum. The helper checks the
-release plan, then runs the build script. GoReleaser packages the reserved
-version with its dashboard embedded. Buildx pushes a unique candidate from
-the same Dockerfile used locally. Nexus verifies the candidates, promotes
-the image, and attaches the packages and archives to the Forgejo release.
+The bot dispatches the workflow at the version tag. The verified helper
+uses the automatic Forgejo job token for Releaser claims and callbacks.
+It requests short-lived package credentials through Forgejo Actions OIDC
+and supplies the build with a temporary Docker configuration. A personal
+dispatch fails the integration's actor rule.
+
+GoReleaser packages the reserved version with its dashboard embedded.
+Buildx pushes a unique candidate from the same Dockerfile used locally.
+Nexus verifies the candidates, promotes the image, and attaches the
+packages and archives to the Forgejo release.
 Deployments are separate.
 
 For a failed attempt, keep the candidates and use the recovery action
-offered by Releaser. A retry uses the frozen source and version. Changes
-to the source or workflow need a new version.
+offered by Releaser. A retry uses the original source, workflow, helper
+and version. Migrating a release to OIDC requires a new version from the
+updated commit.
 
 ## Commit and PR conventions
 

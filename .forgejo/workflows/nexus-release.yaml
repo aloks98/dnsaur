@@ -13,6 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   release:
+    enable-openid-connect: true
     runs-on: large
     timeout-minutes: 60
     steps:
@@ -46,9 +47,9 @@ jobs:
         run: corepack enable
       - name: Download the pinned release helper
         env:
-          HELPER_REVISION: 3030ac062210acebd35e0b9c2c85d1c0c0237207
-          HELPER_TAG: helper-v0.2.0
-          HELPER_SHA256: 33964000280e720dcdc1ebb07ef9f52c1d698ec55f97384ef381581c1fdaf876
+          HELPER_REVISION: 7abde59319d5011956849d355aa413bb1727cba9
+          HELPER_TAG: helper-v0.3.0
+          HELPER_SHA256: 429e6fd790fbde6b6bd866f2c20db19528edf01eae828934b853b9091b542022
         run: |
           set -euo pipefail
           [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]] || { echo 'The pinned helper requires Linux/amd64.' >&2; exit 1; }
@@ -74,13 +75,10 @@ jobs:
           NEXUS_SOURCE_SHA: ${{ inputs.source_sha }}
           NEXUS_PLAN_HASH: ${{ inputs.plan_hash }}
           FORGEJO_TOKEN: ${{ forgejo.token }}
-          PUBLISH_USERNAME: ${{ secrets.NEXUS_PUBLISH_USERNAME }}
-          PUBLISH_TOKEN: ${{ secrets.NEXUS_PUBLISH_TOKEN }}
+          NEXUS_PUBLISH_AUDIENCE: 'u:2:0957c2ca-5147-497b-a562-9a634bf4e527'
         run: |
           set -euo pipefail
-          : "${PUBLISH_USERNAME:?Configure NEXUS_PUBLISH_USERNAME}"
-          : "${PUBLISH_TOKEN:?Configure NEXUS_PUBLISH_TOKEN}"
-          export DOCKER_CONFIG="$(mktemp -d)"
-          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
-          printf '%s' "$PUBLISH_TOKEN" | docker login registry.nexus.e412.in --username "$PUBLISH_USERNAME" --password-stdin
+          TMPDIR=$(mktemp -d /tmp/nexus-release.XXXXXXXX)
+          export TMPDIR
+          trap 'rm -rf -- "$TMPDIR"' EXIT
           "$RUNNER_TEMP/nexus-release-helper"
