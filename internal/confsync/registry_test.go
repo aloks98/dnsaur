@@ -13,9 +13,8 @@ import (
 	"github.com/aloks98/dnsaur/internal/store"
 )
 
-// mustPair registers one replica the way the two endpoints do: mint a code
-// on this main and spend it. There is no other way into the registry — an
-// entry that never paired authenticates nobody.
+// mustPair registers one replica the way the two endpoints do: mint a code on this
+// main and spend it.
 func mustPair(t *testing.T, g *Registry, instanceID, dnsAddr string) {
 	t.Helper()
 	code, _, err := g.NewPairingCode(t.Context())
@@ -77,8 +76,6 @@ func TestRegistryStaleness(t *testing.T) {
 	}
 }
 
-// TestRegistryStatus is the main's half of GET /sync/status: the designated
-// sync key by name, and the replicas.
 func TestRegistryStatus(t *testing.T) {
 	ctx := t.Context()
 	st := openStore(t)
@@ -103,8 +100,6 @@ func TestRegistryStatus(t *testing.T) {
 	}
 }
 
-// TestRegistryStalenessFollowsTheInterval: §6's three intervals, read from
-// the box's own sync.interval_seconds rather than frozen at 90 seconds.
 func TestRegistryStalenessFollowsTheInterval(t *testing.T) {
 	ctx := t.Context()
 	st := openStore(t)
@@ -125,10 +120,6 @@ func TestRegistryStalenessFollowsTheInterval(t *testing.T) {
 	}
 }
 
-// TestPairSpendsTheCode: a correct code registers the replica and dies doing
-// it, so the operator showing it to one box cannot be replayed by a second.
-// It is presented lowercased and without its dash, which is what an operator
-// typing what they read off the other screen will sometimes send (§6).
 func TestPairSpendsTheCode(t *testing.T) {
 	ctx := t.Context()
 	g := NewRegistry(openStore(t))
@@ -167,10 +158,6 @@ func TestPairSpendsTheCode(t *testing.T) {
 	}
 }
 
-// TestPairRefusesAfterFiveWrongAttempts: the code is 40 bits, so the attempt
-// count is what makes guessing it pointless. The count is in the store, not
-// in memory — the last attempt here is made through a second Registry over
-// the same store, which is what a restart mid-window looks like.
 func TestPairRefusesAfterFiveWrongAttempts(t *testing.T) {
 	ctx := t.Context()
 	st := openStore(t)
@@ -224,9 +211,6 @@ func TestPairRefusesAnExpiredCode(t *testing.T) {
 	}
 }
 
-// TestNewPairingCodeReplacesTheLiveOne: one live code at a time (§6), so an
-// operator who mints a second because the first scrolled away has not left
-// two doors open.
 func TestNewPairingCodeReplacesTheLiveOne(t *testing.T) {
 	ctx := t.Context()
 	g := NewRegistry(openStore(t))
@@ -268,7 +252,7 @@ func TestAuthenticateFindsTheReplicaBySecret(t *testing.T) {
 		t.Fatalf("Authenticate(a stranger) = %q, %v, %v", id, ok, err)
 	}
 
-	// Forget revokes the secret with the entry (§6).
+	// Forget revokes the secret with the entry.
 	if err := g.Forget(ctx, "r1"); err != nil {
 		t.Fatalf("Forget: %v", err)
 	}
@@ -277,9 +261,6 @@ func TestAuthenticateFindsTheReplicaBySecret(t *testing.T) {
 	}
 }
 
-// TestHeartbeatStampsLastSeenAndApplied: the version probe is the heartbeat
-// (§3), and the main dates it, so a replica's clock cannot decide whether it
-// looks stale.
 func TestHeartbeatStampsLastSeenAndApplied(t *testing.T) {
 	ctx := t.Context()
 	g := NewRegistry(openStore(t))
@@ -305,10 +286,6 @@ func TestHeartbeatStampsLastSeenAndApplied(t *testing.T) {
 	if len(rs) != 1 || rs[0].VersionApplied != 42 || rs[0].LastSeen != now.UnixMilli() || rs[0].DNSAddr != "10.0.0.6:53" {
 		t.Fatalf("after a heartbeat: %+v", rs)
 	}
-	// Whether that box runs a DHCP engine is stamped from the same probe:
-	// it is the only thing the main ever hears from a replica, and the DHCP
-	// renderer will not pair with a box that has no engine to pair with
-	// (design §6).
 	if !rs[0].DHCP {
 		t.Error("a heartbeat from a box running an engine did not record it")
 	}
@@ -328,8 +305,6 @@ func TestHeartbeatStampsLastSeenAndApplied(t *testing.T) {
 	}
 }
 
-// TestListNeverExposesTheSecretHash: the hash is stored beside the entry and
-// must not reach the dashboard with it.
 func TestListNeverExposesTheSecretHash(t *testing.T) {
 	ctx := t.Context()
 	g := NewRegistry(openStore(t))
@@ -355,9 +330,6 @@ func TestListNeverExposesTheSecretHash(t *testing.T) {
 	}
 }
 
-// TestPairReplacesAnExistingInstance: pairing again with the same instance id
-// replaces the entry and its secret (§6), which is how an operator re-pairs a
-// replica whose secret was lost.
 func TestPairReplacesAnExistingInstance(t *testing.T) {
 	ctx := t.Context()
 	g := NewRegistry(openStore(t))
@@ -397,11 +369,6 @@ func TestPairReplacesAnExistingInstance(t *testing.T) {
 	}
 }
 
-// TestPairRefusesAnEmptyInstanceID: without the id there is nothing to key
-// the entry on, and an entry keyed "" would make Authenticate answer
-// ("", true) — a caller that reads the bool and not the id would treat a
-// stranger's secret as a replica's. Refused before the code is spent, so the
-// operator's code survives the replica's bad request.
 func TestPairRefusesAnEmptyInstanceID(t *testing.T) {
 	ctx := t.Context()
 	g := NewRegistry(openStore(t))
@@ -422,9 +389,6 @@ func TestPairRefusesAnEmptyInstanceID(t *testing.T) {
 	}
 }
 
-// TestListReadsAReplicaRegisteredBeforePairing: sync.replicas rows written by
-// a build with no secret_hash in them are still entries, and still shown.
-// They authenticate nobody, which is what makes re-pairing the way back.
 func TestListReadsAReplicaRegisteredBeforePairing(t *testing.T) {
 	ctx := t.Context()
 	st := openStore(t)
@@ -451,10 +415,6 @@ func TestListReadsAReplicaRegisteredBeforePairing(t *testing.T) {
 	}
 }
 
-// TestStatusReportsACorruptReplicasRow: sync.replicas is one JSON document,
-// and a row this build cannot read is a main that admits no transfer and
-// notifies nobody (§6) while every screen reads "no replicas". The failure
-// has to be on the screen, not only in the log.
 func TestStatusReportsACorruptReplicasRow(t *testing.T) {
 	ctx := t.Context()
 	st := openStore(t)
@@ -472,9 +432,6 @@ func TestStatusReportsACorruptReplicasRow(t *testing.T) {
 	}
 }
 
-// TestPairRefusesACorruptRowBeforeSpendingTheCode: the entry cannot be
-// written into a row nothing can parse, so the code must survive to be spent
-// once the operator has cleared it.
 func TestPairRefusesACorruptRowBeforeSpendingTheCode(t *testing.T) {
 	ctx := t.Context()
 	st := openStore(t)

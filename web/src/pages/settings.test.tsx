@@ -10,10 +10,8 @@ import { renderWithProviders } from "../test/render";
 import type { Settings } from "../api/types";
 import { SettingsPage } from "./settings";
 
-// A full, server-valid snapshot — every key in
-// internal/api/settings_handlers.go's editableSettings, matching
-// docs/configuration.md's defaults. Individual tests override specific
-// keys via server.use() to exercise a particular field.
+// A full, server-valid snapshot — every key in internal/api/settings_handlers.go's
+// editableSettings, matching docs/configuration.md's defaults.
 function fullSettings(overrides: Partial<Settings> = {}): Settings {
   return {
     upstreams: "1.1.1.1:53,1.0.0.1:53,9.9.9.9:53",
@@ -64,9 +62,6 @@ test("renders each grouped Card section with the current values populated", asyn
   expect(screen.getByText("Lists")).toBeInTheDocument();
   expect(screen.getByText("Protocols")).toBeInTheDocument();
 
-  // The upstreams field is the structured editor now (see
-  // upstreams-field.test.tsx for its own coverage): Plain is selected and
-  // each comma-separated address shows in its own row.
   expect(screen.getByRole("radio", { name: /^plain/i })).toBeChecked();
   expect(screen.getAllByLabelText("Address").map((el) => (el as HTMLInputElement).value)).toEqual([
     "1.1.1.1:53",
@@ -82,9 +77,6 @@ test("renders each grouped Card section with the current values populated", asyn
   expect(screen.getByRole("radio", { name: /null-ip/i })).toBeChecked();
   expect(screen.getByRole("radio", { name: /nxdomain/i })).not.toBeChecked();
 
-  // One save bar, pinned above the scrolling sections — the second copy at
-  // the bottom of the page existed because the old layout scrolled the
-  // whole page, taking the first one out of reach.
   const save = screen.getByRole("button", { name: /^save changes$/i });
   expect(save).toBeDisabled();
 });
@@ -110,23 +102,12 @@ test("shows an alert when settings fail to load", async () => {
 
   renderWithProviders(<SettingsPage />);
 
-  // The query client retries once by default (see lib/query-client.ts),
-  // so the error state lands after that retry's backoff delay — past
-  // findBy's default 1000ms timeout.
   expect(
     await screen.findByText(/couldn't load settings/i, undefined, { timeout: 3000 }),
   ).toBeInTheDocument();
 });
 
-// Required test (a): an invalid blocking.mode value is blocked
-// client-side, no PUT. The Select can't itself produce an invalid value
-// (only null-ip/nxdomain are ever offered) — the realistic way an invalid
-// value ends up in the form is pre-existing bad data from the server
-// (e.g. set by a future/older dnsaur version). react-hook-form's
-// handleSubmit validates every registered field on submit, not just the
-// one the admin touched, so editing an unrelated field (retention days) and
-// saving must still be blocked by blocking.mode's bad value — and nothing
-// PUTs, not even the field that was actually edited.
+// Required test (a): an invalid blocking.mode value is blocked client-side, no PUT.
 test("a pre-existing invalid blocking.mode value blocks the whole save, and nothing PUTs", async () => {
   const user = userEvent.setup();
   let putCalled = false;
@@ -180,10 +161,6 @@ test("changing one field PUTs only that key and toasts success", async () => {
   await waitFor(() => expect(successSpy).toHaveBeenCalledWith("1 setting updated"));
 });
 
-// stats.retention_days sits beside the query log's own retention, which is
-// a different number for a different table: the log is per-query rows, this
-// is the hourly totals the dashboard reads. Two fields with the same label
-// would be unusable, so the labels differ and each has to save its own key.
 test("statistics retention shows its stored value and PUTs its own key", async () => {
   const user = userEvent.setup();
   let requestBody: unknown;
@@ -208,40 +185,23 @@ test("statistics retention shows its stored value and PUTs its own key", async (
   await waitFor(() => expect(requestBody).toEqual({ key: "stats.retention_days", value: "30" }));
 });
 
-// The FormItem wrapping one labelled field — the badge, label, control,
-// description and message for that setting and nothing else. Asserting
-// inside it is what makes the restart-required test below about the
-// *mapping* rather than about a count: an admin told a field hot-reloads
-// when it doesn't (or vice versa) is the actual operational bug, and a
-// bare `toHaveLength(5)` stays green if the badge moves between fields.
+// The FormItem wrapping one labelled field — the badge, label, control, description
+// and message for that setting and nothing else.
 function fieldItem(label: string): HTMLElement {
   const item = screen.getByText(label).closest('[data-slot="form-item"]');
   if (!(item instanceof HTMLElement)) throw new Error(`no FormItem found for "${label}"`);
   return item;
 }
 
-// Required test (c): restart-required fields show the label — and only
-// those fields do. The labelling is verified against internal/app/app.go:
-// applySettings re-reads blocking.*, upstreams, upstream.strategy,
-// qlog.privacy, clients and records on every settings write, while cache.*
-// is read once when Start() builds the cache and lists.refresh_hours once
-// when the refresh ticker is scheduled.
+// Required test (c): restart-required fields show the label — and only those fields
+// do.
 test("every section says whether it applies on save or waits for a restart", async () => {
   mockSettings(fullSettings());
 
   renderWithProviders(<SettingsPage />);
   await screen.findByText("Upstreams");
 
-  // The badge belongs to the section, not the field: cache.* is read once
-  // when Start() builds the cache and lists.refresh_hours once when the
-  // refresh ticker is scheduled, so those two groups are restart-only in
-  // their entirety. Everything else is re-read on every settings write —
-  // Protocols included: reconcileServing (internal/app/serve.go) applies
-  // every serve.* write live, on the same write that changed it.
   const restartSections = ["Cache", "Lists"];
-  // Sync is instant for the same reason: the pull loop re-reads its peer,
-  // interval and primary address on every pass
-  // (internal/confsync/replica.go).
   const instantSections = ["Upstreams", "Blocking", "Query log", "Protocols", "Sync"];
 
   for (const title of restartSections) {
@@ -260,12 +220,6 @@ test("every section says whether it applies on save or waits for a restart", asy
   expect(screen.getAllByText(/applies instantly/i)).toHaveLength(instantSections.length);
 });
 
-// The upstream strategy description used to claim "Only Race is
-// implemented today". internal/upstream/forwarder.go implements all three
-// (race, failover, and fastest, the last sorting by EWMA latency), and
-// internal/app/app.go's applySettings rebuilds the forwarder with the new
-// strategy on every settings write — so the caveat was doubly wrong. UI
-// copy that talks an admin out of a working feature is worth pinning.
 test("the upstream strategy field doesn't claim the other strategies are unimplemented", async () => {
   mockSettings(fullSettings());
 
@@ -277,9 +231,6 @@ test("the upstream strategy field doesn't claim the other strategies are unimple
   expect(within(item).queryByText(/not implemented|unimplemented/i)).not.toBeInTheDocument();
 });
 
-// Extra coverage: the same nonNegInt allowlist rule applies to every
-// integer setting, not just the one exercised above — a negative cache
-// value must be caught client-side too.
 test("a negative cache value is blocked client-side, no PUT", async () => {
   const user = userEvent.setup();
   let putCalled = false;
@@ -304,10 +255,6 @@ test("a negative cache value is blocked client-side, no PUT", async () => {
   expect(putCalled).toBe(false);
 });
 
-// A failed PUT (server 400s the value for a reason the client didn't
-// anticipate) surfaces via toast — the same server-rejection-surfaces-as-a-
-// toast convention used throughout the app — and keeps the admin's
-// attempted value in the field so they can see and correct it.
 test("a rejected PUT surfaces the server's error as a toast and keeps the field editable", async () => {
   const user = userEvent.setup();
   mockSettings(fullSettings());
@@ -334,14 +281,8 @@ test("a rejected PUT surfaces the server's error as a toast and keeps the field 
   expect(ttlInput).toHaveValue("999999999999");
 });
 
-// The worst case of the "isError swaps out already-loaded content" family,
-// and the reason this page's guard is `data === undefined` rather than
-// `isError`. Every successful PUT invalidates the settings query, which
-// refetches immediately; query-core sets status:"error" if that refetch
-// fails even though `data` is still there. Gating the form on isSuccess
-// would unmount SettingsForm at exactly that moment — taking
-// react-hook-form's state and defaultsRef with it — and a partial save is
-// precisely when the admin still has an unsaved value in the box.
+// The worst case of the "isError swaps out already-loaded content" family, and the
+// reason this page's guard is `data === undefined` rather than `isError`.
 test("a failing background refetch after a partial save keeps the form and its dirty value", async () => {
   const user = userEvent.setup();
   let getCount = 0;
@@ -366,9 +307,6 @@ test("a failing background refetch after a partial save keeps the form and its d
   renderWithProviders(<SettingsPage />);
   await screen.findByText("Upstreams");
 
-  // Whittle the three default rows down to one, then retype its address —
-  // ending at the same "8.8.8.8:53" the old free-text version of this test
-  // typed directly.
   let removeButtons = screen.getAllByRole("button", { name: /remove/i });
   fireEvent.click(removeButtons[2]);
   removeButtons = screen.getAllByRole("button", { name: /remove/i });
@@ -385,10 +323,7 @@ test("a failing background refetch after a partial save keeps the form and its d
     expect(errorSpy).toHaveBeenCalledWith(expect.stringMatching(/couldn't save upstreams/i)),
   );
 
-  // The refetch the successful PUT triggered has now failed (retry: 1, then
-  // error). The form must still be here, with the rejected value intact and
-  // still dirty — and the destructive "couldn't load settings" card, which
-  // would have replaced it, must not be.
+  // The refetch the successful PUT triggered has now failed (retry: 1, then error).
   await screen.findByText(/couldn't refresh settings/i, undefined, { timeout: 3000 });
   expect(screen.queryByText(/couldn't load settings/i)).not.toBeInTheDocument();
   expect(screen.getByLabelText("Address")).toHaveValue("8.8.8.8:53");
@@ -400,35 +335,10 @@ test("a failing background refetch after a partial save keeps the form and its d
   expect(screen.getByLabelText(/^blocked response ttl/i)).toHaveValue("45");
 });
 
-// The encryption-downgrade warning used to be mounted directly on this page;
-// it is now one row in the top bar's status panel (see
-// components/app-shell.test.tsx) because it is a fact about the running
-// server, not about Settings specifically. SettingsPage rendered in
-// isolation — as every other test in this file does — carries no shell, so
-// there is nothing left to pin here.
-
-// --- multi-key saves: the ordering PUT /settings actually requires --------
-//
-// `PUT /api/v1/settings` is one key per request, and its cross-field
-// validation (internal/api/settings_handlers.go's validateCrossField)
-// re-reads the store on every one of them. So a save that changes several
-// dependent keys is only correct if it sends them in dependency order —
-// which is a property of the *interaction* between the form and the API,
-// and is exactly what a handler that answers 204 to everything cannot
-// test. This handler mirrors validateCrossField instead.
-
-/** An msw PUT handler holding a settings store and applying the same
- * cross-field rules the Go handler does, so a request that would 400 in
- * production 400s here. `certPairs` says which cert/key pairs load; any
- * other complete pair is a mismatch, the way tls.LoadX509KeyPair would
- * report it.
- *
- * The snapshot-then-await-then-write shape is the point, not incidental.
- * handleSettingsPut reads the whole settings map, validates against what it
- * read, and only then writes — so two requests in flight at once both judge
- * the state as it was before either landed. Validating against the live
- * object here would make this handler serialise where the real server does
- * not, and every concurrency bug in the caller would pass. */
+/**
+ * An msw PUT handler holding a settings store and applying the same cross-field
+ * rules the Go handler does, so a request that would 400 in production 400s here.
+ */
 function settingsPutMirror(
   stored: Record<string, string>,
   certPairs: [string, string][],
@@ -473,9 +383,6 @@ const CERT = "/etc/ssl/dnsaur/fullchain.pem";
 const KEY = "/etc/ssl/dnsaur/privkey.pem";
 const OTHER_KEY = "/etc/ssl/other/privkey.pem";
 
-// The first thing every operator does on a fresh install: type both
-// certificate paths, tick DNS-over-TLS, press Save. All three keys go in
-// one submit, and the enable is only valid once both paths are stored.
 test("enabling a protocol and setting its certificate saves in one press", async () => {
   const user = userEvent.setup();
   const stored: Record<string, string> = { ...fullSettings() };
@@ -484,10 +391,6 @@ test("enabling a protocol and setting its certificate saves in one press", async
   server.use(settingsPutMirror(stored, [[CERT, KEY]], seen));
   const successSpy = vi.spyOn(toast, "success");
   const errorSpy = vi.spyOn(toast, "error");
-  // Cleared, not merely spied: vi.spyOn hands back the same mock when an
-  // earlier test in this file already spied on the same method, history
-  // included — so a waitFor on "was it called with X" that an earlier test
-  // already satisfied would resolve before this test has done anything.
   successSpy.mockClear();
   errorSpy.mockClear();
 
@@ -509,10 +412,6 @@ test("enabling a protocol and setting its certificate saves in one press", async
   expect(seen.indexOf("serve.dot.enabled")).toBeGreaterThan(seen.indexOf("serve.tls.key"));
 });
 
-// The same root cause's second face. Both certificate paths in one save,
-// and they do not form a loadable pair: the server only runs the pair check
-// when a request can see both halves, so writing them concurrently means
-// nobody checks and a broken pair stores with a 204.
 test("a mismatched certificate pair saved in one press is rejected, not stored", async () => {
   const user = userEvent.setup();
   const stored: Record<string, string> = { ...fullSettings() };
@@ -520,9 +419,6 @@ test("a mismatched certificate pair saved in one press is rejected, not stored",
   mockSettings(fullSettings());
   server.use(settingsPutMirror(stored, [[CERT, KEY]], seen));
   const errorSpy = vi.spyOn(toast, "error");
-  // Cleared, not merely spied: vi.spyOn hands back the same mock when a
-  // previous test in this file already spied on toast.error, history
-  // included.
   errorSpy.mockClear();
 
   renderWithProviders(<SettingsPage />);
@@ -540,9 +436,6 @@ test("a mismatched certificate pair saved in one press is rejected, not stored",
 });
 
 // Turning a protocol off and clearing its certificate in the same save.
-// The disable has to land first: clearing a path under a live protocol is
-// refused (spec §6), so the reverse order fails on a save that is entirely
-// coherent as a whole.
 test("turning a protocol off and clearing its certificate saves in one press", async () => {
   const user = userEvent.setup();
   const initial = fullSettings({
@@ -574,14 +467,6 @@ test("turning a protocol off and clearing its certificate saves in one press", a
   expect(seen.indexOf("serve.dot.enabled")).toBeLessThan(seen.indexOf("serve.tls.cert"));
 });
 
-// --- I2: the status poll has to cover what the reconcile is about to do ---
-//
-// The reconcile that makes a serve.* write real runs asynchronously off the
-// settings watcher (internal/app/serve.go, driven from app.go), so the
-// single refetch useUpdateSetting triggers routinely lands before it has
-// run. With no interval and refetchOnWindowFocus off, nothing corrected it
-// afterwards: the line under a freshly ticked box read "○ off" until the
-// operator navigated away and back.
 test("saving a serve.* setting keeps the status polling until the reconcile lands", async () => {
   const user = userEvent.setup();
   let statusReads = 0;
@@ -615,10 +500,7 @@ test("saving a serve.* setting keeps the status polling until the reconcile land
   await user.type(listen, ":8853");
   await user.click(screen.getAllByRole("button", { name: /^save changes$/i })[0]);
 
-  // The save's own invalidation accounts for one extra read. Anything
-  // beyond that is the settle-window poll, which is the whole point: at
-  // this moment the status says nothing is wrong, and it is about to stop
-  // being true.
+  // The save's own invalidation accounts for one extra read.
   const afterSave = statusReads;
   reconciled = true;
   await waitFor(() => expect(statusReads).toBeGreaterThan(afterSave + 1), { timeout: 4000 });
@@ -631,9 +513,6 @@ test("saving a serve.* setting keeps the status polling until the reconcile land
 
 // --- the dirty count, the baseline, and leaving with unsaved work ----------
 
-// The bar counted raw watched values while the submit diffed zod-trimmed
-// ones, so a trailing space read as "1 unsaved change" and Save then found
-// nothing to send and returned in silence.
 test("a whitespace-only edit is not counted as a change", async () => {
   const user = userEvent.setup();
   mockSettings(fullSettings());
@@ -655,9 +534,6 @@ test("a whitespace-only edit is not counted as a change", async () => {
   expect(puts).toBe(0);
 });
 
-// The baseline was seeded once and never moved, so a refetch carrying
-// another tab's save was read and discarded: this tab kept showing the old
-// value, called itself saved, and could not even write the old value back.
 test("a refetch with a new value moves a clean field and leaves a dirty one alone", async () => {
   const user = userEvent.setup();
   let current = fullSettings();
@@ -684,9 +560,6 @@ test("a refetch with a new value moves a clean field and leaves a dirty one alon
   expect(screen.getByText("1 unsaved change")).toBeInTheDocument();
 });
 
-// A field the server moved underneath a clean form has to become saveable
-// again: with the baseline stuck on the old value, editing it back to what
-// the server now holds produced an empty diff and a Save that did nothing.
 test("a clean field the server moved is saved back from its new value", async () => {
   const user = userEvent.setup();
   let current = fullSettings();
@@ -785,9 +658,6 @@ test("a form with nothing unsaved navigates without asking", async () => {
   expect(screen.queryByText("Leave without saving?")).not.toBeInTheDocument();
 });
 
-// The two certificate phases are ordered so the second request is the one
-// that sees a complete pair — which is also what makes it the one that can
-// fail on its own, with the first already written.
 test("a cert path that saves and a key path that is rejected keeps only the key dirty", async () => {
   const user = userEvent.setup();
   mockSettings(fullSettings());
@@ -821,9 +691,6 @@ test("a cert path that saves and a key path that is rejected keeps only the key 
   expect(screen.getByText("tls: private key does not match public key")).toBeInTheDocument();
 });
 
-// Discard resets to the baseline, and after a partial save the baseline is
-// no longer what was loaded: the keys that landed have moved to their new
-// values and must not be rolled back with the one that failed.
 test("Discard after a partial failure keeps what was saved", async () => {
   const user = userEvent.setup();
   mockSettings(fullSettings());
@@ -859,9 +726,6 @@ test("Discard after a partial failure keeps what was saved", async () => {
   expect(screen.getByLabelText(/^retention \(days\)/i)).toHaveValue("90");
 });
 
-// The backup band is the one thing on this page that acts instead of saving,
-// and the path is the whole answer: the file is on the server's disk and
-// copying it off is the operator's next move.
 test("Back up now writes a backup and says where it went", async () => {
   const user = userEvent.setup();
   mockSettings(fullSettings());
@@ -917,10 +781,6 @@ test("a postgres install is shown the server's own pg_dump answer", async () => 
 
 // --- replica mode ---------------------------------------------------------
 
-// Spec §4.3/§7: the instance keys stay this box's to write, everything else
-// belongs to the main and answers 409. The screen has to draw that line
-// where the server draws it — a band left live whose every save is refused
-// is worse than one that says so up front.
 test("a replica keeps the local bands editable and shows the synced ones read-only", async () => {
   mockSettings(fullSettings());
   server.use(...replicaHandlers("https://main.lan"));
@@ -948,10 +808,8 @@ test("a main leaves every band editable and shows no notice", async () => {
   expect(screen.queryByText(/^Managed by/)).not.toBeInTheDocument();
 });
 
-// The pull secret is minted by pairing (POST /sync/follow writes both keys),
-// so the band has no box for it and this page has no way to type one. What
-// is left of the Sync band on the form are the two keys that describe how
-// this box pulls, and both live under Advanced.
+// The pull secret is minted by pairing (POST /sync/follow writes both keys), so the
+// band has no box for it and this page has no way to type one.
 test("the Sync band offers no key select, and keeps interval and override under Advanced", async () => {
   const user = userEvent.setup();
   mockSettings(fullSettings());
@@ -972,10 +830,6 @@ test("the Sync band offers no key select, and keeps interval and override under 
   expect(document.getElementById("sync")).toContainElement(screen.getByText("Sync"));
 });
 
-// An anchor the page never scrolls to is a link that appears to do nothing:
-// this page is its own scroll container, so the browser's own fragment
-// handling — which runs on the document before any of these bands exist —
-// cannot do it.
 test("arriving at /settings#sync scrolls the band into view", async () => {
   const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
   mockSettings(fullSettings());
@@ -997,9 +851,6 @@ test("an interval the server would refuse opens Advanced and says why", async ()
   renderWithProviders(<SettingsPage />);
   await screen.findByText("Sync");
 
-  // Closed on load, and the stored value is only judged on save — so an
-  // unrelated edit is what gets the form validated, exactly as the
-  // pre-existing blocking.mode case above does.
   expect(screen.getByRole("button", { name: /advanced/i })).toHaveAttribute(
     "aria-expanded",
     "false",
@@ -1018,8 +869,6 @@ test("an interval the server would refuse opens Advanced and says why", async ()
 
 // The Sync band shows GET /sync/status, which is not a setting and so is not
 // invalidated by the settings query — but a save is exactly what moves it.
-// At its own 30s cadence the band spent up to half a minute contradicting
-// the value sitting in the box above it.
 test("saving a setting re-reads the sync status the band renders", async () => {
   const user = userEvent.setup();
   let statusReads = 0;
@@ -1044,21 +893,11 @@ test("saving a setting re-reads the sync status the band renders", async () => {
   await waitFor(() => expect(statusReads).toBe(2));
 });
 
-// --- the DHCP band -------------------------------------------------------
-//
-// Five settings §4.2 gives the engine, four of them synced and one local.
-// They were reachable only over the API until now, which made
-// `dhcp.lease_seconds` — the default every scope that sets none falls back
-// to — a thing you could read on the Scopes page and not change anywhere.
-
 test("the DHCP band is not on a box with no engine", async () => {
   mockSettings(fullSettings());
 
   renderWithProviders(<SettingsPage />);
 
-  // The default resolver status carries no `dhcp`, which is a box whose
-  // kea_socket is empty: nothing reads these five, and the nav has no DHCP
-  // section either.
   expect(await screen.findByText("Upstreams")).toBeInTheDocument();
   expect(screen.queryByText("DHCP")).not.toBeInTheDocument();
 });
@@ -1127,10 +966,6 @@ test("the DHCP band refuses what the server would refuse", async () => {
     await userEvent.clear(field);
     await userEvent.type(field, value);
   };
-  // Each one is a rule the Go validator applies (editableSettings): a lease
-  // measured in seconds has every client renewing continuously, a poll per
-  // second is a hundred commands a minute at the engine, a port is a port,
-  // and a suffix is a suffix with no trailing dot.
   await retype(/^lease time/i, "60");
   await retype(/^ha port/i, "70000");
   await retype(/^lease dns suffix/i, "home.lan.");
@@ -1154,9 +989,6 @@ test("a replica may still name its own DHCP interfaces", async () => {
   renderWithProviders(<SettingsPage />);
   expect(await screen.findByText("DHCP")).toBeInTheDocument();
 
-  // The four dhcp.* keys are the main's — they arrive in a bundle, and a
-  // write to one answers 409. serve.dhcp_interfaces names this box's own
-  // NICs and never travels, so it stays this box's to set.
   expect(screen.getByLabelText(/^lease dns suffix/i)).toBeDisabled();
   expect(screen.getByLabelText(/^dhcp interfaces/i)).toBeEnabled();
 });

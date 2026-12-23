@@ -19,9 +19,7 @@ type CompiledList struct {
 	ID   int64
 	Kind string // block | allow
 	Set  *DomainSet
-	// Except holds a block list's own `@@||` exceptions, nil when it has
-	// none. It excuses this list and no other: a domain one list's author
-	// exempted is still blocked by the next list that names it.
+	// Except holds a block list's own `@@||` exceptions, nil when it has none.
 	Except *DomainSet
 }
 

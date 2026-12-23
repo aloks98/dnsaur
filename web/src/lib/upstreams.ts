@@ -1,21 +1,4 @@
-/**
- * A TypeScript mirror of internal/upstream/addr.go's grammar for the
- * `upstreams` setting, so the settings form can tell the operator what is
- * wrong while they type instead of after a round trip to the server.
- *
- * Both parsers are held to the same fixture, internal/upstream/testdata/
- * grammar.json (see upstreams.test.ts), and compared on parsed fields and
- * on the rejection `code` alone — never on message text. Go renders one
- * wording and this file renders its own; coupling the two would make copy
- * an interface.
- *
- * The one thing this file must not do, anywhere, is let the `URL`
- * constructor decide a rejection the fixture pins. WHATWG `URL` is far more
- * permissive than Go's net/url for non-special schemes like tls: and
- * https:, so every code the fixture asserts is reached by a rule this
- * module owns — an explicit port check, an explicit IP-literal check — and
- * never by catching a constructor throw.
- */
+/** Keep encrypted upstream parsing consistent with internal/upstream/addr.go. */
 
 import { joinHostPort, splitHostPortOptional } from "./hostport";
 
@@ -58,18 +41,7 @@ function fail(entry: string, code: UpstreamErrorCode, message: string): Upstream
   return { code, entry, message };
 }
 
-/**
- * The bracket-free form of a host, whether or not it arrived bracketed.
- *
- * Go's `url.URL.Hostname()` always strips an IPv6 literal's brackets, and
- * this module is written to that contract throughout: `isIPLiteral` and
- * `joinHostPort` both expect a bracket-free host in, and re-bracket only on
- * the way out. The WHATWG `URL.hostname` getter this module actually reads
- * from does *not* strip them (verified against this project's Node and
- * jsdom versions — the URL Standard's host serializer always brackets an
- * IPv6 host, including in `hostname`), so this is the one place that
- * mismatch is absorbed, defensively, before the shared contract begins.
- */
+/** The bracket-free form of a host, whether or not it arrived bracketed. */
 function bareHost(hostname: string): string {
   return hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
 }
@@ -83,19 +55,9 @@ function isValidPort(port: string): boolean {
 }
 
 /**
- * Validates the authority of a tls:// or https:// entry by hand, independent
- * of the URL parser: an unbracketed IPv6 literal first, then the port —
- * literal digits, in range 1-65535. Mirrors addr.go's
- * checkEncryptedAuthority, which runs before url.Parse (here, before
- * `new URL`) is even called, so a malformed port such as ":domain" is
- * rejected as bad_addr by a rule this module owns rather than by whichever
- * inputs the URL parser happens to reject — see the module comment.
- *
- * The IPv6 case is here for that same reason and one more: the two parsers
- * fail on it in different places. Go reads everything from the last colon on
- * as a port and reports the host "2606:4700:4700:" as a name, while `new
- * URL` throws outright — so left to the parsers, one says host_not_ip and
- * the other bad_url, and neither says the useful thing.
+ * Validates the authority of a tls:// or https:// entry by hand, independent of the
+ * URL parser: an unbracketed IPv6 literal first, then the port — literal digits, in
+ * range 1-65535.
  */
 function checkEncryptedAuthority(raw: string): UpstreamError | null {
   let authority = rawAuthority(raw);
@@ -128,30 +90,11 @@ function rawAuthority(raw: string): string {
   return authority;
 }
 
-/**
- * Whether the raw authority carries userinfo at all — presence, not
- * content. Mirrors addr.go's `u.User != nil`, which Go's net/url sets the
- * moment an authority contains an unescaped "@", even with nothing in front
- * of it. WHATWG `URL` disagrees: it silently drops a bare "@" with no
- * username or password, so `tls://@1.1.1.1:853#name` round-trips through
- * `new URL()` with empty `.username`/`.password` and would be accepted by a
- * check that trusted those decoded fields. So, like the port check, this is
- * decided by looking at the raw text before the URL parser ever sees it.
- */
+/** Whether the raw authority carries userinfo at all — presence, not content. */
 function hasUserinfo(raw: string): boolean {
   return rawAuthority(raw).includes("@");
 }
 
-/**
- * An IPv4 literal is four dot-separated decimal octets 0-255, each written
- * without a leading zero (an octet is exactly "0", or starts with a nonzero
- * digit) — mirroring `netip.ParseAddr`'s deliberate rejection of leading
- * zeros as octal-ambiguity hardening. Without this, "tls://010.0.0.1" would
- * be accepted here and rejected by Go, because "tls:" is a non-special
- * WHATWG scheme: the URL constructor treats its host as opaque text and
- * never reinterprets or validates the numeric form the way it would for a
- * special scheme like https:.
- */
 function isIPv4(host: string): boolean {
   const parts = host.split(".");
   if (parts.length !== 4) return false;
@@ -161,12 +104,8 @@ function isIPv4(host: string): boolean {
 }
 
 /**
- * Whether `host` (as returned by `URL.hostname`, brackets already stripped
- * for IPv6) is an IP literal. An IPv6 literal is anything the URL
- * constructor accepted inside brackets — checked here by re-wrapping it in
- * brackets and asking the URL constructor to parse it as a bracketed host,
- * which is the WHATWG-native way to ask "is this a valid IPv6 literal"
- * without a permissive "contains a colon" test.
+ * Whether `host` (as returned by `URL.hostname`, brackets already stripped for IPv6)
+ * is an IP literal.
  */
 function isIPLiteral(host: string): boolean {
   if (isIPv4(host)) return true;
@@ -183,14 +122,8 @@ function isIPLiteral(host: string): boolean {
 }
 
 /**
- * Applies exactly the treatment the plain path always has: split, default
- * the port to 53, bracket a bare IPv6 literal so the appended port parses.
- * Mirrors addr.go's parsePlainEntry. Validates nothing else, on purpose — a
- * plain upstream has always been allowed to be a hostname
- * (`resolver.lan:5353` is in the accept fixture for exactly this reason),
- * and tightening this would reject a working configuration — the failure
- * the settings-page comment (web/src/pages/settings.tsx) already warns
- * about.
+ * Applies exactly the treatment the plain path always has: split, default the port
+ * to 53, bracket a bare IPv6 literal so the appended port parses.
  */
 function parsePlainEntry(raw: string, hostPort: string): ParseResult {
   const hashIdx = hostPort.indexOf("#");
@@ -238,20 +171,6 @@ function parsePlainEntry(raw: string, hostPort: string): ParseResult {
 /**
  * The fragment of `u`, percent-decoded — or `null` when the fragment holds a
  * malformed escape such as `%zz`.
- *
- * This exists because the two parsers disagree about *where* such an entry
- * dies, not about whether it does. Go's `url.Parse` refuses the whole URL
- * ("invalid URL escape") and addr.go turns that into `bad_url`. WHATWG `URL`
- * accepts it and hands the fragment back verbatim, so the refusal only
- * happens later, inside `decodeURIComponent`, which *throws* rather than
- * returning an error. An uncaught throw here is not a disagreement about a
- * code — it escapes `parseUpstreams` entirely, and `parseUpstreams` runs
- * inside a `useState` initializer (upstreams-field.tsx's `deriveState`) and
- * inside a zod `superRefine` (settings.tsx's `upstreamsSchema`), so a stored
- * value with a bad escape took the whole settings page down.
- *
- * Returning null lets both call sites answer `bad_url`, which is the code Go
- * answers with. Pinned from both sides by grammar.json's `#a%zz` rows.
  */
 function decodeFragment(u: URL): string | null {
   if (u.hash === "") return "";
@@ -276,8 +195,7 @@ function parseEncryptedEntry(
   if (host === "") {
     return { ok: false, error: fail(raw, "bad_addr", "no address") };
   }
-  // Camp 1 (spec §3): the operator supplies the address. Resolving a name
-  // here would need DNS to configure DNS.
+  // Require an IP address to avoid a DNS bootstrap loop.
   if (!isIPLiteral(host)) {
     return {
       ok: false,
@@ -342,10 +260,7 @@ function parseEntry(raw: string): ParseResult {
   }
 
   // Userinfo is rejected by presence, not content, for every scheme — see
-  // hasUserinfo. Checked on the raw text before the URL constructor runs,
-  // for the same reason the port is: a bare "@" with nothing on either side
-  // parses cleanly through `new URL()` into empty username/password fields,
-  // which is exactly the input a check on those fields would miss.
+  // hasUserinfo.
   if (hasUserinfo(raw)) {
     return {
       ok: false,
@@ -357,13 +272,7 @@ function parseEntry(raw: string): ParseResult {
   try {
     u = new URL(raw);
   } catch {
-    // Deliberately uncovered by any fixture case. A malformed port is
-    // already ruled out above, so reaching here means the URL parser
-    // refused the entry for some other syntactic reason. Go's net/url and a
-    // WHATWG URL parser do not agree on which such inputs are errors at
-    // all, so a fixture case pinned to this branch could not be satisfied
-    // by one shared rule in both languages — unlike every other code in
-    // this grammar, which is decided by a rule this module owns.
+    // Deliberately uncovered by any fixture case.
     return { ok: false, error: fail(raw, "bad_url", "not a valid URL") };
   }
 
@@ -420,14 +329,7 @@ function parseEntry(raw: string): ParseResult {
   }
 }
 
-/**
- * Parses the comma-separated `upstreams` setting value. Mirrors
- * internal/upstream/addr.go's ParseUpstreams/parseEntries.
- *
- * Empty entries are dropped rather than rejected — a trailing comma is a
- * typo that costs nothing to forgive. A list that is entirely empty is a
- * different thing: it leaves nowhere to forward, so it is an error.
- */
+/** Parses the comma-separated `upstreams` setting value. */
 export function parseUpstreams(value: string): ParseResult {
   const rawEntries = value.split(",");
   const out: Upstream[] = [];
@@ -459,13 +361,8 @@ export function parseUpstreams(value: string): ParseResult {
 }
 
 /**
- * The port an entry of this scheme uses when it does not state one —
- * addr.go's defaultPlainPort/defaultDoTPort/defaultDoHPort.
- *
- * Exported for the upstreams editor, which has to recognise "this is the
- * outgoing transport's default port" when the operator switches transport:
- * a `tls://` row on 853 becomes an `https://` row on 443, while a port the
- * operator typed themselves is theirs to keep.
+ * The port an entry of this scheme uses when it does not state one — addr.go's
+ * defaultPlainPort/defaultDoTPort/defaultDoHPort.
  */
 export function defaultPortFor(scheme: UpstreamScheme): string {
   if (scheme === "tls") return DEFAULT_DOT_PORT;
@@ -473,21 +370,7 @@ export function defaultPortFor(scheme: UpstreamScheme): string {
   return DEFAULT_PLAIN_PORT;
 }
 
-/**
- * Assembles `scheme://addr[path]#name`, the inverse of the canonical form —
- * what the preset picker calls to build an entry, such that
- * `parseUpstreams(buildUpstream(...)).entries[0].canonical === buildUpstream(...)`.
- *
- * The path handling has to mirror parseEncryptedEntry's exactly, not just
- * pass `path` through: tls never carries one at all (its defaultPath is "",
- * so addr.go's Path field is never touched, and a path here would be
- * silently dropped on the next parse), and https promotes an empty or bare
- * "/" path to defaultDoHPath. Skipping that promotion here was the original
- * bug — buildUpstream("https", addr, name) produced a canonical string that
- * differed from what parsing that same string back produced, which is
- * exactly the invariant this function exists to uphold for the preset
- * picker.
- */
+/** Format an encrypted upstream as scheme://addr[path]#name. */
 export function buildUpstream(
   scheme: UpstreamScheme,
   addr: string,

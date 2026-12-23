@@ -14,28 +14,9 @@ import (
 )
 
 // A DoT client's real address reaches the handler.
-//
-// Everything about per-client filtering hangs off Request.ClientIP:
-// clients.Registry.Lookup maps it to a group, and the group decides which
-// blocklists and rules apply. A transport that lost it would still answer
-// every query correctly-looking — with the default group's rules and the
-// wrong attribution in the query log — so nothing else in the suite would
-// fail. Hence this test.
-//
-// The server is bound on 127.0.0.1 and the client dials from 127.0.0.2 —
-// deliberately different loopback addresses. A test where both sides sit on
-// the same address cannot tell a correct ClientIP from a bug that reports
-// the server's own address instead: both are loopback, so an assertion of
-// merely "is loopback" passes either way. Asserting the exact source address
-// the client dialled from is the only assertion a wrong-but-plausible
-// attribution cannot slip past.
 func TestDoTPreservesClientIdentity(t *testing.T) {
 	cert, pool := certtest.For(t, "dot.test")
 
-	// Not all of 127.0.0.0/8 is guaranteed routable to loopback on every
-	// platform, even though it is on Linux. Prove 127.0.0.2 is assignable
-	// here before building the assertion on it, and skip honestly rather
-	// than fall back to a weaker check that cannot discriminate.
 	const altAddr = "127.0.0.2"
 	probeLn, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.ParseIP(altAddr)})
 	if err != nil {
@@ -107,27 +88,8 @@ func TestDoTBindsNoUDPSocket(t *testing.T) {
 	_ = pc.Close()
 }
 
-// A DoT client's connection is meant to be long-lived (RFC 7858 §3.4), and
-// miekg's defaults are not: MaxTCPQueries 128 and an 8-second idle timeout.
-// An Android Private DNS client holds one connection for the life of the
-// network it is on, so both defaults land on it — a full TLS handshake
-// after every 128 queries, and another after every eight-second gap, which
-// is most gaps. DoH already gets three minutes for the same reason
-// (encryptedIdleTimeout); the two encrypted
-// transports should not disagree about how long a connection lives.
-//
-// The query cap is asserted the way it is felt: 130 queries down one
-// connection, ten over miekg's default, so a regression closes the socket
-// under the loop rather than merely reading the wrong number out of a
-// struct field.
-//
-// The idle timeout cannot be asserted the same way. miekg reads
-// srv.IdleTimeout() once when it starts serving a connection and then
-// blocks in a read against it, and there is no seam to move the clock
-// through — proving the default is gone means holding a connection idle for
-// more than eight real seconds, which is more than this suite should spend.
-// So it is pinned at the field miekg reads instead, which is at least the
-// exact value that governs the behaviour rather than a proxy for it.
+// A DoT client's connection is meant to be long-lived (RFC 7858 §3.4), and miekg's
+// defaults are not: MaxTCPQueries 128 and an 8-second idle timeout.
 func TestDoTHoldsAConnectionOpenForABurst(t *testing.T) {
 	cert, pool := certtest.For(t, "dot.test")
 	srv := NewServer("127.0.0.1:0", echoHandler(), WithTLS(&tls.Config{
@@ -176,22 +138,8 @@ func TestDoTHoldsAConnectionOpenForABurst(t *testing.T) {
 	}
 }
 
-// A DoT listener shut down immediately after Start really is gone: the
-// address rebinds, and nothing answers on it.
-//
-// The defect this pins is a race with miekg, not with this package.
-// ShutdownContext returns "dns: server not started" *before* it closes
-// anything while the serve goroutine has not yet run (server.go:411-416),
-// so a Shutdown that wins the race against `go ActivateAndServe` closed
-// nothing at all -- and the goroutine then went on to serve the listener
-// for the rest of the process's life, holding the port and answering a
-// configuration the settings no longer named. Toggling DoT off is exactly
-// that Start/Shutdown pair, and it is operator-driven, so it can happen
-// again and again.
-//
-// Repeated rather than run once: the window is small, and a single
-// iteration that happened to lose the race would pass against the very bug
-// it exists to catch.
+// A DoT listener shut down immediately after Start really is gone: the address
+// rebinds, and nothing answers on it.
 func TestDoTShutdownRightAfterStartReleasesThePort(t *testing.T) {
 	cert, _ := certtest.For(t, "dot.test")
 	addr := freeLoopbackAddr(t)
@@ -218,9 +166,7 @@ func TestDoTShutdownRightAfterStartReleasesThePort(t *testing.T) {
 		if err := probe.Close(); err != nil {
 			t.Fatalf("iteration %d: closing the probe listener: %v", i, err)
 		}
-		// ...and nothing must still be accepting on it. A leaked listener
-		// answers a connection even when a rebind would have failed for
-		// some other reason.
+		// ...and nothing must still be accepting on it.
 		conn, err := net.DialTimeout("tcp", addr, time.Second)
 		if err == nil {
 			_ = conn.Close()
@@ -229,10 +175,8 @@ func TestDoTShutdownRightAfterStartReleasesThePort(t *testing.T) {
 	}
 }
 
-// freeLoopbackAddr names a loopback address that is free right now, by
-// binding port 0 and releasing it. A test that has to rebind the same
-// address cannot use ":0" -- it needs a real, stable address to come back
-// to.
+// freeLoopbackAddr names a loopback address that is free right now, by binding port
+// 0 and releasing it.
 func freeLoopbackAddr(t *testing.T) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

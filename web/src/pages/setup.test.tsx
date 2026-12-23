@@ -48,9 +48,7 @@ function mockAccountCreation() {
 
 afterEach(() => vi.restoreAllMocks());
 
-// The welcome screen is the wizard's step 0. It exists so an unclaimed
-// instance says what it is and what the next three steps are, rather than
-// opening straight onto a password field.
+// The welcome screen is the wizard's step 0.
 test("opens on a welcome screen, with the account form behind it", async () => {
   const user = userEvent.setup();
   renderWithProviders(<Setup />);
@@ -73,8 +71,6 @@ test("short password shows an inline validation error and never calls the API", 
   expect(screen.getByLabelText(/^username$/i)).toBeInTheDocument();
 });
 
-// Not in the artboard, kept deliberately: there is no password recovery
-// flow, so an unnoticed typo costs shell access to undo.
 test("mismatched confirmation shows an inline validation error and never calls the API", async () => {
   const user = userEvent.setup();
   renderWithProviders(<Setup />);
@@ -157,9 +153,6 @@ test("skipping the starter-lists step advances to done without creating anything
   expect(screen.queryByText(/blocklists added/i)).not.toBeInTheDocument();
 });
 
-// A set of checkboxes with a submit action is a form, and this step was a
-// bare fieldset with two type="button" buttons — so Enter did nothing and
-// it was the one step of the wizard a keyboard couldn't finish.
 test("Enter submits the blocklist step", async () => {
   const user = userEvent.setup();
   let assigned = false;
@@ -218,11 +211,6 @@ test("finishing creates the checked lists and assigns them to the default group"
   expect(screen.getByText(`${DEFAULT_CHOSEN} blocklists added`)).toBeInTheDocument();
 });
 
-// PUT /groups/{id}/lists refreshes filters synchronously (unlike POST
-// /filters/lists, which backgrounds it), so by the time the wizard reaches
-// the done screen the lists are already fetched, parsed and compiled.
-// Promising that counts "appear once the first fetch lands" describes a
-// wait that has already happened — the real number is readable.
 test("the done screen reports the compiled entry count, not a pending download", async () => {
   const user = userEvent.setup();
   mockAccountCreation();
@@ -267,9 +255,7 @@ test("an unreadable count falls back to describing the fetch, not to zero", asyn
   expect(screen.queryByText(/0 domains compiled/i)).not.toBeInTheDocument();
 });
 
-// Regression: hagezi's list lives under `wildcard/`, not `hosts/`. The
-// `hosts/pro.txt` this once shipped 404s, so every fresh install subscribed
-// to a list that could never load — and the wizard reported success.
+// Regression: hagezi's list lives under `wildcard/`, not `hosts/`.
 test("every starter URL is one the instance can actually fetch", async () => {
   const user = userEvent.setup();
   const createdUrls: string[] = [];
@@ -296,9 +282,6 @@ test("every starter URL is one the instance can actually fetch", async () => {
   );
 });
 
-// A failure part-way through no longer abandons the ids already created: a
-// list that exists in the catalog but belongs to no group filters precisely
-// nothing, so whatever was created still gets attached.
 test("a partway failure still attaches what was created, and the done screen says so", async () => {
   const user = userEvent.setup();
   let creates = 0;
@@ -331,10 +314,6 @@ test("a partway failure still attaches what was created, and the done screen say
   expect(screen.getByText(/couldn't be added/i)).toBeInTheDocument();
 });
 
-// Both lists are created, but the group assignment fails — so they sit in
-// the catalog filtering nothing. Reporting "nothing happened" would send the
-// admin off to create them a second time; the actionable fact is that they
-// exist and need applying.
 test("lists created but not attached are reported as applied to nothing", async () => {
   const user = userEvent.setup();
   let creates = 0;
@@ -361,11 +340,6 @@ test("lists created but not attached are reported as applied to nothing", async 
   expect(creates).toBe(DEFAULT_CHOSEN);
 });
 
-// The done screen claimed "Upstreams 1.1.1.1, 1.0.0.1 and 9.9.9.9, racing"
-// as a fact, but `upstreams` is a setting a bootstrap config can already
-// have changed (docs/configuration.md) — and the wizard never reads it. A
-// first-run screen that names the wrong resolvers is worse than one that
-// names none.
 test("the done screen doesn't invent the upstreams it was never told", async () => {
   const user = userEvent.setup();
   mockAccountCreation();

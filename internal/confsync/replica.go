@@ -30,22 +30,12 @@ const (
 	// the box reconfigure itself every interval.
 	appliedVersionSetting = "sync.applied_version"
 	// appliedPeerSetting is the peer appliedVersionSetting was applied from.
-	// Version numbers are each main's own count of its own writes, so two
-	// mains sit at the same number all the time: without this, a replica
-	// re-pointed at a main that happens to be level reads that coincidence
-	// as "nothing to apply" and serves the old main's configuration for as
-	// long as the new one stays there.
 	appliedPeerSetting = "sync.applied_peer"
 	appliedAtSetting   = "sync.applied_at"
 	lastPullAtSetting  = "sync.last_pull_at"
 	lastErrorSetting   = "sync.last_error"
 
-	// LastErrorSetting is lastErrorSetting for the one reader outside this
-	// package, and TokenRefused the phrase it looks for there: a peer that
-	// would not take this box's secret, which is what Forget leaves behind.
-	// Being refused is not a failed pull like any other — it is this box
-	// having been removed from the main's configuration — so the DHCP render
-	// stops claiming a pair on the strength of it (design §6, §10).
+	// LastErrorSetting identifies the most recent sync error.
 	LastErrorSetting = lastErrorSetting
 	TokenRefused     = "peer refused the token"
 
@@ -56,27 +46,17 @@ const (
 	// probeTimeout bounds the version probe and the pairing call, both a few
 	// hundred bytes; fetchTimeout bounds the bundle, which carries every
 	// group, client, rule, list assignment, key and zone the main has.
-	probeTimeout = 10 * time.Second
-	fetchTimeout = 60 * time.Second
-	// maxProbeBytes is how much of a small answer is read: the version
-	// probe's body, and as much of any error response as is drained to keep
-	// the connection reusable. A peer that answers a two-field document with
-	// more than this is not a peer this build understands.
+	probeTimeout  = 10 * time.Second
+	fetchTimeout  = 60 * time.Second
 	maxProbeBytes = 64 << 10
-	// maxBundleBytes is the same for the bundle, which is the only large
-	// answer: every group, client, list, rule, key and zone definition the
-	// main holds. Homelab-sized configurations are kilobytes; the cap is
-	// three orders of magnitude above that, and exists so a peer that
-	// answers with a stream instead of a document cannot be decoded into
-	// this box's memory until it runs out.
+	// maxBundleBytes is the same for the bundle, which is the only large answer:
+	// every group, client, list, rule, key and zone definition the main holds.
 	maxBundleBytes = 32 << 20
 	// maxPeerMessage is how much of what a peer says about a refusal is
 	// repeated back: enough for a sentence, and short of a peer writing the
 	// settings screen a paragraph.
 	maxPeerMessage = 200
-	// peerReadTimeout bounds PeerURL's settings read. That read is on the
-	// API's write path, so it may not hang: five seconds is far beyond a
-	// healthy answer and short of a stuck one.
+	// peerReadTimeout bounds PeerURL's settings read.
 	peerReadTimeout = 5 * time.Second
 
 	// minIntervalSeconds mirrors the settings validator's floor. A stored
@@ -85,32 +65,22 @@ const (
 	minInterval        = minIntervalSeconds * time.Second
 	// defaultInterval is defaultSettings()' sync.interval_seconds.
 	defaultInterval = 30 * time.Second
-	// idleInterval is how often a box with no peer looks again. It is not a
-	// poll — nothing is dialled — it is the window in which setting a peer
-	// URL starts a pull without a restart.
+	// idleInterval is how often a box with no peer looks again.
 	idleInterval = 5 * time.Second
 )
 
-// Reloader is what a pull needs from the running server once a bundle is in
-// the store: the subset of api.Reloader the API handlers themselves run
-// after their own writes, in the order §5 names.
+// Reloader refreshes the running configuration after a replica applies a bundle.
 type Reloader interface {
 	ReloadClients(ctx context.Context) error
 	RecompileFilters(ctx context.Context) error
 	ReloadZones(ctx context.Context) error
 	ReloadSettings(ctx context.Context) error
-	// RefreshFilters downloads every enabled list and then compiles. A pull
-	// only calls it for the lists this box has never fetched — see
-	// kickFirstDownload.
+	// RefreshFilters downloads every enabled list and then compiles.
 	RefreshFilters(ctx context.Context) error
 }
 
 // Replica is the pull loop: every interval it asks the main whether its
 // config_version moved, and applies the bundle when it has.
-//
-// One instance runs on every box, main or replica, because which one this is
-// is a setting and not a startup decision (§2): a box with no sync.peer_url
-// simply never dials.
 type Replica struct {
 	st     store.Store
 	reload Reloader
@@ -119,55 +89,37 @@ type Replica struct {
 	client              *http.Client
 	now                 func() time.Time
 	instanceID, dnsAddr string
-	// dhcp is whether this box runs an engine of its own, reported on every
-	// probe so the main knows whether it can be the DHCP standby (§6 of the
-	// DHCP design). Fixed for the life of the process: kea_socket is a
-	// bootstrap key, and turning it on is a restart.
-	dhcp bool
+	dhcp                bool
 
-	// dnsPort is the DNS port the peer last advertised in a probe, which is
-	// what a derived secondary transfers from when sync.primary_dns names no
-	// override (§8). Kept in memory rather than in a setting: it describes
-	// the main, it arrives with every probe, and a box that has not probed
-	// yet has nothing to derive from anyway.
+	// dnsPort is the DNS port the peer last advertised in a probe, which is what a
+	// derived secondary transfers from when sync.primary_dns names no override.
 	dnsPort atomic.Int64
 
 	// pullMu is held for the length of a cycle, so two can never be in
 	// flight together.
 	pullMu sync.Mutex
-	// kick is how something that cannot wait out an interval — a pairing
-	// just stored — tells the poll loop to go now. Buffered by one and
-	// never sent to blockingly: a wake that finds one already queued is the
-	// same wake, and the cycle it starts reads whatever the store holds by
-	// the time it runs.
+	// kick is how something that cannot wait out an interval — a pairing just stored
+	// — tells the poll loop to go now.
 	kick chan struct{}
 
 	mu   sync.Mutex
 	last api.SyncStatus
-	// runCtx is non-nil while Run is in its loop, which is how Follow knows
-	// whether there is a loop to wake at all. Held rather than passed
-	// because the wake comes from an API request whose own context ends
-	// with it.
+	// runCtx is non-nil while Run is in its loop, which is how Follow knows whether
+	// there is a loop to wake at all.
 	runCtx context.Context
-	// peer is the last peer URL successfully read, the answer PeerURL falls
-	// back to when the store will not answer. Lifting the API's write guard
-	// because one query failed is how two boxes start accepting writes.
+	// peer is the last peer URL successfully read, the answer PeerURL falls back to
+	// when the store will not answer.
 	peer atomic.Value // string
 }
 
-// dhcp says whether this box runs a DHCP engine of its own (its kea_socket
-// names one). It travels on every probe, because the probe is the only thing
-// the main ever hears from a replica and the main's DHCP renderer will not
-// name a standby that has no engine to be one with (§6 of the DHCP design).
+// dhcp says whether this box runs a DHCP engine of its own (its kea_socket names
+// one).
 func NewReplica(st store.Store, reload Reloader, instanceID, dnsAddr string, dhcp bool) *Replica {
 	return &Replica{
 		st:     st,
 		reload: reload,
 		client: &http.Client{
-			// A redirect is never followed. The peer URL is scheme and host
-			// only and the paths are this API's own, so a 3xx means the
-			// operator is pointed at something that is not the main —
-			// following it would send the pull token to whatever answered.
+			// A redirect is never followed.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		now:        time.Now,
@@ -178,24 +130,12 @@ func NewReplica(st store.Store, reload Reloader, instanceID, dnsAddr string, dhc
 	}
 }
 
-// ErrFollowRefused is a main that would not spend the code: mistyped,
-// expired, already used, or guessed at five times (§9). The main says which
-// of those it was only as far as it is willing to, so this is every one of
-// them, with the peer's own words after the colon.
+// ErrFollowRefused is a main that would not spend the code: mistyped, expired,
+// already used, or guessed at five times.
 var ErrFollowRefused = errors.New("the main refused the pairing code")
 
-// Follow pairs this box with the main at peerURL, spending code, and stores
-// what comes back: sync.peer_url and the per-replica secret in one settings
-// write, because a peer stored without its secret is a replica that pulls a
-// 401 forever (§3).
-//
-// It wakes the poll loop rather than waiting a pull out, so the operator
-// watches the configuration arrive instead of watching a request that holds
-// open for as long as a bundle fetch takes — and returns nil once the
-// pairing is stored, which is the part that cannot be retried: the code is
-// spent on the main either way. A first pull that fails is reported where
-// every other failed pull is, in sync.last_error and the Sync band, and the
-// next cycle retries.
+// Follow exchanges the pairing code for a replica credential and saves it with the
+// main URL in one write.
 func (r *Replica) Follow(ctx context.Context, peerURL, code string) error {
 	peer, err := ParsePeerURL(strings.TrimSpace(peerURL))
 	if err != nil {
@@ -228,16 +168,7 @@ func (r *Replica) Follow(ctx context.Context, peerURL, code string) error {
 	}); err != nil {
 		return fmt.Errorf("storing what %s paired: %w", peer, err)
 	}
-	// Handed to the poll loop rather than run beside it. A cycle already in
-	// flight would make a pull started here step aside (PullOnce), and that
-	// pull would then be lost until the next tick — which is
-	// sync.interval_seconds away now that a peer is stored, not the five
-	// seconds an idle box ticks at. The loop takes the wake as soon as its
-	// cycle ends.
-	//
-	// Only a box whose Run has not started pulls here, on its own goroutine
-	// and an uncancelled context: there is no loop to tell, and no shutdown
-	// to respect either.
+	// Handed to the poll loop rather than run beside it.
 	if !r.wake() {
 		go func() {
 			if err := r.PullOnce(context.Background()); err != nil {
@@ -248,10 +179,8 @@ func (r *Replica) Follow(ctx context.Context, peerURL, code string) error {
 	return nil
 }
 
-// wake asks the poll loop to pull now instead of at its next tick, and
-// reports whether there was a loop to ask. The send never blocks: one wake
-// queued is every wake queued, since the cycle it starts reads the store as
-// it is by then.
+// wake asks the poll loop to pull now instead of at its next tick, and reports
+// whether there was a loop to ask.
 func (r *Replica) wake() bool {
 	r.mu.Lock()
 	running := r.runCtx != nil
@@ -278,7 +207,7 @@ func (r *Replica) pair(ctx context.Context, peer string, body []byte) (api.PairR
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	// No Authorization: the code is the proof (§3). The client's
+	// No Authorization: the code is the proof. The client's
 	// CheckRedirect still applies, so a 3xx is reported rather than
 	// followed — a redirect here would carry the code to whatever answered.
 	resp, err := r.client.Do(req)
@@ -303,11 +232,6 @@ func (r *Replica) pair(ctx context.Context, peer string, body []byte) (api.PairR
 		drain(resp)
 		return result, errors.New("that box has no pairing endpoint")
 	case http.StatusConflict:
-		// The other box of the pair. A replica answers the unauthenticated
-		// sync routes with "managed by <url>" (§7), so the main the
-		// operator meant to point at is the one named back — and only then:
-		// anything else that answers 409 is reported as the status it is,
-		// rather than described as a replica of whatever it said.
 		if mainURL, ok := strings.CutPrefix(peerMessage(resp), "managed by "); ok {
 			return result, fmt.Errorf("that box is a replica of %s", mainURL)
 		}
@@ -343,12 +267,9 @@ func peerMessage(resp *http.Response) string {
 	return e.Error
 }
 
-// ParsePeerURL is the grammar for the main a box follows: an absolute http
-// or https URL, scheme and host and nothing else, returned with the one
-// trailing slash an operator pastes taken back off. The pull loop joins
-// "/api/v1/sync/..." onto the result, so a path, a query or a fragment would
-// either be dropped silently or build a URL nobody meant, and credentials in
-// it would be a second secret in a field nothing treats as one.
+// ParsePeerURL is the grammar for the main a box follows: an absolute http or https
+// URL, scheme and host and nothing else, returned with the one trailing slash an
+// operator pastes taken back off.
 func ParsePeerURL(s string) (string, error) {
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
@@ -360,10 +281,7 @@ func ParsePeerURL(s string) (string, error) {
 	return u.Scheme + "://" + u.Host, nil
 }
 
-// PeerURL is the main this box follows, "" when it follows none. Read from
-// the store on every call rather than from the last poll: it is what the
-// API's write guard (§7) asks on every write, and a cached answer would let
-// a replica accept writes for a whole interval after it started following.
+// PeerURL is the main this box follows, "" when it follows none.
 func (r *Replica) PeerURL() string {
 	ctx, cancel := context.WithTimeout(context.Background(), peerReadTimeout)
 	defer cancel()
@@ -377,9 +295,7 @@ func (r *Replica) PeerURL() string {
 	return v
 }
 
-// Status is what the settings screen and the warning strip show. The peer is
-// read live for the reason PeerURL is; everything else is what the last pull
-// left behind.
+// Status is what the settings screen and the warning strip show.
 func (r *Replica) Status() api.SyncStatus {
 	r.mu.Lock()
 	s := r.last
@@ -390,10 +306,7 @@ func (r *Replica) Status() api.SyncStatus {
 	return s
 }
 
-// Run polls until ctx ends. It pulls once before its first wait, so a
-// restart applies whatever the main changed while this box was down instead
-// of waiting out an interval, and re-reads the interval and the peer URL
-// every cycle, so a settings write takes effect without a restart.
+// Run polls until ctx ends.
 func (r *Replica) Run(ctx context.Context) {
 	r.mu.Lock()
 	r.runCtx = ctx
@@ -413,10 +326,7 @@ func (r *Replica) Run(ctx context.Context) {
 			t.Stop()
 			return
 		case <-r.kick:
-			// Something that cannot wait out an interval. Queued rather
-			// than run by whoever wanted it, so a wake that arrived while
-			// this loop was mid-cycle is read here instead of being lost to
-			// PullOnce's lock.
+			// Something that cannot wait out an interval.
 			t.Stop()
 		case <-t.C:
 		}
@@ -441,18 +351,7 @@ func (r *Replica) pollInterval(ctx context.Context) time.Duration {
 	return time.Duration(n) * time.Second
 }
 
-// PullOnce is one cycle. It records what happened — in memory for the status
-// endpoint and in the store for the next process — and returns the same
-// error it recorded, so the caller can log it once.
-//
-// Only one cycle runs at a time: two would both fetch and both import, the
-// later bookkeeping winning. A caller that finds one already running waits
-// for it and then runs its own — which the probe makes cheap, because a
-// version the cycle just applied is "unchanged → done". Waiting rather than
-// stepping aside is what lets a direct caller (a test, an operator action)
-// rely on the pull having happened when PullOnce returns. What a pairing
-// needs pulled is handed to the poll loop through wake, which the loop reads
-// as soon as the cycle in flight ends.
+// PullOnce is one cycle.
 func (r *Replica) PullOnce(ctx context.Context) error {
 	r.pullMu.Lock()
 	defer r.pullMu.Unlock()
@@ -469,10 +368,9 @@ func (r *Replica) PullOnce(ctx context.Context) error {
 		r.mu.Lock()
 		r.last = api.SyncStatus{}
 		r.mu.Unlock()
-		// Clearing sync.peer_url is the promotion (§7): this box owns its
-		// configuration from here, and what it last took from a main is a
-		// number it no longer follows. Only when there is one to clear —
-		// this runs every idle cycle, on every main.
+		// Clearing sync.peer_url is the promotion: this box owns its configuration
+		// from here, and what it last took from a main is a number it no longer
+		// follows.
 		if v, _, err := r.st.Settings().Get(ctx, appliedVersionSetting); err == nil && v != "" {
 			r.record(ctx, appliedVersionSetting, "")
 			r.record(ctx, appliedPeerSetting, "")
@@ -485,15 +383,7 @@ func (r *Replica) PullOnce(ctx context.Context) error {
 	}
 
 	s := api.SyncStatus{Role: "replica", PeerURL: peer}
-	// The last version this peer was known to hold. A probe that fails
-	// leaves it standing: "behind by N" is what the Sync band shows, and a
-	// main that has gone down must not read as one this box is level with.
-	//
-	// Only while it is the same peer, though. A replica re-pointed at
-	// another main knows nothing about the new one until it answers, and
-	// carrying the old one's number over would report a version from a box
-	// this one no longer follows, for as long as the new peer is
-	// unreachable.
+	// The last version this peer was known to hold.
 	r.mu.Lock()
 	if r.last.PeerURL == peer {
 		s.PeerVersion = r.last.PeerVersion
@@ -501,12 +391,7 @@ func (r *Replica) PullOnce(ctx context.Context) error {
 	r.mu.Unlock()
 	s.AppliedVersion, _ = strconv.ParseInt(all[appliedVersionSetting], 10, 64)
 	s.AppliedAt, _ = strconv.ParseInt(all[appliedAtSetting], 10, 64)
-	// A box that has never applied anything pulls whatever the main has,
-	// even if the version happens to match the zero this one starts at —
-	// and so does one whose applied version came from a different peer,
-	// whose numbering has nothing to do with this one's. A box upgraded
-	// from a build that recorded no peer reads as never-applied too, which
-	// costs it one bundle it already had.
+	// Fetch the initial bundle even if the main's version is zero.
 	applied := all[appliedVersionSetting] != "" && all[appliedPeerSetting] == peer
 
 	err = r.pull(ctx, peer, all, applied, &s)
@@ -532,9 +417,7 @@ func (r *Replica) PullOnce(ctx context.Context) error {
 	return err
 }
 
-// record writes one bookkeeping key. A failure is logged and dropped: the
-// pull itself has already succeeded or failed on its own terms, and losing
-// the note about it is not a reason to report the pull differently.
+// record writes one bookkeeping key.
 func (r *Replica) record(ctx context.Context, key, value string) {
 	if err := r.st.Settings().SetInternal(ctx, key, value); err != nil {
 		slog.Warn("recording a config sync pull failed", "key", key, "err", err)
@@ -545,10 +428,6 @@ func (r *Replica) record(ctx context.Context, key, value string) {
 // s as it goes so a failure still reports how far it got.
 func (r *Replica) pull(ctx context.Context, peer string, all map[string]string, applied bool, s *api.SyncStatus) error {
 	token := all[tokenSetting]
-	// The probe is the heartbeat (§3): the version it carries is what the
-	// main stamps this box's registry entry with, so it reports a version
-	// only while that version is this peer's own count — a number applied
-	// from another main describes nothing the peer can read.
 	reported := int64(0)
 	if applied {
 		reported = s.AppliedVersion
@@ -571,7 +450,7 @@ func (r *Replica) pull(ctx context.Context, peer string, all map[string]string, 
 	if probe.InstanceID != "" && probe.InstanceID == r.instanceID {
 		// Pointed at itself: applying its own bundle would be a no-op the
 		// operator would never see, and this box would go on refusing its
-		// own writes as configuration managed by itself (§7).
+		// own writes as configuration managed by itself.
 		return fmt.Errorf("%s reports this box's own instance.id: a replica cannot follow itself "+
 			"(a database restored from the main shares its instance.id — a replica has to be a fresh install)", peer)
 	}
@@ -589,11 +468,7 @@ func (r *Replica) pull(ctx context.Context, peer string, all map[string]string, 
 		return fmt.Errorf("bundle from %s: %w", peer, err)
 	}
 	if b.ConfigVersion != probe.ConfigVersion {
-		// A write landed between the two requests. Nothing is applied half
-		// a version late: the next cycle sees the newer one (§3). Said out
-		// loud, because a cycle that fetched a whole bundle and applied
-		// none of it is otherwise indistinguishable from one that found
-		// nothing to do.
+		// A write landed between the two requests.
 		slog.Info("config sync: the peer's version moved while the bundle was being fetched, retrying next cycle",
 			"peer", peer, "probed", probe.ConfigVersion, "bundle", b.ConfigVersion)
 		return nil
@@ -603,10 +478,6 @@ func (r *Replica) pull(ctx context.Context, peer string, all map[string]string, 
 		return fmt.Errorf("applying the bundle from %s: %w", peer, err)
 	}
 
-	// From here the config *is* applied, so every failure below is reported
-	// without unwinding the version: a pull that is not marked applied would
-	// be retried on every tick, reimporting a bundle that is already in the
-	// store.
 	s.AppliedVersion, s.AppliedAt = b.ConfigVersion, r.now().UnixMilli()
 	var errs []error
 	if err := r.st.Settings().SetInternal(ctx, appliedVersionSetting, strconv.FormatInt(s.AppliedVersion, 10)); err != nil {
@@ -618,13 +489,9 @@ func (r *Replica) pull(ctx context.Context, peer string, all map[string]string, 
 	if err := r.st.Settings().SetInternal(ctx, appliedAtSetting, strconv.FormatInt(s.AppliedAt, 10)); err != nil {
 		errs = append(errs, err)
 	}
-	// The order the API handlers run after their own writes (§5): clients,
-	// then the ruleset that groups them, then zones, then the settings the
-	// forwarder and the listeners are built from.
-	//
-	// Recompile, not refresh: a bundle cannot change what any list URL
-	// serves, and a list this box has never downloaded is fetched by the
-	// refresher's own ticker, exactly as a newly created one is.
+	// The order the API handlers run after their own writes: clients, then the
+	// ruleset that groups them, then zones, then the settings the forwarder and the
+	// listeners are built from.
 	for _, step := range []struct {
 		what string
 		run  func(context.Context) error
@@ -642,21 +509,8 @@ func (r *Replica) pull(ctx context.Context, peer string, all map[string]string, 
 	return errors.Join(errs...)
 }
 
-// kickFirstDownload starts a background refresh when the bundle brought a
-// list this box has never fetched.
-//
-// A bundle carries a list's URL, not its contents, and Recompile builds the
-// ruleset from the copies already on disk — so a replica that has just
-// started following a main has every list it was given and no copy of any of
-// them. Left to its own refresher, it serves a LAN with blocking configured
-// and nothing blocked until lists.refresh_hours comes round, which is a day
-// by default. This is the same background download the API runs when a list
-// is created, for the same reason.
-//
-// Not awaited and not fatal: the configuration is applied either way, and a
-// list server that is slow or down must not hold up the cycle or make it
-// report a failure. It runs on the pull's own context, so a shutdown stops
-// it rather than leaving a download writing into a closing store.
+// kickFirstDownload starts a background refresh when the bundle brought a list this
+// box has never fetched.
 func (r *Replica) kickFirstDownload(ctx context.Context) {
 	lists, err := r.st.Filters().Lists(ctx)
 	if err != nil {
@@ -708,9 +562,8 @@ func (r *Replica) get(ctx context.Context, timeout time.Duration, limit int64, u
 	return decodeLimited(resp.Body, limit, url, out)
 }
 
-// decodeLimited reads one JSON document, and refuses a body over limit
-// rather than decoding the prefix that fits. The reader is given one byte
-// more than the cap, so "nothing left" is exactly "there was more".
+// decodeLimited reads one JSON document, and refuses a body over limit rather than
+// decoding the prefix that fits.
 func decodeLimited(body io.Reader, limit int64, url string, out any) error {
 	lr := &io.LimitedReader{R: body, N: limit + 1}
 	err := json.NewDecoder(lr).Decode(out)
@@ -753,11 +606,8 @@ func statusErr(url string, resp *http.Response) error {
 	return fmt.Errorf("%s: %s", url, resp.Status)
 }
 
-// primaryDNS is the address a derived secondary transfers from: the
-// override when it names one, and otherwise the peer URL's host on the port
-// the main advertised in its probe (§8) — the main's API and its DNS are on
-// one box in every deployment this fallback is for. Port 53 when the main
-// advertised none, which is what it serves unless it says otherwise.
+// primaryDNS uses the transfer override or the peer host with its
+// advertised DNS port (default 53).
 func primaryDNS(override, peer string, port int) string {
 	if override != "" {
 		return override

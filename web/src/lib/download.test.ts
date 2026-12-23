@@ -6,13 +6,6 @@ afterEach(() => vi.restoreAllMocks());
 /**
  * Records every anchor `downloadBlob` builds, by intercepting the one
  * `document.createElement("a")` it makes.
- *
- * The anchor is appended, clicked and removed inside the call, so by the time
- * the function returns there is nothing in the DOM left to assert on — the
- * spy is the only way to see what was actually handed to the browser. `click`
- * is stubbed rather than left real so the assertion is about the anchor being
- * clicked at all, independent of the a[download] navigation suppressor in
- * test/setup.ts.
  */
 function captureAnchor() {
   const anchor = document.createElement("a");
@@ -84,9 +77,8 @@ test("filenameFromDisposition reads the name the server asked for", () => {
   }
 });
 
-// `download` treats its value as a bare filename, so a directory part in the
-// header should never be able to suggest a path. The server does not send
-// one; this is about what happens if anything ever does.
+// `download` treats its value as a bare filename, so a directory part in the header
+// should never be able to suggest a path.
 test("filenameFromDisposition strips any directory part", () => {
   expect(filenameFromDisposition('attachment; filename="../../etc/passwd"', "fallback.zone")).toBe(
     "passwd",

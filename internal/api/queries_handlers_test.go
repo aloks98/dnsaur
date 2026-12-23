@@ -18,11 +18,7 @@ import (
 	"github.com/miekg/dns"
 )
 
-// seedAPIQlog writes two entries dated within the last hour. They used to
-// sit at the Unix epoch, which made every stats test ask for a window of
-// half a million hours to reach them — a window `hours` now refuses (see
-// maxStatsHours), and one no operator ever means. Dating them from now
-// instead lets the stats tests use ordinary windows.
+// seedAPIQlog writes two entries dated within the last hour.
 func seedAPIQlog(t *testing.T, s store.Store) {
 	t.Helper()
 	now := time.Now().UnixMilli()
@@ -47,15 +43,6 @@ func TestQueriesSearch(t *testing.T) {
 	}
 }
 
-// TestQueriesSearchNegativeOffset guards against a spurious 503: postgres
-// errors on a negative SQL OFFSET, so a client-supplied ?offset=-5 must be
-// clamped to 0 rather than passed straight through to the store.
-// TestQueriesSearchCarriesMatched: a blocked row has to name the entry that
-// fired, under the wire name `matched`. `list_id` alone points at a list of a
-// hundred thousand names and leaves the dashboard unable to say which one,
-// and a field that reads back empty from history is the same as absent — so
-// this asserts the JSON key itself, not a Go field the tag could have
-// renamed out from under it.
 func TestQueriesSearchCarriesMatched(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)
@@ -108,10 +95,6 @@ func TestStatsEndpoints(t *testing.T) {
 	if _, err := s.Stats().Rollup(t.Context(), 0); err != nil {
 		t.Fatal(err)
 	}
-	// The seeded entries are minutes old (seedAPIQlog), so an ordinary
-	// window covers them — but the hour bucket they land in starts before
-	// "now minus 24h" only if the window reaches the bucket's own start, so
-	// 48 hours rather than 24.
 	const farHours = 48
 	w := doReq(t, srv.Handler(), "GET", fmt.Sprintf("/api/v1/stats/overview?hours=%d", farHours), "", cookie)
 	var ov map[string]int64
@@ -130,11 +113,6 @@ func TestStatsEndpoints(t *testing.T) {
 	}
 }
 
-// TestStatsOverviewReportsDropped: entries the query-log buffer discarded
-// were counted and never shown anywhere, so a dashboard built on a log with
-// holes in it looked complete. The overview carries the count — 0 when
-// nothing was lost, and 0 as well on a server with no query logger at all,
-// which has lost nothing.
 func TestStatsOverviewReportsDropped(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)
@@ -206,18 +184,6 @@ func TestSSETail(t *testing.T) {
 	}
 }
 
-// TestSSETailHeartbeat asserts an idle stream still writes something.
-//
-// A tail that only writes when a query arrives looks, to everything between
-// the browser and the server, exactly like a connection nobody is using: a
-// reverse proxy's read timeout (nginx defaults to 60s) closes it, and the
-// dashboard's EventSource silently reconnects every minute on a quiet
-// network. The comment frame is the SSE spec's own keepalive — an
-// EventSource ignores a line beginning with ":" — so it costs the client
-// nothing to receive.
-//
-// The interval is shortened here rather than waited out; tailHeartbeat is a
-// field for exactly this reason.
 func TestSSETailHeartbeat(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)
@@ -232,9 +198,6 @@ func TestSSETailHeartbeat(t *testing.T) {
 	}
 }
 
-// The greeting must not wait for the heartbeat: with the interval far off,
-// the only bytes that can arrive inside tailStream's client timeout are the
-// connect comment itself.
 func TestSSETailGreetsBeforeAnyEvent(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)
@@ -248,11 +211,6 @@ func TestSSETailGreetsBeforeAnyEvent(t *testing.T) {
 	}
 }
 
-// `hours` had no upper bound, and time.Duration(hours)*time.Hour overflows
-// int64 at about 2.5 million hours — so a large enough value wrapped
-// negative and asked the store for a window in the future, which answers
-// nothing. Clamped to a year, the answer stays the same as the largest
-// window anyone can actually mean.
 func TestStatsHoursIsClamped(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)
@@ -283,11 +241,6 @@ func TestStatsHoursIsClamped(t *testing.T) {
 	}
 }
 
-// TestQueryLogRowsCarryLeaseHostnames: the query log stores an address, and
-// a row that says only 10.0.0.5 leaves the operator to work out which device
-// that was. The lease table knows, so the rows are decorated with the name
-// as they are read — nothing is stored, and an address the table has no
-// lease for carries no field at all rather than an empty one.
 func TestQueryLogRowsCarryLeaseHostnames(t *testing.T) {
 	srv, s, _ := testServer(t, func(d *Deps) {
 		d.LeaseHostname = func(ip netip.Addr) (string, bool) {
@@ -315,9 +268,6 @@ func TestQueryLogRowsCarryLeaseHostnames(t *testing.T) {
 	}
 }
 
-// TestQueryLogRowsCarryNoHostnamesWithoutDHCP: with no lease table behind
-// the server there is nothing to join against, and every row has to come
-// back exactly as it is stored.
 func TestQueryLogRowsCarryNoHostnamesWithoutDHCP(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)
@@ -347,11 +297,6 @@ func rowsByClient(t *testing.T, body []byte) map[string]map[string]any {
 	return byClient
 }
 
-// TestQueryLogRowsCarryNoHostnameWhenAnonymised: anonymising a client IP only
-// zeroes its last octet, so the stored 10.0.0.0 of an anon install can be a
-// real address inside a DHCP scope — and joining the lease table on it would
-// hand back the name of whichever device holds it, undoing the setting the
-// operator turned on.
 func TestQueryLogRowsCarryNoHostnameWhenAnonymised(t *testing.T) {
 	srv, s, _ := testServer(t, func(d *Deps) {
 		d.LeaseHostname = func(netip.Addr) (string, bool) { return "my-laptop", true }

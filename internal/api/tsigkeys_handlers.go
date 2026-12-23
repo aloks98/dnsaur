@@ -18,14 +18,7 @@ func (s *Server) tsigKeysRoutes() {
 	s.route("DELETE /api/v1/tsig-keys/{id}", s.requireAuth(s.managed(s.handleTSIGKeyDelete)))
 }
 
-// tsigAlgorithms is the set of algorithms miekg/dns can actually sign and
-// verify with -- the cases tsigHMACProvider.Generate/Verify switch on
-// (tsig.go:18). dns.HmacMD5 ("hmac-md5.sig-alg.reg.int.") is a real RFC 8945
-// registry name and is still exported by the library for compatibility, but
-// it was removed from that switch -- Generate falls through the default case
-// and returns ErrKeyAlg for it. A key created with it would parse and store
-// fine and then fail on the very first transfer, so it is rejected here
-// instead, at write time.
+// tsigAlgorithms lists the algorithms miekg/dns can both sign and verify.
 var tsigAlgorithms = map[string]bool{
 	dns.HmacSHA1:   true,
 	dns.HmacSHA224: true,
@@ -34,14 +27,7 @@ var tsigAlgorithms = map[string]bool{
 	dns.HmacSHA512: true,
 }
 
-// normalizeTSIGName canonicalises a TSIG key's owner name (RFC 8945 §4.2) to
-// the form store.TSIGKeyStore.ByName looks keys up by: lowercase and fully
-// qualified, via dns.CanonicalName. dns.IsDomainName alone would accept it --
-// it documents itself as "extremely liberal", the same gap normalizeZoneName
-// (zones_handlers.go) works around -- so the same label rules apply here,
-// through the same validator. A key name is written into allow_transfer and
-// notify_to as `key:<name>` in a comma-separated list, so a name carrying
-// punctuation would not survive being read back out of one either.
+// normalizeTSIGName canonicalizes the key's DNS owner name before storage.
 func normalizeTSIGName(raw string) (string, bool) {
 	name := strings.TrimSuffix(strings.TrimSpace(raw), ".")
 	if !validDomainLabels(name, false) {
@@ -59,11 +45,8 @@ func normalizeTSIGName(raw string) (string, bool) {
 type tsigKeyWrite struct {
 	Name      string `json:"name"`
 	Algorithm string `json:"algorithm"`
-	// Secret is base64, exactly as it would be pasted into a peer's config
-	// (BIND's key{} clause, Technitium's zone transfer settings). Validated
-	// here because that is the same encoding tsigHMACProvider.Generate
-	// decodes it with at sign time -- an unusable secret must fail at write,
-	// not on the first transfer.
+	// Secret is base64, exactly as it would be pasted into a peer's config (BIND's
+	// key{} clause, Technitium's zone transfer settings).
 	Secret string `json:"secret"`
 }
 
@@ -84,22 +67,7 @@ func validateTSIGKeyWrite(body tsigKeyWrite) (name string, code int, msg string,
 	return name, 0, "", true
 }
 
-// tsigKeyView is a TSIG key as a read answers with it. It exists for the
-// one field the answer depends on the caller for.
-//
-// Scope enforcement is method-based (see Server.requireAuth): a read token
-// may call any GET, and a TSIG secret is the only credential this API
-// returns in the clear on one. So a token minted so a dashboard or a
-// monitoring script could look around also handed over every signing key
-// the server holds, which is not what "read-only" means to the person who
-// minted it.
-//
-// The secret is still returned to a session and to a write-scoped token,
-// because it has to be: the same value must be configured on the peer
-// (BIND's key{} clause, Technitium's transfer settings), so it has to be
-// readable whenever that peer needs re-pairing. secret_redacted is always
-// present, never omitted when false, so a client can tell "no secret was
-// set" from "you may not see it" without guessing from an empty string.
+// tsigKeyView is a TSIG key as a read answers with it.
 type tsigKeyView struct {
 	store.TSIGKey
 	SecretRedacted bool `json:"secret_redacted"`
@@ -185,11 +153,6 @@ func (s *Server) handleTSIGKeyUpdate(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, code, msg)
 		return
 	}
-	// A rename is refused with 409 "resource in use" while a zone still
-	// names this key in allow_transfer or notify_to — the same guard that
-	// refuses the delete, since renaming a key referenced by name breaks the
-	// reference exactly as removing it does. Enforced in the UPDATE itself;
-	// see tsigKeyStore.Update.
 	err := s.deps.Store.TSIGKeys().Update(r.Context(), store.TSIGKey{
 		ID:        id,
 		Name:      name,

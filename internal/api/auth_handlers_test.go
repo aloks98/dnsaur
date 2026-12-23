@@ -38,10 +38,6 @@ func TestSetupFlow(t *testing.T) {
 	}
 }
 
-// TestLoginBeforeSetupIs409 asserts the plan's global constraint: while
-// first-run setup hasn't happened, login must refuse with 409 rather than
-// falling through to (and leaking) bad-credentials/store behavior against
-// an empty users table.
 func TestLoginBeforeSetupIs409(t *testing.T) {
 	srv, _, _ := testServer(t)
 	h := srv.Handler()
@@ -68,14 +64,6 @@ func fromIP(h http.Handler, method, path, body, ip string) *httptest.ResponseRec
 	return w
 }
 
-// TestSetupAndLoginAreThrottled — both endpoints are unauthenticated and
-// both pay for an argon2id hash, so an unthrottled loop over either one is
-// a memory and CPU burner, and an unthrottled loop over login is also a
-// password oracle with no cost attached.
-//
-// The budget is per source and shared between the two endpoints: they are
-// the same expense, and letting a locked-out client keep hammering /setup
-// would leave the hole open under a different name.
 func TestSetupAndLoginAreThrottled(t *testing.T) {
 	srv, _, _ := testServer(t)
 	h := srv.Handler()
@@ -127,11 +115,6 @@ func TestSetupAndLoginAreThrottled(t *testing.T) {
 	}
 }
 
-// TestTOTPRequiredAnswerIsThrottled — 428 "totp code required" is only
-// given once the password verified, so it confirms a guessed password
-// without needing the second factor. The UI contract needs that split, so
-// the answer stays; what makes it acceptable is that it costs an attempt
-// like every other answer.
 func TestTOTPRequiredAnswerIsThrottled(t *testing.T) {
 	srv, _, _ := testServer(t)
 	h := srv.Handler()
@@ -165,16 +148,6 @@ func TestTOTPRequiredAnswerIsThrottled(t *testing.T) {
 	}
 }
 
-// TestSessionCookieSecureBehindProxy — the cookie used to be marked Secure
-// only when Go itself terminated TLS, so the standard deployment (nginx or
-// Caddy in front, dnsaur on plain HTTP behind it) shipped a 30-day session
-// cookie without it, and any plaintext request to the same host would carry
-// the session out over the wire.
-//
-// X-Forwarded-Proto is believed only from an address the operator named in
-// trusted_proxies. It is a header: anyone can send it, so trusting it
-// unconditionally would let a client on the LAN decide its own cookie
-// attributes, which is not a security decision worth making for them.
 func TestSessionCookieSecureBehindProxy(t *testing.T) {
 	proxies := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}
 	for _, tc := range []struct {
@@ -294,15 +267,6 @@ func loginCookie(t *testing.T, h http.Handler, username, password string) *http.
 	return nil
 }
 
-// TestChangePassword covers the whole of POST /auth/password: the current
-// password really is checked, the new one has to clear the same minimum
-// setup enforces, and a successful change ends every *other* session while
-// leaving the caller's own — and the account's API tokens — alone.
-//
-// The session sweep is the point of the endpoint rather than a nicety.
-// Changing a password is what someone does when they think it is known, and
-// it means nothing while the sessions minted with the old one keep working;
-// this is the same rule EnableTOTPConfirm already follows.
 func TestChangePassword(t *testing.T) {
 	srv, s, _ := testServer(t)
 	h := srv.Handler()
@@ -349,10 +313,6 @@ func TestChangePassword(t *testing.T) {
 	}
 }
 
-// TestChangePasswordIsThrottled — the endpoint verifies a password with
-// argon2id and answers whether it was right, which is the same expense and
-// the same oracle login is, one authenticated step further in. It shares
-// login's budget for exactly that reason.
 func TestChangePasswordIsThrottled(t *testing.T) {
 	srv, s, _ := testServer(t)
 	h := srv.Handler()
@@ -383,11 +343,6 @@ func TestChangePasswordIsThrottled(t *testing.T) {
 	}
 }
 
-// TestDeleteSessionsKeepsTheCaller — "log out everywhere" has to leave the
-// browser that asked for it logged in, or the admin who suspects a stolen
-// cookie logs themselves out along with it and has to sign in again to find
-// out whether it worked. API tokens are a separate credential and are not
-// swept: they are revoked by name, on the account page.
 func TestDeleteSessionsKeepsTheCaller(t *testing.T) {
 	srv, s, _ := testServer(t)
 	h := srv.Handler()

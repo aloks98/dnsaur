@@ -1,6 +1,5 @@
-// Package dhcp is dnsaur's side of the DHCP engine (design §1): kea-dhcp4
-// serves the protocol, dnsaur renders its configuration and reads leases and
-// status back over the engine's unix control socket (§5, §7).
+// Package dhcp configures kea-dhcp4 and reads lease and HA state over its Unix
+// control socket.
 package dhcp
 
 import (
@@ -27,14 +26,11 @@ const (
 // the page past the last lease, which ends pagination rather than failing.
 const resultEmpty = 3
 
-// ErrUnreachable wraps every failure to reach the control socket, so callers
-// can tell "the engine is not there" (design §7.1: keep the lease table,
-// report the engine unreachable) from "the engine said no".
+// ErrUnreachable signals a control socket failure. Keep the previous lease table
+// until Kea responds.
 var ErrUnreachable = errors.New("engine unreachable")
 
-// RejectedError is a command Kea answered with a non-zero result. Text is
-// Kea's message unchanged, because that is what the operator is shown
-// (design §5.1).
+// RejectedError preserves Kea's reason for refusing a command.
 type RejectedError struct{ Text string }
 
 func (e *RejectedError) Error() string { return "the engine refused the command: " + e.Text }
@@ -59,19 +55,12 @@ type Lease struct {
 	State    int    `json:"state"`
 }
 
-// HAStatus is the part of status-get the dashboard shows (design §8.4).
+// HAStatus is the part of status-get the dashboard shows.
 type HAStatus struct {
 	Mode       string
 	LocalState string
 	// RemoteName is what the partner calls itself — the name this box's own
-	// configuration gave it, echoed back by the engine that is talking to
-	// it. The dashboard's status line is "hot-standby with <peer>", and the
-	// alternative was for dnsaur to re-derive the name from the pair it
-	// rendered, which would say who it *meant* to be talking to.
-	//
-	// Empty on an engine whose status-get does not carry it, which is the
-	// same thing the line has to handle for an engine with no HA hook at
-	// all.
+	// configuration gave it, echoed back by the engine that is talking to it.
 	RemoteName               string
 	RemoteState              string
 	CommunicationInterrupted bool
@@ -86,9 +75,7 @@ type Client struct {
 // NewClient returns a client for the engine listening on socket.
 func NewClient(socket string) *Client { return &Client{socket: socket} }
 
-// Command sends one command and returns Kea's reply. A non-zero result is
-// not an error here: some commands read meaning into the code, so the caller
-// decides. Dial failures are wrapped in ErrUnreachable.
+// Command sends one command and returns Kea's reply.
 func (c *Client) Command(ctx context.Context, name string, args any) (Response, error) {
 	return c.command(ctx, defaultTimeout, name, args)
 }
@@ -133,11 +120,7 @@ func (c *Client) command(ctx context.Context, timeout time.Duration, name string
 	return resp, nil
 }
 
-// failed names an exchange that broke after the dial. A context error is the
-// caller's own deadline or cancellation and stays itself; anything else is
-// the engine going away mid-command — a restart, a reset, a connection
-// closed without an answer — which is ErrUnreachable just as much as a
-// socket that would not dial.
+// failed names an exchange that broke after the dial.
 func failed(ctx context.Context, what string, err error) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return fmt.Errorf("%s: %w", what, ctxErr)
@@ -146,7 +129,7 @@ func failed(ctx context.Context, what string, err error) error {
 }
 
 // Version returns the engine's version ("2.6.3"). The renderer needs it to
-// decide which keys this Kea understands (design §6).
+// decide which keys this Kea understands.
 func (c *Client) Version(ctx context.Context) (string, error) {
 	resp, err := c.Command(ctx, "version-get", nil)
 	if err != nil {
@@ -171,7 +154,7 @@ func (c *Client) Version(ctx context.Context) (string, error) {
 }
 
 // ConfigGet returns the engine's running configuration, the object with the
-// Dhcp4 key in it. The renderer reads the hook directory out of it (§5.2).
+// Dhcp4 key in it. The renderer reads the hook directory out of it.
 func (c *Client) ConfigGet(ctx context.Context) (map[string]any, error) {
 	resp, err := c.Command(ctx, "config-get", nil)
 	if err != nil {
@@ -189,9 +172,7 @@ func (c *Client) ConfigGet(ctx context.Context) (map[string]any, error) {
 	return cfg, nil
 }
 
-// ConfigSet applies dhcp4 as the engine's whole Dhcp4 object. A refused
-// config leaves Kea on its previous one and comes back as a *RejectedError
-// carrying Kea's message (design §5.1).
+// ConfigSet applies dhcp4 as the engine's whole Dhcp4 object.
 func (c *Client) ConfigSet(ctx context.Context, dhcp4 map[string]any) error {
 	resp, err := c.command(ctx, configSetTimeout, "config-set", map[string]any{"Dhcp4": dhcp4})
 	if err != nil {
@@ -221,9 +202,8 @@ func (c *Client) LeasePage(ctx context.Context, from string, limit int) ([]Lease
 			return nil, "", fmt.Errorf("decoding lease4-get-page arguments: %w", err)
 		}
 	}
-	// A short page is the last one; a full one is followed by another,
-	// starting after the address this page ended on. What was decoded
-	// decides, so the reply's count is never read.
+	// A short page is the last one; a full one is followed by another, starting
+	// after the address this page ended on.
 	next := ""
 	if len(page.Leases) >= limit {
 		next = page.Leases[len(page.Leases)-1].IP
@@ -241,8 +221,7 @@ func (c *Client) DeleteLease(ctx context.Context, ip string) error {
 	return rejected(resp)
 }
 
-// Status returns the engine's uptime in seconds and its HA state, which is
-// nil when the HA hook is not loaded (a single box, design §6).
+// Status returns uptime in seconds and HA state, or nil HA state without the hook.
 func (c *Client) Status(ctx context.Context) (int64, *HAStatus, error) {
 	resp, err := c.Command(ctx, "status-get", nil)
 	if err != nil {
@@ -277,7 +256,7 @@ func (c *Client) Status(ctx context.Context) (int64, *HAStatus, error) {
 		return args.Uptime, nil, nil
 	}
 	// Kea reports one entry per HA relationship; dnsaur renders a single
-	// hot-standby pair (design §6), so the first is the only one.
+	// hot-standby pair, so the first is the only one.
 	ha := args.HA[0]
 	return args.Uptime, &HAStatus{
 		Mode:                     ha.Mode,

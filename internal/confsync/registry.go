@@ -17,11 +17,8 @@ import (
 )
 
 const (
-	// replicasSetting holds the main's registered replicas, a JSON object
-	// keyed by instance id. A setting rather than a table because it is a
-	// handful of rows the operator curates by hand (§6), and because
-	// sync.* is local (§4.3), so it can never travel in a bundle to a
-	// replica that would then think it had replicas of its own.
+	// replicasSetting holds the main's registered replicas, a JSON object keyed by
+	// instance id.
 	replicasSetting = "sync.replicas"
 	// pairingSetting holds the one live pairing code, as a pairingState.
 	// Internal for replicasSetting's reason, and never the code itself.
@@ -30,47 +27,33 @@ const (
 	// transfers; the status band shows it by name.
 	syncKeySetting = "sync.tsig_key_id"
 	// intervalSetting is the replica poll period. The main reads it too:
-	// staleness is three of them (§6).
+	// staleness is three of them.
 	intervalSetting = "sync.interval_seconds"
 	// defaultStaleAfter is three times the default interval, used when this
 	// box has no usable sync.interval_seconds of its own.
 	defaultStaleAfter = 90 * time.Second
 )
 
-// Registry is the main's half of the sync subsystem: which replicas have
-// registered, when each was last heard from, and which version it applied.
-//
-// Everything it knows lives in one settings row, written with SetInternal:
-// a registration arrives every interval from every replica, and bumping
-// config_version on each would make every replica pull a bundle it already
-// has — a loop the size of the fleet, forever.
+// Registry is the main's half of the sync subsystem: which replicas have registered,
+// when each was last heard from, and which version it applied.
 type Registry struct {
 	st store.Store
 	// mu serialises the read-modify-write of that one row against itself.
-	// Two replicas registering in the same instant are two handlers on two
-	// goroutines, and the store has no compare-and-set for a setting.
 	mu         sync.Mutex
 	now        func() time.Time
 	staleAfter time.Duration
 }
 
-// ErrPairingRefused is every way a pairing attempt can fail that is not the
-// store failing: wrong code, expired code, voided code, no code. One error
-// for all four deliberately — a guesser told which one it was learns whether
-// a code is live, and an operator with the code in front of them does not
-// need to be told.
+// ErrPairingRefused is every way a pairing attempt can fail that is not the store
+// failing: wrong code, expired code, voided code, no code.
 var ErrPairingRefused = errors.New("pairing code refused")
 
-// ErrNotRegistered is a heartbeat for an instance id this main does not
-// know: the box was forgotten while it was mid-probe. It is a sentinel
-// because the answer is the one a wrong secret gets — pair again — and not
-// the one a store that will not answer gets.
+// ErrNotRegistered is a heartbeat for an instance id this main does not know: the
+// box was forgotten while it was mid-probe.
 var ErrNotRegistered = errors.New("no such replica is registered")
 
-// replicaRecord is one entry as sync.replicas stores it: what the dashboard
-// sees, plus the hash of the secret that replica authenticates with. The
-// hash never leaves this package — List and Status hand out the api.Replica
-// inside it.
+// replicaRecord is one entry as sync.replicas stores it: what the dashboard sees,
+// plus the hash of the secret that replica authenticates with.
 type replicaRecord struct {
 	api.Replica
 	SecretHash string `json:"secret_hash"`
@@ -120,11 +103,7 @@ func (g *Registry) List(ctx context.Context) ([]api.Replica, error) {
 	return out, nil
 }
 
-// Status is the main's whole sync state for GET /sync/status. A store that
-// will not answer does not fail the endpoint — the role and the sync key are
-// still true — but it is reported as the failure it is: a registry that
-// cannot be read is a main that admits no transfer and notifies nobody (§6),
-// and "no replicas" is what having none looks like.
+// Status is the main's whole sync state for GET /sync/status.
 func (g *Registry) Status(ctx context.Context) api.SyncStatus {
 	s := api.SyncStatus{Role: "main"}
 	reps, err := g.List(ctx)
@@ -138,11 +117,8 @@ func (g *Registry) Status(ctx context.Context) api.SyncStatus {
 	return s
 }
 
-// SyncKeyName resolves sync.tsig_key_id to the key's owner name, "" when no
-// key is designated or the id names none. Exported because the zones hooks
-// in internal/app are the same question asked on the DNS side: the key a
-// registered replica's transfer must be signed with, and the one a NOTIFY to
-// it is signed under (§6).
+// SyncKeyName resolves sync.tsig_key_id to the key's owner name, "" when no key is
+// designated or the id names none.
 func (g *Registry) SyncKeyName(ctx context.Context) string {
 	id, err := g.st.Settings().GetInt(ctx, syncKeySetting)
 	if err != nil || id == 0 {
@@ -155,9 +131,7 @@ func (g *Registry) SyncKeyName(ctx context.Context) string {
 	return k.Name
 }
 
-// staleness is §6's three intervals, from this box's own
-// sync.interval_seconds — the period the operator set for the pair — and
-// g.staleAfter when that value is unset or unusable.
+// A replica becomes stale after three sync intervals.
 func (g *Registry) staleness(ctx context.Context) time.Duration {
 	if n, err := g.st.Settings().GetInt(ctx, intervalSetting); err == nil && n >= minIntervalSeconds {
 		return 3 * time.Duration(n) * time.Second
@@ -165,10 +139,8 @@ func (g *Registry) staleness(ctx context.Context) time.Duration {
 	return g.staleAfter
 }
 
-// NewPairingCode mints the code the operator carries from this box to the
-// replica, replacing any code still live: one door open at a time (§6). The
-// plain code is returned once and stored nowhere — sync.pairing keeps its
-// hash, when it expires, and the guesses made against it.
+// NewPairingCode mints the code the operator carries from this box to the replica,
+// replacing any code still live: one door open at a time.
 func (g *Registry) NewPairingCode(ctx context.Context) (string, int64, error) {
 	code, err := newPairingCode()
 	if err != nil {
@@ -224,9 +196,7 @@ func (g *Registry) Pair(ctx context.Context, code, instanceID, dnsAddr string) (
 	if err != nil {
 		return "", err
 	}
-	// Spent before the entry is written. A store that fails on the write
-	// below costs the operator a fresh code; the other order would leave a
-	// code that has already been used correctly live for a second box.
+	// Spent before the entry is written.
 	if err := g.clearPairing(ctx); err != nil {
 		return "", err
 	}
@@ -240,12 +210,8 @@ func (g *Registry) Pair(ctx context.Context, code, instanceID, dnsAddr string) (
 	return secret, nil
 }
 
-// Authenticate maps the secret a replica presents to the instance id it was
-// minted for. A secret nobody holds is ("", false, nil): not an error, just
-// not a replica, which is what Forget leaves behind.
-//
-// A scan, because only the hash is stored and the registry is a handful of
-// entries the operator paired by hand (§6).
+// Authenticate maps the secret a replica presents to the instance id it was minted
+// for.
 func (g *Registry) Authenticate(ctx context.Context, secret string) (string, bool, error) {
 	if secret == "" {
 		return "", false, nil
@@ -265,14 +231,8 @@ func (g *Registry) Authenticate(ctx context.Context, secret string) (string, boo
 	return "", false, nil
 }
 
-// Heartbeat stamps a registered replica from its version probe, which is the
-// only heartbeat there is (§3). The main dates it rather than taking the
-// replica's word for when it called: a clock skew must not decide whether a
-// box looks stale.
-//
-// An id that is not registered is an error rather than a silent no-op: it is
-// a replica that was forgotten here, and the answer it needs is that it has
-// to pair again, not a 204.
+// Heartbeat stamps a registered replica from its version probe, which is the only
+// heartbeat there is.
 func (g *Registry) Heartbeat(ctx context.Context, instanceID string, applied int64, dhcp bool) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -336,7 +296,7 @@ func (g *Registry) load(ctx context.Context) (map[string]replicaRecord, error) {
 	if err := json.Unmarshal([]byte(raw), &all); err != nil {
 		// Not repaired by overwriting it: an operator who can see the row
 		// can clear it, and silently dropping registrations would silently
-		// drop the implicit AXFR allow that depends on them (§6).
+		// drop the implicit AXFR allow that depends on them.
 		return nil, fmt.Errorf("%s is not the JSON this build wrote: %w", replicasSetting, err)
 	}
 	return all, nil

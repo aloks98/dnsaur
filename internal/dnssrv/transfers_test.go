@@ -15,9 +15,6 @@ import (
 	"github.com/miekg/dns"
 )
 
-// startServer brings up a server on an ephemeral port with h as its pipeline
-// handler and opts applied, shuts it down when the test ends, and returns the
-// address it bound.
 func startServer(t *testing.T, h dnssrv.Handler, opts ...dnssrv.Option) string {
 	t.Helper()
 	s := dnssrv.NewServer("127.0.0.1:0", h, opts...)
@@ -44,18 +41,13 @@ func countingHandler(t *testing.T, n *int) dnssrv.Handler {
 	})
 }
 
-// noopHandler is a pipeline handler for tests that assert entirely through
-// the fake transfer handler and only need the pipeline to answer something if
-// it is ever reached.
 func noopHandler(t *testing.T) dnssrv.Handler {
 	t.Helper()
 	return countingHandler(t, new(int))
 }
 
-// exchangeTCP sends m to addr over TCP and returns the reply, failing the
-// test on error. TCP, not dns.Exchange (which is UDP): a transfer only ever
-// arrives over TCP, and Task 6 makes an AXFR over UDP answer NOTIMP, which
-// would make a UDP-based test here pass for the wrong reason.
+// exchangeTCP sends m to addr over TCP and returns the reply, failing the test on
+// error.
 func exchangeTCP(t *testing.T, addr string, m *dns.Msg) *dns.Msg {
 	t.Helper()
 	c := &dns.Client{Net: "tcp"}
@@ -75,12 +67,6 @@ func askAXFR(t *testing.T, addr string) *dns.Msg {
 	return exchangeTCP(t, addr, m)
 }
 
-// fakeKeyStore is a minimal dnssrv.TSIGKeys for the one test here that needs a
-// real, verifying key store. tsig_test.go has its own fakeKeys, but that file
-// is package dnssrv and this one is package dnssrv_test: an external test
-// package cannot reach an unexported type in another file's internal
-// package, so this is the smallest thing that satisfies the exported
-// interface rather than a copy of the internal one.
 type fakeKeyStore struct {
 	mu   sync.Mutex
 	keys map[string]store.TSIGKey
@@ -123,12 +109,7 @@ func (f *fakeTransfers) ServeTransfer(ctx context.Context, w dns.ResponseWriter,
 	_ = w.WriteMsg(m)
 }
 
-// snapshot reads every field under the lock that ServeTransfer writes them
-// under. A direct field read from the test goroutine would race the write in
-// ServeTransfer's goroutine under go test -race even though the TCP exchange
-// that precedes it already guarantees the write happened first in real time:
-// the race detector's happens-before edges come from synchronization it
-// tracks, not from wall-clock ordering, so the read needs the same mutex.
+// snapshot reads every field under the lock that ServeTransfer writes them under.
 func (f *fakeTransfers) snapshot() (calls int, key string, deadline time.Time, qtype uint16, tsigErr error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -172,22 +153,13 @@ func TestIXFRIsInterceptedToo(t *testing.T) {
 	}
 }
 
-// The two shapes isTransferQuery's one-question condition is usually assumed
-// to be about. Neither is: the library decides both before this server sees
-// them, and these two tests are where that assumption is pinned rather than
-// asserted in a comment. §9.5.5's "not exactly one question is FORMERR" is
-// satisfied on the wire — by miekg, not by the gate, which is why the gate's
-// own row is only reachable by calling ServeTransfer directly (see
-// zones/transferserver_test.go).
+// The two shapes isTransferQuery's one-question condition is usually assumed to be
+// about.
 
 func TestAMalformedQuestionCountIsRejectedBeforeEitherBranch(t *testing.T) {
-	// DefaultMsgAcceptFunc rejects a header whose QDCOUNT is not 1 with
-	// FORMERR (acceptfunc.go:44), at server.go:639-660, before Server.serve
-	// runs; dnsaur never replaces that accept function. So a two-question
-	// AXFR is answered the rcode §9.5.5 asks for without reaching the
-	// intercept or the pipeline — no filter, no cache, and no AXFR handed to
-	// the forwarder. If the library ever stops doing that, this fails here
-	// rather than quietly becoming an upstream query.
+	// DefaultMsgAcceptFunc rejects a header whose QDCOUNT is not 1 with FORMERR
+	// (acceptfunc.go:44), at server.go:639-660, before Server.serve runs; dnsaur
+	// never replaces that accept function.
 	ft := &fakeTransfers{}
 	pipelineCalls := 0
 	addr := startServer(t, countingHandler(t, &pipelineCalls), dnssrv.WithTransfers(ft))
@@ -211,17 +183,8 @@ func TestAMalformedQuestionCountIsRejectedBeforeEitherBranch(t *testing.T) {
 }
 
 func TestAHeaderOnlyQueryReachesThePipelineWithNoQuestion(t *testing.T) {
-	// The one shape that arrives at a handler carrying no question at all: a
-	// header claiming QDCOUNT 1 with nothing after it. The accept function
-	// passes it — the header says one — and unpack takes msg.go:830-835's
-	// "off == len(msg)" path, which resets every section and returns a Msg
-	// with no Question. It has no qtype, so it is not a transfer under any
-	// reading, and goes to the pipeline, where QName and QType return zero
-	// values written for exactly this (pipeline.go:40-52).
-	//
-	// What the pipeline then answers is its own pre-existing behaviour and
-	// not this branch's business; what is asserted here is only which of the
-	// two branches it reached.
+	// The one shape that arrives at a handler carrying no question at all: a header
+	// claiming QDCOUNT 1 with nothing after it.
 	ft := &fakeTransfers{}
 	pipelineCalls := 0
 	addr := startServer(t, countingHandler(t, &pipelineCalls), dnssrv.WithTransfers(ft))
@@ -242,10 +205,6 @@ func TestAHeaderOnlyQueryReachesThePipelineWithNoQuestion(t *testing.T) {
 	}
 }
 
-// sendRawTCP writes wire to addr with DNS-over-TCP's two-byte length prefix
-// and unpacks the one message that comes back. dns.Client packs from a
-// dns.Msg, whose QDCOUNT is always len(Question) — so a header that
-// disagrees with its own body has to be assembled by hand.
 func sendRawTCP(t *testing.T, addr string, wire []byte) *dns.Msg {
 	t.Helper()
 	conn, err := net.DialTimeout("tcp", addr, 3*time.Second)
@@ -310,7 +269,7 @@ func TestWithoutATransferHandlerAnAXFRFallsThrough(t *testing.T) {
 }
 
 func TestTheTransferContextIsNotThePipelines(t *testing.T) {
-	// The 5s handler context would abort a large transfer (spec §9.1). Assert
+	// The 5s handler context would abort a large transfer. Assert
 	// the deadline the handler received is more than a minute out.
 	ft := &fakeTransfers{}
 	addr := startServer(t, noopHandler(t), dnssrv.WithTransfers(ft))

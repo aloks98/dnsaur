@@ -12,16 +12,6 @@ import (
 	"time"
 )
 
-// forEachDriverPair runs fn once per (main, replica) driver combination, each
-// side its own store: the deployment this exists for is a postgres main and a
-// sqlite replica, and a bundle has to cross that boundary with the main's ids
-// intact.
-//
-// postgres→postgres is deliberately absent. openPostgres hands every caller
-// the same database, so that pair would be one box importing its own export —
-// every "the replica did not have this before" assertion would be vacuous,
-// and re-applying a bundle is already covered by the second ImportBundle in
-// the round trip below.
 func forEachDriverPair(t *testing.T, fn func(t *testing.T, main, replica Store)) {
 	drivers := []struct {
 		name string
@@ -37,11 +27,6 @@ func forEachDriverPair(t *testing.T, fn func(t *testing.T, main, replica Store))
 	}
 }
 
-// fixtureSeq numbers this file's fixture names apart. The postgres halves
-// share one database that outlives the process (openPostgres), so a group
-// name, list URL, key name, zone name or client matcher reused by a later
-// subtest — or by a second `-count=2` pass — is a uniqueness violation rather
-// than a fresh row. It starts from the clock for the second of those.
 var fixtureSeq = func() *atomic.Int64 {
 	var n atomic.Int64
 	n.Store(time.Now().UnixMilli() & 0xffffff)
@@ -68,10 +53,6 @@ func newFixture() fixture {
 func (f fixture) cidr() string      { return f.subnet + ".0/24" }
 func (f fixture) host(n int) string { return fmt.Sprintf("%s.%d", f.subnet, n) }
 
-// TestBundleRoundTripKeepsIDs is §4.1: the replica writes the main's rows
-// under the main's ids, so every foreign key in the bundle — and every
-// rule_id and list_id in the query log afterwards — means the same row on
-// both boxes.
 func TestBundleRoundTripKeepsIDs(t *testing.T) {
 	forEachDriverPair(t, func(t *testing.T, main, replica Store) {
 		ctx := t.Context()
@@ -206,8 +187,7 @@ func TestBundleRoundTripKeepsIDs(t *testing.T) {
 			t.Errorf("serve.dot.listen reached the replica (ok %v, err %v); §4.3 keeps it local", ok, err)
 		}
 
-		// DHCP §4.3/§4.4: both tables travel, under the main's ids, so a
-		// reservation names the same scope on both boxes.
+		// Preserve the main's IDs so reservations resolve to the same scopes.
 		if got, err := replica.DHCP().Scope(ctx, scopeID); err != nil || !reflect.DeepEqual(got, wantScope) {
 			t.Errorf("scope %d on the replica = %+v (err %v), want the main's %+v", scopeID, got, err, wantScope)
 		}
@@ -232,8 +212,7 @@ func TestBundleRoundTripKeepsIDs(t *testing.T) {
 			}
 		}
 
-		// §4.2: the built-ins are seeded by each box's own migrations and
-		// are in no bundle, so an import must leave every one of them alone.
+		// Each instance seeds its own built-in zones.
 		zs, err := replica.Zones().Zones(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -254,8 +233,8 @@ func TestBundleRoundTripKeepsIDs(t *testing.T) {
 			t.Fatalf("second import of the same bundle: %v", err)
 		}
 
-		// §4.1: the sequences are advanced past the imported ids, so a
-		// promotion does not hand a new row an id the main already used.
+		// Advance sequences past imported IDs so writes after promotion cannot
+		// collide.
 		nid, err := replica.Clients().AddGroup(ctx, f.group+"-after")
 		if err != nil || nid <= gid {
 			t.Fatalf("group added on the replica after an import = %d (err %v), want an id above the imported %d", nid, err, gid)
@@ -263,9 +242,6 @@ func TestBundleRoundTripKeepsIDs(t *testing.T) {
 	})
 }
 
-// TestImportBundleDeletesWhatTheBundleLacks is the delete half of §5: a
-// bundle is the whole config, so a row the main dropped has to go, children
-// first — these foreign keys have no ON DELETE CASCADE.
 func TestImportBundleDeletesWhatTheBundleLacks(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := t.Context()
@@ -359,10 +335,6 @@ func TestImportBundleDeletesWhatTheBundleLacks(t *testing.T) {
 	})
 }
 
-// TestImportBundleIsAllOrNothing is §5's "partial application is not a state
-// the replica can be in", and the version bump is part of it: a replica that
-// recorded a version it did not manage to apply would stop pulling the config
-// it is missing.
 func TestImportBundleIsAllOrNothing(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := t.Context()
@@ -398,9 +370,6 @@ func TestImportBundleIsAllOrNothing(t *testing.T) {
 	})
 }
 
-// TestImportBundleRefusesUnknownFormat is §10's "upgrade the replica first":
-// a format this build does not know is refused whole, not applied in the part
-// it happens to understand.
 func TestImportBundleRefusesUnknownFormat(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := t.Context()
@@ -415,11 +384,6 @@ func TestImportBundleRefusesUnknownFormat(t *testing.T) {
 	})
 }
 
-// TestImportBundleRefusesFormatOne is the older main meeting a round-two
-// replica: its scopes carry pool_start/pool_end, which decode here as no
-// pools at all. Applying it would strip every pool on this box, so it is
-// refused whole — nothing pruned, the version left where it was — with both
-// formats named and the side to upgrade.
 func TestImportBundleRefusesFormatOne(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := t.Context()
@@ -452,17 +416,6 @@ func TestImportBundleRefusesFormatOne(t *testing.T) {
 	})
 }
 
-// TestImportBundleRefusesToOverwriteABuiltinZone is the other half of §4.2's
-// "both boxes seed their own". An id that lands on an RFC 6303 zone would
-// rewrite it into a synced one, and the prune exempts internal zones, so that
-// row would then be stuck on this box for good. Refused rather than silently
-// skipped: two boxes disagreeing with nothing to say so is worse than a pull
-// that fails and says why.
-// TestImportBundleReseatsABuiltinZoneTheBundleCollidesWith is the case an
-// older main meets a newer replica: the main's user zones sit at ids its
-// built-ins were seeded after, while a fresh replica seeded its built-ins
-// first, at exactly those ids. The bundle's zone must take its id (§4.1),
-// and the built-in must survive by name — with its records — at another.
 func TestImportBundleReseatsABuiltinZoneTheBundleCollidesWith(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := t.Context()
@@ -524,10 +477,6 @@ func TestImportBundleReseatsABuiltinZoneTheBundleCollidesWith(t *testing.T) {
 		if internal != len(BuiltinZones) {
 			t.Errorf("%d internal zones after the import, want %d", internal, len(BuiltinZones))
 		}
-		// The prune took the zone's old row, so the name exists exactly once,
-		// at the bundle's id. (The freed id itself may be reused by the
-		// re-seeded built-in — the sequence is past everything the bundle
-		// wrote, and that is all §4.1 needs.)
 		for _, z := range zs {
 			if z.Name == f.zone && z.ID != builtin {
 				t.Errorf("zone %q also at id %d after the import, want only id %d", f.zone, z.ID, builtin)
@@ -553,11 +502,6 @@ func builtinZoneID(t *testing.T, s Store, name string) int64 {
 	return 0
 }
 
-// TestImportBundleLeavesLocalSettingsAlone is §4.3 enforced on the receiving
-// side. A bundle arrives over HTTP from another box, so filtering on export
-// is only half of it: a main that names this replica's listen address must
-// not be able to move it, and a key this box set for itself must not be
-// pruned as "absent from the bundle".
 func TestImportBundleLeavesLocalSettingsAlone(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := t.Context()
@@ -585,11 +529,6 @@ func TestImportBundleLeavesLocalSettingsAlone(t *testing.T) {
 	})
 }
 
-// TestImportBundleKeepsAZonesTransferState is §5's "a zone whose derived
-// secondary already exists keeps its transfer state". A config pull that
-// reverted soa_serial, refreshed_at or expires_at would make a serving
-// secondary forget what it transferred — and a serial pushed backwards is the
-// one inconsistency nothing downstream can detect.
 func TestImportBundleKeepsAZonesTransferState(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := t.Context()
@@ -651,11 +590,6 @@ func TestImportBundleKeepsAZonesTransferState(t *testing.T) {
 	})
 }
 
-// TestImportBundleSurvivesAUniqueKeySwap is the swap the prune cannot help
-// with: a matcher or a group name moved between two rows that both survive.
-// Applied row by row it hits the unique index halfway through — and because
-// the bundle does not change, every later poll would fail in the same place,
-// so the replica would never apply that config at all.
 func TestImportBundleSurvivesAUniqueKeySwap(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := t.Context()
@@ -718,9 +652,6 @@ func TestImportBundleSurvivesAUniqueKeySwap(t *testing.T) {
 				b.Clients[i].Matcher = one.matcher
 			}
 		}
-		// Two scopes trading names, and two reservations in one scope trading
-		// both halves of their pair: the NICs swapped between machines and
-		// the addresses swapped with them.
 		for i := range b.Scopes {
 			switch b.Scopes[i].ID {
 			case s1:
@@ -787,13 +718,6 @@ func TestImportBundleSurvivesAUniqueKeySwap(t *testing.T) {
 	})
 }
 
-// TestImportBundleSurvivesASentinelShapedName is the other half of the swap
-// problem, and the reason the parking sentinel carries a nonce rather than a
-// constant prefix. Parked values cannot collide with each other, but they can
-// collide with a value the bundle is about to write: a group named after the
-// sentinel another row is parked on is a legal configuration, and under a
-// constant prefix the upsert lands on it before that row is reached — the
-// same permanent wedge, reached by typing a name.
 func TestImportBundleSurvivesASentinelShapedName(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := t.Context()
@@ -845,10 +769,6 @@ func TestImportBundleSurvivesASentinelShapedName(t *testing.T) {
 	})
 }
 
-// TestImportBundleSurvivesATSIGKeyNameSwap is the swap on a third table, put
-// here because all five parked columns share one code path and a swap of a
-// key name is the one an operator is most likely to perform for real —
-// rotating which key a pair of zones transfers under.
 func TestImportBundleSurvivesATSIGKeyNameSwap(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := t.Context()
@@ -885,16 +805,9 @@ func TestImportBundleSurvivesATSIGKeyNameSwap(t *testing.T) {
 	})
 }
 
-// TestLocalSettingKey pins §4.3's table. It is the one place that decides
-// what never leaves an instance, and the cost of a wrong answer is a replica
-// listening on the main's certificate paths or pointing at itself as its own
-// peer.
 func TestLocalSettingKey(t *testing.T) {
 	for _, key := range []string{
 		"instance.id", "serve.dot.listen", "serve.tls.cert",
-		// sync.tsig_key_id among them, and it is the one written with a
-		// bumping Set: the version it moves is what fetches the bundle, and
-		// the row itself still stays on the main that designated it.
 		"sync.peer_url", "sync.token", "sync.tsig_key_id", StatsWatermarkKey,
 	} {
 		if !LocalSettingKey(key) {
@@ -908,13 +821,6 @@ func TestLocalSettingKey(t *testing.T) {
 	}
 }
 
-// TestImportBundleDropsRecordsAZoneNoLongerHolds: a bundle carries zone
-// definitions and never records, so an import has nothing to overwrite a
-// replica's records with. That is right while the zone still holds records —
-// they are the AXFR's to keep (§5) — and wrong the moment the main turns the
-// zone into a forwarder or a stub, which hold none: the rows a previous
-// transfer left behind would go on being served under a zone that is now
-// supposed to hand every query somewhere else.
 func TestImportBundleDropsRecordsAZoneNoLongerHolds(t *testing.T) {
 	forEachDriverPair(t, func(t *testing.T, main, replica Store) {
 		ctx := t.Context()
@@ -934,9 +840,6 @@ func TestImportBundleDropsRecordsAZoneNoLongerHolds(t *testing.T) {
 		if err := replica.ImportBundle(ctx, b); err != nil {
 			t.Fatal(err)
 		}
-		// What the replica's own AXFR put there, which is the only way
-		// records ever reach it — the records, and the transfer state that
-		// says when the next one is due.
 		if _, err := replica.Zones().AddRecord(ctx, ZoneRecord{
 			ZoneID: zid, Name: "www", Type: "A", TTL: 300, RData: "10.0.0.1", Enabled: true,
 		}); err != nil {
@@ -972,11 +875,6 @@ func TestImportBundleDropsRecordsAZoneNoLongerHolds(t *testing.T) {
 		if len(recs) != 0 {
 			t.Fatalf("the forwarder zone still holds %d records: %+v", len(recs), recs)
 		}
-		// And the transfer state goes with them. If the main turns the zone
-		// back into a primary, the replica has to transfer it again — with a
-		// serial left standing, the comparison says it is already level and
-		// the AXFR never runs; with a refreshed_at left standing, it is not
-		// even due.
 		z, err = replica.Zones().Zone(ctx, zid)
 		if err != nil {
 			t.Fatal(err)
@@ -988,10 +886,6 @@ func TestImportBundleDropsRecordsAZoneNoLongerHolds(t *testing.T) {
 	})
 }
 
-// TestBundleCarriesClassesAndPools is round two's §3.3 on the sync path:
-// classes travel under the main's ids and land before any pool names one, a
-// scope's pools travel inline under theirs, a class the main dropped is
-// pruned, and a pool naming a class the bundle lacks refuses the bundle whole.
 func TestBundleCarriesClassesAndPools(t *testing.T) {
 	forEachDriverPair(t, func(t *testing.T, main, replica Store) {
 		ctx := t.Context()
@@ -1035,10 +929,6 @@ func TestBundleCarriesClassesAndPools(t *testing.T) {
 		if err := replica.ImportBundle(ctx, wire); err != nil {
 			t.Fatal(err)
 		}
-		// created_at is the replica row's own: the upsert keeps it on a row
-		// that already stands, and the shared postgres database may hold a
-		// class or a scope under this id from an earlier test. Everything
-		// else is the main's.
 		classAsReplicaHolds := func(got Class) Class {
 			w := wantClass
 			w.CreatedAt = got.CreatedAt
@@ -1057,8 +947,6 @@ func TestBundleCarriesClassesAndPools(t *testing.T) {
 		}
 
 		// A class the replica holds and the bundle does not: the prune's.
-		// Added after the first import, so the advanced sequence gives it an
-		// id the main's class cannot share.
 		stale, err := replica.DHCP().AddClass(ctx, Class{Name: f.group + "-stale", Matchers: []string{"mac:aa"}})
 		if err != nil {
 			t.Fatal(err)

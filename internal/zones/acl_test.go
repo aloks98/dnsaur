@@ -33,14 +33,7 @@ func TestParseACL(t *testing.T) {
 		// A bare v4-mapped address names one host unambiguously, so it is
 		// unmapped to that host's canonical spelling rather than rejected.
 		{name: "v4-mapped bare address unmaps to its IPv4 spelling", in: "::ffff:10.0.0.5", want: []string{"10.0.0.5"}},
-		// A v4-mapped *prefix* is refused rather than silently rewritten:
-		// ::ffff:10.0.0.0/120 and 10.0.0.0/24 are the same range in two
-		// spellings, and unmapping one into the other would mean the value
-		// read back is not the value written.
 		{name: "v4-mapped prefix is refused, not silently rewritten", in: "::ffff:10.0.0.0/120", wantErr: true},
-		// An explicit /128 on a mapped address takes the same prefix branch
-		// as any other CIDR, so it must be refused too, not treated as the
-		// bare-address case above.
 		{name: "v4-mapped /128 prefix is refused too", in: "::ffff:10.0.0.5/128", wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -62,9 +55,6 @@ func TestParseACL(t *testing.T) {
 					t.Errorf("entry %d = %q, want %q", i, one, w)
 				}
 			}
-			// ValidateACL must agree with ParseACL on every input, or the
-			// write-time check and the request-time parse disagree about what
-			// is storable — which is a zone that saves and never matches.
 			if err := zones.ValidateACL(tc.in); err != nil {
 				t.Errorf("ValidateACL(%q) = %v, want nil", tc.in, err)
 			}
@@ -101,12 +91,6 @@ func TestFormatACLRoundTrips(t *testing.T) {
 	}
 }
 
-// A v4-mapped bare address must round-trip through its unmapped spelling
-// exactly once — format(parse(s)) already differs from s here, and the bug
-// this guards against is format(parse(format(parse(s)))) differing from
-// format(parse(s)) too, which is what happened when the CIDR branch left a
-// mapped /128 unmapped while the address branch did not: two entry points
-// for the same value, only one of which normalised it.
 func TestFormatACLRoundTripsAV4MappedAddress(t *testing.T) {
 	es, err := zones.ParseACL("::ffff:10.0.0.5")
 	if err != nil {
@@ -159,9 +143,8 @@ func TestACLAllows(t *testing.T) {
 		{name: "wrong key, address out of range", peer: "10.0.1.5", key: "other.", want: false},
 		{name: "right key, address out of range", peer: "10.0.1.5", key: "ns2.", want: true},
 		{name: "key match is case insensitive", peer: "10.0.1.5", key: "NS2.", want: true},
-		// The v4-mapped form is what a dual-stack listener hands back, and a
-		// mapped address does not match a v4 prefix. Unmapping is done here so
-		// no caller can forget it.
+		// The v4-mapped form is what a dual-stack listener hands back, and a mapped
+		// address does not match a v4 prefix.
 		{name: "v4-mapped peer still matches a v4 prefix", peer: "::ffff:10.0.0.5", want: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

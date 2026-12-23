@@ -1,12 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// End-to-end smoke test against the REAL embedded build: webServer below
-// builds the actual Go binary (embedding whatever's currently in
-// web/dist/, so `pnpm build` first if you want it to reflect current
-// source) and runs it on loopback ports distinct from the documented dev
-// workflow (127.0.0.1:5280 Vite + 127.0.0.1:8380 dnsaur, see
-// web/README.md) so this can run alongside a `pnpm dev` session without
-// port collisions. See e2e/run-server.sh for exactly what it starts.
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false, // a single spec against a single, stateful server

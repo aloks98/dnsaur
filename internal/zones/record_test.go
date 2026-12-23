@@ -27,12 +27,6 @@ func buildA(t *testing.T, name string) (store.ZoneRecord, error) {
 	}, nil, 0, false)
 }
 
-// A record name is written into a master file on every export and read back
-// out of one on every import, so a name that does not survive that trip is
-// not a name this zone can hold. Nothing checked it: BuildRecord took
-// whatever dns.NewRR tolerated, which is nearly anything — including an
-// owner beginning ';', where the whole line lexes as a comment and NewRR
-// returns (nil, nil) rather than an error.
 func TestBuildRecordRefusesNamesAMasterFileCannotCarry(t *testing.T) {
 	for _, tc := range []struct{ name, why string }{
 		{";x", "the whole exported line would lex as a comment"},
@@ -70,12 +64,6 @@ func TestBuildRecordKeepsAcceptingOrdinaryNames(t *testing.T) {
 	}
 }
 
-// The zone's SOA lives on the zones row — its serial needs managed
-// increments — so a zone_records row of type SOA is a second SOA that the
-// apex answer ignores and Render writes out beside the real one. One
-// accepted write and the export carries two apex SOAs, which is exactly what
-// Parse rejects: the round trip spec §8 rests on is broken by a record
-// nothing ever serves.
 func TestBuildRecordRefusesSOARows(t *testing.T) {
 	const rdata = "ns.e412.in. hostadmin.e412.in. 1 900 300 604800 900"
 	for _, name := range []string{"@", "sub"} {
@@ -92,12 +80,6 @@ func TestBuildRecordRefusesSOARows(t *testing.T) {
 	}
 }
 
-// An RFC 3597 unknown type is accepted by dns.NewRR and then broken on every
-// path that reads it back: RDataOf stores the whole RR text (RFC3597.String
-// prints CLASS1 where the header prints IN, so the prefix trim is a no-op),
-// rrType cannot map TYPEnnn to a wire type so no query ever matches it, and
-// Render exports the result. Refused at the door instead, with the type in
-// the message.
 func TestBuildRecordRefusesTypesTheServerCannotServe(t *testing.T) {
 	for _, tc := range []struct{ recType, rdata string }{
 		{"TYPE65280", `\# 4 01020304`},
@@ -118,13 +100,9 @@ func TestBuildRecordRefusesTypesTheServerCannotServe(t *testing.T) {
 	}
 }
 
-// A row whose rdata does not parse is skipped at query time and says
-// nothing — the record simply stops existing, and inside a zone that is an
-// authoritative NODATA rather than a lookup that goes elsewhere. Nothing
-// written through BuildRecord can be such a row, but internal/store's
-// local_records migration inserts rows directly, so they are possible. The
-// snapshot build is where one row can be named once per reload instead of
-// silently skipped on every query.
+// A row whose rdata does not parse is skipped at query time and says nothing — the
+// record simply stops existing, and inside a zone that is an authoritative NODATA
+// rather than a lookup that goes elsewhere.
 func TestNewZoneWarnsAboutARowItCannotServe(t *testing.T) {
 	var buf bytes.Buffer
 	prev := slog.Default()
@@ -145,15 +123,8 @@ func TestNewZoneWarnsAboutARowItCannotServe(t *testing.T) {
 	}
 }
 
-// "@" is the zone apex in a master file, and the import path resolves it
-// that way (dns.ZoneParser reads the file under $ORIGIN <zone>.). The hand
-// write read the same token under the root, so `MX 10 @` was stored as the
-// null MX `10 .` (RFC 7505) — a record that means the opposite of what its
-// author typed, and a value the two writers disagreed about.
-//
-// The substitution is miekg's own, not a text replacement: "@" is a name
-// only where the type says it is, so a TXT keeps the one-character string it
-// has always been on both paths.
+// "@" is the zone apex in a master file, and the import path resolves it that way
+// (dns.ZoneParser reads the file under $ORIGIN <zone>.).
 func TestBuildRecordReadsBareAtAsTheApex(t *testing.T) {
 	for _, tc := range []struct{ what, recType, raw, want string }{
 		{"MX exchange", "MX", "10 @", "10 e412.in."},
@@ -176,9 +147,6 @@ func TestBuildRecordReadsBareAtAsTheApex(t *testing.T) {
 			if rec.RData != tc.want {
 				t.Errorf("stored %q, want %q", rec.RData, tc.want)
 			}
-			// Whatever is stored is read back by the resolver through ToRR,
-			// under no origin — so the stored spelling has to carry its own
-			// meaning with no origin to lean on.
 			if _, err := zones.ToRR(zones.RecordFQDN("e412.in", rec.Name), rec); err != nil {
 				t.Errorf("stored rdata %q does not parse back: %v", rec.RData, err)
 			}

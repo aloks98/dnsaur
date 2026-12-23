@@ -1,7 +1,5 @@
 -- +goose Up
--- DHCP round two: client classes, and a list of pools per scope in place of
--- the one pool_start/pool_end pair. See
--- docs/superpowers/specs/2026-09-25-dhcp-classes-design.md sections 2 and 3.
+-- Add client classes and replace each scope's single range with ordered pools.
 
 CREATE TABLE dhcp_classes (
   id BIGSERIAL PRIMARY KEY,

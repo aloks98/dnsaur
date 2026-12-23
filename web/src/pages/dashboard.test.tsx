@@ -16,12 +16,8 @@ import { LIVE_TAIL_CAP } from "../hooks/use-queries";
 import type { QueryEntry, TimelineBucket } from "../api/types";
 import { Dashboard } from "./dashboard";
 
-// ECharts (which rnui's BarChart wraps) needs a real 2D canvas context,
-// which jsdom does not provide. Stub BarChart with a plain div that exposes
-// the props the design actually depends on — the categories, each series'
-// data/stack/colour/corner radius, and the merged ECharts `option` — so this
-// file can assert the *contract* with the chart library without depending on
-// its internals. pages/dashboard-chart.test.tsx mounts the real one.
+// ECharts (which rnui's BarChart wraps) needs a real 2D canvas context, which jsdom
+// does not provide.
 interface MockSeries {
   name: string;
   data: number[];
@@ -89,12 +85,7 @@ function chart(): HTMLElement {
   return screen.getByTestId("timeline-chart");
 }
 
-/**
- * The three bands, named as the page names them. Sentence case in the DOM,
- * uppercased by CSS in the legend — the same rule the chrome follows, and
- * the reason ECharts' own tooltip (which `text-transform` can't reach) is
- * still readable.
- */
+/** The three bands, named as the page names them. */
 const SERVED = "Forwarded + cached";
 const BLOCKED = "Blocked";
 const OTHER = "Authoritative + error";
@@ -160,11 +151,7 @@ function liveRow(domain: string): HTMLElement {
 
 // --- 1. stat strip -----------------------------------------------------------
 
-/**
- * The StatCard whose title reads `title`, as its outermost Card element.
- * Scoped to the strip's own region: "Blocked" is a stat title *and* a chart
- * legend label, and the two are different things.
- */
+/** The StatCard whose title reads `title`, as its outermost Card element. */
 function statCard(title: string): HTMLElement {
   const strip = screen.getByRole("region", { name: /^query stats/i });
   const card = within(strip).getByText(title).closest('[data-slot="card"]');
@@ -188,11 +175,6 @@ test("the stat strip shows total, blocked %, cache hit rate and client IPs", asy
   expect(statCard("Client IPs seen")).toHaveTextContent("12");
 });
 
-// Every one of these is a question the strip has been asked, and every
-// answer is a real property of the API rather than a caption: `total` sums
-// *every* decision (so it exceeds blocked + cached + forwarded), `cached`
-// is cached + stale in the same handler, and `clients` counts distinct
-// client_ip values — an unregistered device still counts.
 test("each stat says what it actually counts", async () => {
   renderWithProviders(<Dashboard />);
 
@@ -203,10 +185,7 @@ test("each stat says what it actually counts", async () => {
   expect(statCard("Client IPs seen")).toHaveTextContent("distinct client_ip, not client rows");
 });
 
-// rnui's StatCard is built on Card, and Card brings a card's chrome. In a
-// page made of nothing but hairlines that chrome is the one thing that must
-// not appear — a ring around every cell turns the strip into four floating
-// tiles, and `bg-card` is a visibly different surface from the page.
+// rnui's StatCard is built on Card, and Card brings a card's chrome.
 test("the stat cells keep the grid's hairlines and none of Card's own chrome", async () => {
   renderWithProviders(<Dashboard />);
   await screen.findByText("1,000");
@@ -221,10 +200,6 @@ test("the stat cells keep the grid's hairlines and none of Card's own chrome", a
   }
 });
 
-// `total` sums *every* decision the resolver writes — authoritative and
-// error included — so blocked + cached + forwarded is legitimately less
-// than it, and nothing on this page may derive an "allowed" count by
-// subtraction.
 test("percentages divide by the reported total, never by a derived remainder", async () => {
   server.use(
     http.get("/api/v1/stats/overview", () =>
@@ -318,10 +293,6 @@ test("the chart stacks three bands bottom-up, in square bars", async () => {
   }
 });
 
-// The third band is why this changed: `error` used to be buried under the
-// same colour as a cache hit, so an upstream outage looked like traffic.
-// The three bands still have to partition `total` exactly — the strip above
-// sums every decision, and a chart that doesn't add up to it is lying.
 test("errors and authoritative answers get their own band, and the three still total the strip", async () => {
   server.use(
     http.get("/api/v1/stats/overview", () =>
@@ -347,10 +318,6 @@ test("errors and authoritative answers get their own band, and the three still t
   expect(screen.getByRole("figure", { name: /24 queries/ })).toBeInTheDocument();
 });
 
-// The remainder band is deliberately "everything the bucket contained that
-// the other two didn't claim", not a hardcoded {authoritative, error}: a
-// decision the resolver grows later must show up somewhere rather than
-// being silently dropped out of a chart that claims to total the strip.
 test("a decision the page has never heard of still lands in a band", async () => {
   server.use(
     http.get("/api/v1/stats/timeline", () =>
@@ -366,10 +333,6 @@ test("a decision the page has never heard of still lands in a band", async () =>
   expect(screen.getByText(`${SERVED}: 4`)).toBeInTheDocument();
 });
 
-// /stats/timeline emits a row only for hours that had traffic and never
-// zero-fills, so plotting rows in arrival order drew 23:00 immediately
-// beside 07:00 at equal width — a quiet night reading as continuous
-// traffic. The missing hours are synthesised, and the section says so.
 test("hours with no traffic are synthesised as zeroes so the axis stays continuous", async () => {
   server.use(
     http.get("/api/v1/stats/timeline", () =>
@@ -396,11 +359,6 @@ function categories(): string[] {
   return chartOption<{ xAxis: { data: string[] } }>().xAxis.data;
 }
 
-// `from` is a raw unix second (`now - hours`) compared against hour-aligned
-// bucket starts, so the server drops the partially covered oldest hour whole
-// (ui-contract §4). An axis that starts at `floor(now − hours)` therefore
-// always opens on an hour the API cannot report — a fabricated zero at the
-// left edge of every window.
 test("the axis starts at the oldest hour the server can actually report", async () => {
   server.use(
     http.get("/api/v1/stats/timeline", () =>
@@ -415,9 +373,6 @@ test("the axis starts at the oldest hour the server can actually report", async 
   expect(chart().getAttribute("data-buckets")).toBe("24");
 });
 
-// 7d is 168 hourly bars. A date-only label gives all 24 of a day's bars the
-// same category, so neither the axis nor ECharts' own tooltip can say which
-// hour a bar is.
 test("a multi-day window labels each bar with its hour, not just its date", async () => {
   server.use(
     http.get("/api/v1/stats/timeline", () =>
@@ -451,8 +406,6 @@ test("the header names the real granularity, admits the lag, and legends all thr
   await screen.findByTestId("timeline-chart");
 
   // The design says "15-min"; the endpoint only ever produces hour buckets.
-  // And these bars are written from the log's batched flush, so the newest
-  // minute is on the live feed below before it is up here.
   expect(screen.getByText("hourly buckets · stats lag the log by up to 60s")).toBeInTheDocument();
   expect(screen.queryByText(/15-min/i)).not.toBeInTheDocument();
 
@@ -469,9 +422,6 @@ test("the header names the real granularity, admits the lag, and legends all thr
 test("the chart carries a text alternative naming all three totals", async () => {
   renderWithProviders(<Dashboard />);
 
-  // Default fixture: 5 buckets × {authoritative:120, blocked:30, cached:90,
-  // forwarded:40, stale:5} — 135 served, 30 blocked and 120 unrecognised
-  // per bucket.
   const figure = await screen.findByRole("figure");
   expect(figure).toHaveAccessibleName(/675 forwarded or cached/);
   expect(figure).toHaveAccessibleName(/150 blocked/);
@@ -491,12 +441,6 @@ test("an empty window draws no chart at all, rather than a flat fabricated axis"
 
 // --- chart colours -----------------------------------------------------------
 
-// Canvas2D cannot resolve CSS custom properties: zrender hands series colours
-// straight to the canvas painter, where "var(--chart-blocked)" throws a
-// SyntaxError out of a layout effect and the ErrorBoundary replaces the whole
-// page with "Something went wrong". test/setup.ts rejects the same values a
-// real browser does; dashboard-chart.test.tsx guards the crash end to end,
-// and this pins the contract that prevents it.
 test("every colour the chart is given is resolved, never a raw var() reference", async () => {
   renderWithProviders(<Dashboard />);
   await screen.findByTestId("timeline-chart");
@@ -639,9 +583,6 @@ test("each row shows time, domain, type, client, decision, upstream and duration
   expect(within(row).getByText("3")).toBeInTheDocument();
 });
 
-// duration_ms is truncated whole milliseconds, so a cache hit answered in
-// 180µs is logged as 0 — and "0" in a column headed MS claims an
-// instantaneous resolve. lib/query-rows.ts owns that rule for both screens.
 test("a sub-millisecond answer reads <1, never 0", async () => {
   renderWithProviders(<Dashboard />);
   await emitAll(await firstSource(), [
@@ -653,10 +594,6 @@ test("a sub-millisecond answer reads <1, never 0", async () => {
   expect(within(row).queryByText("0")).not.toBeInTheDocument();
 });
 
-// A query row carries `client_id` — the registry entry whose matcher the
-// address hit, or 0 when nothing matched — so a hostname exists only if
-// GET /clients can be asked for it. Anything unresolvable renders an em
-// dash; reverse-DNS or falling back to the IP would be inventing a name.
 test("HOSTNAME resolves through the client registry, and shows an em dash when it can't", async () => {
   server.use(
     http.get("/api/v1/clients", () =>
@@ -681,10 +618,6 @@ test("HOSTNAME resolves through the client registry, and shows an em dash when i
   expect(within(liveRow("unknown.example")).getAllByText("192.168.11.63")).toHaveLength(1);
 });
 
-// A client's name is not validated server-side and may be empty
-// (ui-contract §3.4 — the Add-client form allows it too). An empty string in
-// the lookup map is a hit, so `?? EM_DASH` never fires and the cell renders
-// blank, which reads as a broken table rather than as "no name".
 test("a client with no name still renders an em dash, not an empty cell", async () => {
   server.use(
     http.get("/api/v1/clients", () =>
@@ -717,8 +650,6 @@ test("a top client with no name falls back to its address", async () => {
 });
 
 // The decision vocabulary is the resolver's (internal/dnssrv/pipeline.go).
-// There is no `allowed` — no such decision exists — so nothing here may
-// invent one.
 test("each decision gets its own tone, and blocked/error are the loud ones", async () => {
   renderWithProviders(<Dashboard />);
   const source = await firstSource();
@@ -741,9 +672,6 @@ test("each decision gets its own tone, and blocked/error are the loud ones", asy
   expect(toneOf("authoritative")).toContain("text-primary");
 });
 
-// There is no rate endpoint; the number is measured from arrivals on the
-// stream. Showing one computed over the first second of uptime would be a
-// number, not a measurement.
 test("the rate readout stays absent until it has watched long enough to mean it", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
 
@@ -775,11 +703,6 @@ function arrivalRate(): number {
   return Number.parseFloat(screen.getByText(/q\/s/i).textContent ?? "");
 }
 
-// Every row on the stream carries `id: 0` — internal/qlog/qlog.go publishes
-// the entry to the SSE hub before the batched insert assigns a primary key
-// (ui-contract §3.1). Detecting "new" rows by id therefore counted the first
-// batch and nothing ever again: `0 <= lastSeenId` for every row after it, so
-// the readout sat at 0.0 q/s under real traffic.
 test("arrivals are counted by identity, so a second batch of id-0 rows still registers", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
 
@@ -789,9 +712,6 @@ test("arrivals are counted by identity, so a second batch of id-0 rows still reg
   act(() => {
     for (let i = 1; i <= 5; i += 1) source.emit(entry({ id: 0, q_name: `first${i}.example` }));
   });
-  // Two advances, not one: the first closes the tail's 100ms coalescing
-  // window so the batch is actually observed, the second lets the rate
-  // timer tick with it recorded — and takes the readout past its warm-up.
   await act(async () => {
     await vi.advanceTimersByTimeAsync(500);
   });
@@ -820,10 +740,8 @@ test("arrivals are counted by identity, so a second batch of id-0 rows still reg
   expect(arrivalRate()).toBeGreaterThan(0);
 });
 
-// The tail is seeded once from GET /queries so the panel isn't empty on a
-// busy instance. Those rows are history that arrived in one lump, not
-// traffic measured over the window — counting them would open every
-// dashboard on a fabricated burst.
+// The tail is seeded once from GET /queries so the panel isn't empty on a busy
+// instance.
 test("the seeded page of history is not counted as arrivals", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   server.use(
@@ -884,9 +802,6 @@ test("the rail asks for six blocked domains and five clients, and bars them prop
   ).not.toContain("text-chart-blocked");
 });
 
-// GET /stats/top?metric=client answers with an IP and nothing else, so a
-// name can only come from the client registry — and only where the registry
-// can actually answer for that address.
 test("a top client resolves to its name only on an exact-IP matcher", async () => {
   server.use(
     http.get("/api/v1/clients", () =>
@@ -909,9 +824,8 @@ test("each rail panel offers a way through to the full list", async () => {
   renderWithProviders(<Dashboard />);
   await screen.findByText("ads.tracker.example");
 
-  // Deep-linked, not just pointed at the screen: the panel counts blocks, so
-  // the log it opens is filtered to blocks. Landing on an unfiltered tail
-  // meant re-picking the filter the panel was already about.
+  // Deep-linked, not just pointed at the screen: the panel counts blocks, so the log
+  // it opens is filtered to blocks.
   expect(
     screen.getByRole("link", { name: /all blocked domains in the query log/i }),
   ).toHaveAttribute("href", "/queries?decision=blocked");
@@ -921,10 +835,6 @@ test("each rail panel offers a way through to the full list", async () => {
   );
 });
 
-// The two panels look identical and count different things:
-// /stats/top?metric=blocked_domain counts blocks only, while metric=client
-// counts every decision that client made. Without the notes the obvious
-// reading — "these are the clients doing the blocked lookups" — is wrong.
 test("each rail panel says which decisions its numbers count", async () => {
   renderWithProviders(<Dashboard />);
   await screen.findByText("ads.tracker.example");
@@ -938,9 +848,6 @@ test("each rail panel says which decisions its numbers count", async () => {
   expect(within(clients).getByText("all decisions")).toBeInTheDocument();
 });
 
-// The fill is a ranking you can read without reading a number, so it has to
-// sit under the label without swallowing it — `--accent` is the theme's own
-// tint surface and half strength keeps the text legible in both modes.
 test("the magnitude fills are the accent wash, not a solid bar", async () => {
   renderWithProviders(<Dashboard />);
   const top = (await screen.findByText("ads.tracker.example")).closest("li")!;
@@ -1005,10 +912,6 @@ test("a top-blocked row reveals Allow and posts the rule", async () => {
   expect(successSpy).toHaveBeenCalledWith("Allowed ads.tracker.example");
 });
 
-// The status map is keyed by domain, so every cell showing that domain
-// confirms the same write — but each cell used to label the confirmation
-// from *its own* action, and the two disagree. Blocking a forwarded live row
-// left the Top-blocked row for the same domain reading "Allowed".
 test("the confirmation names the action that was taken, wherever the domain appears", async () => {
   const user = userEvent.setup();
   server.use(
@@ -1017,9 +920,6 @@ test("the confirmation names the action that was taken, wherever the domain appe
 
   renderWithProviders(<Dashboard />);
   const source = await firstSource();
-  // The same domain the Top-blocked rail already lists, arriving forwarded.
-  // Emitted by hand rather than through emitAll, which waits on a text
-  // match the rail would satisfy on its own.
   act(() => source.emitOpen());
   act(() => source.emit(entry({ id: 0, q_name: "ads.tracker.example" })));
 
@@ -1051,9 +951,8 @@ test("a failed quick action says so and leaves the action available", async () =
   expect(within(row).getByRole("button", { name: "Allow" })).toBeInTheDocument();
 });
 
-// The rail aggregates across every client, so there is nothing to resolve a
-// group from. Writing silently into group 1 meant a rule that reported
-// success and did nothing for anyone outside the default.
+// The rail aggregates across every client, so there is nothing to resolve a group
+// from.
 test("with several groups the quick rule targets the chosen one, not always group 1", async () => {
   const user = userEvent.setup();
   const posted: { groupId: string; body: unknown }[] = [];
@@ -1122,12 +1021,6 @@ test("quick actions are disabled while the group list is unavailable", async () 
 
 // --- 7. polling failures -----------------------------------------------------
 
-// The dashboard polls unprompted forever (use-stats.ts puts a 30s
-// refetchInterval on the overview, the timeline and both top queries).
-// query-core sets status:"error" on a failed *background* refetch even with
-// `data` still in hand, so gating on isError alone made one blipped poll
-// wipe the strip, the chart and the rail — then restore them 30s later, on
-// the app's landing page. Invalidating drives exactly the poll's path.
 test("a failing background poll keeps the strip, the chart and the rail", async () => {
   let failing = false;
   const boom = () => HttpResponse.json({ error: "boom" }, { status: 500 });
@@ -1190,9 +1083,8 @@ test("a failing background poll keeps the strip, the chart and the rail", async 
   expect(screen.queryByText(/couldn't load this list/i)).not.toBeInTheDocument();
 });
 
-// The mirror image: with nothing to keep, the destructive states are still
-// the right answer. `undefined?.length === 0` is false, so an errored first
-// load must never be mistaken for an empty one.
+// The mirror image: with nothing to keep, the destructive states are still the right
+// answer.
 test("a first load that fails shows the destructive states, not the empty ones", async () => {
   server.use(
     http.get("/api/v1/stats/overview", () => HttpResponse.json({ error: "boom" }, { status: 500 })),
@@ -1202,11 +1094,6 @@ test("a first load that fails shows the destructive states, not the empty ones",
 
   const { queryClient } = renderWithProviders(<Dashboard />);
 
-  // Four independent queries, each retried once (lib/query-client.ts sets
-  // `retry: 1`, and react-query backs off ~1s before the retry), so they
-  // reach their error state at four different moments. Waiting for the first
-  // one and then counting the other three synchronously was a race that only
-  // showed up on a loaded machine.
   const settle = { timeout: 10_000 };
   expect(await screen.findByText(/couldn't load stats/i, undefined, settle)).toBeInTheDocument();
   expect(
@@ -1227,12 +1114,7 @@ test("a first load that fails shows the destructive states, not the empty ones",
 
 // --- 8. the chart's own render budget ----------------------------------------
 
-// The live tail commits a batch up to ten times a second. While it was
-// subscribed in the page component, every batch re-rendered the chart with
-// freshly-built `option`/`series` objects; rnui's EChart re-applies an option
-// whose identity changed, and re-applying tears down ECharts' hover state.
-// The visible symptom was the tooltip being eaten on first hover and only
-// working if you hovered again between two commits.
+// The live tail commits a batch up to ten times a second.
 test("live rows arriving never re-render the chart", async () => {
   server.use(
     http.post("/api/v1/groups/1/rules", () => HttpResponse.json({ id: 1 }, { status: 201 })),
@@ -1256,10 +1138,7 @@ test("live rows arriving never re-render the chart", async () => {
   }
   expect(screen.getByText("b2h4.example")).toBeInTheDocument(); // the stream really ran
 
-  // ...and neither does a page-level state change with nothing to do with
-  // the chart. The tail owning its own state is one layer; `memo` plus
-  // stable `series`/`option` identities is the other, and this is the half
-  // that covers everything else that re-renders the page.
+  // ...and neither does a page-level state change with nothing to do with the chart.
   const user = userEvent.setup();
   const railRow = screen.getByText("ads.tracker.example").closest("li")!;
   await user.click(within(railRow).getByRole("button", { name: "Allow" }));
@@ -1296,13 +1175,6 @@ test("a new timeline still re-renders the chart", async () => {
 
 // --- reserved height ---------------------------------------------------------
 
-// A fresh instance sits with no traffic in the window for its first hour, and
-// the hourly stats tables lag the query log by up to a minute — so the
-// loading → empty → populated sequence is *guaranteed* to be watched. Letting
-// the empty message collapse to one line of text shunted LIVE QUERIES, the
-// whole right rail and the bottom rule ~200px up the page and dropped them
-// back the moment the first bucket landed. jsdom has no layout to measure, so
-// what's asserted is the mechanism: every state renders into the same box.
 function plotFrame(): HTMLElement {
   const box = document.querySelector('[data-slot="query-volume-plot"]');
   if (!box) throw new Error("the query volume section rendered no plot frame");

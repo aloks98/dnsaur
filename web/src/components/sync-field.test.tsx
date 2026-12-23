@@ -11,13 +11,6 @@ import type { SyncReplica, SyncStatus } from "../api/types";
 import { rhfName } from "../lib/rhf-name";
 import { SyncField } from "./sync-field";
 
-// The Sync band is wired to settings.tsx's react-hook-form instance through
-// `control`, exactly like the Protocols group — see protocols-field.test.tsx
-// for the same harness and sync-field.tsx for why the band is rendered
-// wholesale rather than as a pair of SettingRow calls.
-//
-// Only two keys are still form fields: pairing writes the peer URL and the
-// secret (POST /sync/follow), and promotion clears them.
 function defaultValues(overrides: Record<string, string> = {}): Record<string, string> {
   return {
     [rhfName("sync.interval_seconds")]: "30",
@@ -155,9 +148,6 @@ test("a main offers no key select and no token box", async () => {
   renderWithProviders(<Harness />);
 
   expect(await screen.findByRole("button", { name: "Add replica" })).toBeInTheDocument();
-  // The main creates its own sync key on the first pairing, so there is
-  // nothing to choose; the pull secret is minted by pairing, so there is
-  // nothing to type.
   expect(screen.queryByLabelText("Sync key")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Token")).not.toBeInTheDocument();
 });
@@ -280,10 +270,8 @@ test("a code the main would not spend is reported where it was typed", async () 
   await userEvent.type(screen.getByLabelText("Pairing code"), "WRNG-CODE");
   await userEvent.click(screen.getByRole("button", { name: "Follow" }));
 
-  // Verbatim from the server: this screen has no better wording for it than
-  // the one the API documents. An alert, and named by both boxes: the press
-  // that failed moved nothing on screen, so a line only a sighted reader
-  // finds is a press that reported nothing.
+  // Verbatim from the server: this screen has no better wording for it than the one
+  // the API documents.
   const error = await screen.findByRole("alert");
   expect(error).toHaveTextContent("the main refused the pairing code");
   expect(screen.getByLabelText("Peer URL")).toHaveAccessibleDescription(
@@ -357,9 +345,6 @@ test("Stop following clears the peer and the token in one settings write", async
 
   await userEvent.click(await screen.findByRole("button", { name: "Stop following" }));
 
-  // One request, both keys: the server applies a map all-or-nothing and
-  // judges a peer being cleared before the token that would otherwise be
-  // refused under it (settingsPhases, internal/api/settings_handlers.go).
   await waitFor(() => expect(body).toEqual({ "sync.peer_url": "", "sync.token": "" }));
 });
 
@@ -380,12 +365,6 @@ test("a replica's Advanced adds the primary DNS override", async () => {
 });
 
 // --- failures -------------------------------------------------------------
-
-// Both of these are one press with no visible result of their own: the
-// replica list is re-read from the server and the promotion shows up as the
-// screen coming back to life. A refusal that only reached the console would
-// read as "nothing happened", which is also what success looks like for a
-// second or two.
 
 test("a refused promotion says so", async () => {
   mockSyncStatus({ role: "replica", peer_url: "https://main.lan" });

@@ -41,13 +41,6 @@ import { StaleDataAlert } from "../components/stale-data-alert";
  * fits the split without turning the page into a second query log. */
 const LIVE_ROWS = 12;
 
-/**
- * One quick rule in flight, or written.
- *
- * The action is stored rather than read off the cell that renders it: the
- * map is keyed by domain, and the same domain can appear in the live table
- * (offering Block) and the Top-blocked rail (offering Allow) at once.
- */
 interface RuleStatus {
   state: "pending" | "done";
   action: "allow" | "block";
@@ -70,16 +63,7 @@ function pct(numerator: number, denominator: number): string {
   return `${Math.round((numerator / denominator) * 100)}%`;
 }
 
-/**
- * The live table's cell padding, and its header cells' full skin.
- *
- * Eight columns at `px-4` spend 256px on gutters alone, which is a lot for
- * a preview panel — but the gutter is what lines the TIME column up with
- * the section heading above it and the rail rows beside it, and a table
- * that starts 4px left of its own title is the kind of thing this design
- * is made of noticing. `truncate` on the headers means a narrow viewport
- * clips them rather than letting them spill into their neighbours.
- */
+/** The live table's cell padding, and its header cells' full skin. */
 const CELL_PAD = "px-4 py-2";
 const HEAD_CELL = `${CELL_PAD} truncate text-left font-normal`;
 
@@ -132,29 +116,6 @@ function Prose({ children }: { children: ReactNode }) {
 
 // --- 1. stat strip -----------------------------------------------------------
 
-/**
- * rnui's StatCard, undressed back down to a grid cell.
- *
- * The component is the right one — title / value / description in one
- * place, one type ramp for all four — but it is built on `Card`, and Card
- * brings a card's chrome with it. In a page made of nothing but hairlines
- * that chrome is exactly the thing that must not appear:
- *
- *   - `ring-1 ring-foreground/10` → `ring-0`. The ring drew a full box
- *     around every cell, so the strip read as four floating tiles instead
- *     of one divided band.
- *   - `bg-card` → `bg-transparent`. `--card` is a distinctly different
- *     surface from `--background` in this theme (#edf4ef vs #f7faf8), and
- *     a tinted strip is a card by another name.
- *   - `py-4` → `py-3`, the band rhythm every other section on the page uses.
- *
- * Radius needs no undoing: Card asks for `rounded-xl`, and rnui derives
- * `--radius-xl` from `--radius`, which this theme pins to 0.
- *
- * The `border-r` divider is the thing the strip actually *is*, so it comes
- * back on here rather than on a wrapper — one hairline between cells, none
- * after the last.
- */
 const STAT_CELL = "border-r border-border bg-transparent py-3 ring-0 last:border-r-0";
 
 function StatStrip({
@@ -215,14 +176,8 @@ function StatStrip({
           />
         </Prose>
       )}
-      {/* The descriptions are not decoration: each one names what its
-          number actually counts, and every one of them is a question this
-          strip has been asked. `total` sums *every* decision the resolver
-          writes (internal/api/queries_handlers.go), so it is legitimately
-          larger than blocked + cached + forwarded; `cached` is
-          cached + stale in the same handler; and `clients` is the number of
-          distinct `client_ip` values seen, not the number of rows in the
-          client registry — an unregistered device still counts. */}
+      {/* The descriptions are not decoration: each one names what its number actually
+          counts, and every one of them is a question this strip has been asked. */}
       <div className="grid grid-cols-2 sm:grid-cols-4">
         <StatCard
           className={STAT_CELL}
@@ -255,17 +210,7 @@ function StatStrip({
 
 // --- 2. query volume ---------------------------------------------------------
 
-// Canvas2D cannot resolve CSS custom properties, and every colour handed to a
-// chart ends up in zrender's canvas painter — for gradients, straight into
-// CanvasGradient.addColorStop, where a real browser answers "var(--chart-1)"
-// with `SyntaxError: ... could not be parsed as a color`. That throws from a
-// layout effect, which React escalates to the nearest ErrorBoundary,
-// replacing the whole dashboard with "Something went wrong". An empty
-// timeline draws no chart at all, so a fresh instance looked healthy and only
-// started crashing once it had served its first query. The tokens' *values*
-// are plain oklch(), which canvas accepts; they just have to be resolved
-// before they get there. test/setup.ts rejects the same values a browser
-// does, so this stays a real guard rather than a comment.
+// Resolve CSS variables before passing colors to the canvas.
 const CHART_TOKENS = {
   blocked: "--chart-blocked",
   resolved: "--chart-resolved",
@@ -277,10 +222,6 @@ const CHART_TOKENS = {
   axis: "--muted-foreground",
 } as const;
 
-// Only reached when no stylesheet has been applied (jsdom under test, an SSR
-// pass): getPropertyValue answers "" for an unknown token, and "" is no more
-// paintable than var(). Mirrors styles/dnsaur-theme.css's own two blocks, so
-// even the fallback path stays theme-correct.
 const CHART_FALLBACKS: Record<Theme, Record<keyof typeof CHART_TOKENS, string>> = {
   light: {
     blocked: "oklch(0.2622 0.0446 157.77)",
@@ -306,14 +247,7 @@ function readColorToken(token: string, fallback: string): string {
   return value === "" || value.includes("var(") ? fallback : value;
 }
 
-/**
- * Resolved, canvas-safe chart colours, re-read on every theme change: light
- * and dark define different values for all four tokens, so one read at mount
- * would leave the chart painted in the previous theme after a toggle. The
- * theme store applies the theme to <html> *before* notifying subscribers
- * (lib/theme.ts), so by the time this recomputes getComputedStyle already
- * reports the new values.
- */
+/** Resolve chart colors again when the theme changes. */
 type ChartColors = Record<keyof typeof CHART_TOKENS, string>;
 
 function useChartColors(): ChartColors {
@@ -338,14 +272,7 @@ const HOUR_SEC = 3600;
  * trips on data the API can actually return. */
 const MAX_BUCKETS = 24 * 8 + 1;
 
-/**
- * The x-axis category for one hourly bucket.
- *
- * Every bucket is an hour, whatever the window — so a multi-day window
- * needs the date *and* the hour. Date-only gave all 24 of a day's bars the
- * same category, which ECharts' tooltip reads verbatim: 24 bars all
- * captioned "Sep 3", with no way to tell which hour was the spike.
- */
+/** The x-axis category for one hourly bucket. */
 function bucketLabel(bucketSec: number, hours: number): string {
   const date = new Date(bucketSec * 1000);
   const clock = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -353,50 +280,20 @@ function bucketLabel(bucketSec: number, hours: number): string {
   return `${date.toLocaleDateString([], { month: "short", day: "numeric" })} ${clock}`;
 }
 
-/**
- * The decisions that make up the bottom band. `forwarded` is a real
- * upstream answer; `cached` and `stale` are the same answer served from
- * memory — the overview endpoint itself reports `cached + stale` as one
- * number (internal/api/queries_handlers.go), and the strip's "cached"
- * description says so.
- */
+/** The decisions that make up the bottom band. */
 const SERVED_DECISIONS = ["forwarded", "cached", "stale"] as const;
 
 /**
- * The three bands, named once for the legend, the ECharts series and the
- * figure's text alternative alike.
- *
- * Sentence case in the source, uppercased by CSS in the legend — the same
- * rule the chrome follows (see components/pause-control.tsx): a screen
- * reader spelling out "L-O-C-A-L" helps nobody, and ECharts' tooltip is
- * outside the reach of the legend's `text-transform` anyway, so the strings
- * have to read as words on their own.
+ * The three bands, named once for the legend, the ECharts series and the figure's
+ * text alternative alike.
  */
 const SERIES_SERVED = "Forwarded + cached";
 const SERIES_BLOCKED = "Blocked";
 const SERIES_OTHER = "Authoritative + error";
 
 /**
- * Timeline buckets → three continuous stacked series.
- *
- * `GET /stats/timeline` returns one entry per hour that had traffic, keyed by
- * a unix-**seconds** hour start, with only the non-zero decisions present —
- * there is no zero-filling on the server. Plotting the rows as they arrive
- * therefore silently *compresses* quiet hours out of the axis: a resolver
- * that served nothing overnight drew 23:00 immediately next to 07:00, at
- * equal width, which reads as continuous traffic. So the missing hours are
- * synthesised here as real zeroes across the whole window, and the section
- * says so in as many words under the chart.
- *
- * The three bands partition `total` exactly, because they have to add up to
- * the same number the strip above reports. Two are named sets of decisions
- * (served, blocked); the third is *everything else the bucket contained* —
- * authoritative answers and errors today, and whatever decision the
- * resolver grows next without this chart quietly dropping it on the floor.
- * Splitting authoritative and error out of the old "Resolved" band is the
- * point of the third series: a failed resolve is not a query dnsaur served,
- * and burying it under the same colour as a cache hit hid every upstream
- * outage.
+ * Fill missing hours in the sparse Unix-seconds timeline before stacking the series.
+ * Keep failures distinct from successful answers.
  */
 function timelineSeries(buckets: TimelineBucket[], hours: number) {
   const byBucket = new Map<number, Record<string, number>>();
@@ -405,11 +302,7 @@ function timelineSeries(buckets: TimelineBucket[], hours: number) {
 
   const nowSec = Math.floor(Date.now() / 1000);
   const lastHour = Math.floor(nowSec / HOUR_SEC) * HOUR_SEC;
-  // The hour *after* the one `now - hours` falls in. `from` is a raw unix
-  // second compared against hour-aligned bucket starts, so the server drops
-  // the partially covered oldest hour whole (ui-contract §4): starting the
-  // axis at that hour put a zero the API can never fill at the left edge of
-  // every window.
+  // The hour *after* the one `now - hours` falls in.
   const firstHour = Math.floor((nowSec - hours * HOUR_SEC) / HOUR_SEC) * HOUR_SEC + HOUR_SEC;
 
   // The axis spans the requested window *and* every bucket the API actually
@@ -446,24 +339,7 @@ function Swatch({ tone, label }: { tone: string; label: string }) {
   );
 }
 
-/**
- * The plot itself, isolated and memoised.
- *
- * The dashboard around this re-renders often and for reasons that have
- * nothing to do with the chart — the live tail commits a batch up to ten
- * times a second, the stats poll lands every 30s. rnui's EChart re-applies
- * its option whenever the object identity changes, and re-applying an
- * option tears down ECharts' hover state: the first hover after a re-render
- * was being eaten, so the tooltip only appeared if you hovered again in the
- * gap between two commits.
- *
- * So: `memo` on value-equal props (two number arrays and a string array, all
- * memoised by the caller; `colors` is memoised on the theme), and `useMemo`
- * on `series` and `option` so their identities survive any re-render that
- * doesn't actually change the picture. The live tail also owns its own state
- * now (see LiveQueries) rather than pushing it through this component's
- * parent, so idle traffic doesn't reach here at all.
- */
+/** The plot itself, isolated and memoised. */
 const VolumeChart = memo(function VolumeChart({
   categories,
   served,
@@ -477,13 +353,8 @@ const VolumeChart = memo(function VolumeChart({
   other: number[];
   colors: ChartColors;
 }) {
-  // Passed explicitly rather than left to BarChart's default series, which
-  // sets itemStyle.borderRadius to [4,4,0,0]. The design has no rounded
-  // anything (--radius is 0 app-wide), and a rounded bar cap is especially
-  // wrong on the *lower* half of a stack, where it notches the segment above.
-  //
-  // Declaration order is stacking order, bottom-up: served, then blocked,
-  // then the remainder — the same order the legend lists them in.
+  // Passed explicitly rather than left to BarChart's default series, which sets
+  // itemStyle.borderRadius to [4,4,0,0].
   const series = useMemo(
     () => [
       {
@@ -557,18 +428,7 @@ const VolumeChart = memo(function VolumeChart({
   );
 });
 
-/**
- * The box every state of this section renders into.
- *
- * A fresh instance sits with no traffic in the window for its first hour,
- * and the stats tables lag the query log by up to a minute — so the
- * loading → empty → populated sequence is *guaranteed* to be watched, not a
- * corner case. Letting the empty message collapse to one line of text
- * shunted LIVE QUERIES, the whole right rail and the bottom rule ~200px up
- * the page and then dropped them back the moment the first bucket landed.
- * So the height is the section's, not the chart's: skeleton, error, empty
- * and plot all fill the same 13rem.
- */
+/** The box every state of this section renders into. */
 function PlotFrame({ children }: { children: ReactNode }) {
   return (
     <div className="px-4 pb-3">
@@ -584,9 +444,7 @@ function PlotFrame({ children }: { children: ReactNode }) {
   );
 }
 
-/** Turns buckets into series once, and wraps the plot in its text
- * alternative. Split out so the memoised chart's array props are computed
- * in a hook rather than inline in a branch. */
+/** Turns buckets into series once, and wraps the plot in its text alternative. */
 function VolumeBody({ buckets, hours }: { buckets: TimelineBucket[]; hours: number }) {
   const colors = useChartColors();
   const { categories, served, blocked, other } = useMemo(
@@ -626,9 +484,8 @@ function QueryVolume({
   if (timeline.isPending) {
     body = <Skeleton className="h-full w-full" />;
   } else if (timeline.data === undefined) {
-    // isPending is already ruled out, so no data means the *first* load
-    // failed — there is genuinely nothing to draw. A background poll that
-    // fails with buckets still cached takes the StaleDataAlert path below.
+    // isPending is already ruled out, so no data means the *first* load failed —
+    // there is genuinely nothing to draw.
     body = (
       <div className="flex h-full flex-col justify-center font-sans">
         <Alert variant="destructive">
@@ -653,12 +510,7 @@ function QueryVolume({
     <section aria-labelledby="query-volume-title" className="border-b border-border">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
         <SectionTitle id="query-volume-title">Query volume</SectionTitle>
-        {/* Two facts, one line. The design said "15-min"; /stats/timeline
-            only ever produces hour buckets, so the label says what the data
-            actually is. And the stats tables are written from the query
-            log's batched flush, so the newest minute of traffic is on the
-            live feed below before it is in these bars — said here rather
-            than left for someone to file as a bug. */}
+        {/* Timeline data is hourly. */}
         <Note>hourly buckets · stats lag the log by up to 60s</Note>
         <div className="ml-auto flex items-center gap-4">
           {/* Listed bottom-up, in stacking order. */}
@@ -690,48 +542,28 @@ const RATE_WINDOW_MS = 30_000;
 const RATE_MIN_OBSERVED_MS = 10_000;
 const RATE_TICK_MS = 1_000;
 
-/**
- * Arrivals per second, measured — there is no endpoint for this.
- *
- * The live tail is the only honest source: count how many rows actually
- * showed up, over how long we've actually been listening. Server-side
- * timestamps can't be used instead, because the buffer is capped at 500 rows
- * and a busy resolver would make "the oldest row I still hold" an ever
- * shorter, ever wronger window.
- *
- * The 1s tick is what lets the number fall back to zero when the stream goes
- * quiet — without it the readout would freeze at whatever the last burst
- * measured. It only re-renders this readout, not the rows beside it.
- */
+/** Arrivals per second, measured — there is no endpoint for this. */
 function useArrivalRate(entries: QueryEntry[]): number | undefined {
   // A lazy state initialiser rather than useRef(Date.now()): useRef evaluates
   // its argument on every render and discards all but the first, so a clock
   // read there is an impurity in render (react(purity)) for a value that is
   // fixed at mount. This one never changes and is never written.
   const [observedFrom] = useState(() => Date.now());
-  // Object identity, not `entry.id`: every row on the stream carries id 0
-  // (ui-contract §3.1 — qlog publishes to the SSE hub before the batched
-  // insert assigns a primary key), so "ids above the last one counted"
-  // matched nothing after the first batch and the readout sat at 0.0 q/s
-  // under real traffic. Each SSE message is its own JSON.parse result, so
-  // identity is unique and the set costs nothing once the ring drops a row.
+  // Streamed rows have ID zero until the batch is stored. Track new arrivals by
+  // object identity.
   const counted = useRef(new WeakSet<QueryEntry>());
   const arrivals = useRef<{ at: number; n: number }[]>([]);
   const [rate, setRate] = useState<number | undefined>(undefined);
 
   useEffect(() => {
-    // `entries` is newest-first and only ever grows at the front, so the run
-    // of uncounted rows there is exactly what arrived. Length can't be used:
-    // it saturates at the buffer cap.
+    // `entries` is newest-first and only ever grows at the front, so the run of
+    // uncounted rows there is exactly what arrived.
     let added = 0;
     for (const entry of entries) {
       if (counted.current.has(entry)) break;
       counted.current.add(entry);
       // The one page of history the tail is seeded with (useLiveTail's
-      // LIVE_TAIL_SEED) comes from the database and carries a real id. It
-      // landed in one lump and was never measured over this window, so
-      // counting it would open every dashboard on a burst that never
-      // happened.
+      // LIVE_TAIL_SEED) comes from the database and carries a real id.
       if (entry.id === 0) added += 1;
     }
     if (added > 0) arrivals.current.push({ at: Date.now(), n: added });
@@ -773,13 +605,6 @@ function LiveQueries({
   quickRuleDisabled: boolean;
   quickRuleDisabledReason: string;
 }) {
-  // The same stream the query log uses — one SSE client for the app, with
-  // its coalescing, its 500-row buffer and its backoff (hooks/use-queries.ts).
-  //
-  // Subscribed *here* rather than in the page: the tail commits a batch up to
-  // ten times a second, and holding it a level higher re-rendered the stat
-  // strip and the chart at that rate for no reason — which is what was eating
-  // the chart's first-hover tooltip. Now idle traffic only touches this panel.
   const { entries, state } = useLiveTail(true);
   const isStreaming = state === "open" || state === "reconnecting";
   const rows = entries.slice(0, LIVE_ROWS);
@@ -906,14 +731,7 @@ function LiveQueries({
   );
 }
 
-/**
- * Quick block/allow, as a hover- and focus-revealed affordance.
- *
- * `opacity-0` rather than `hidden`/`invisible` on purpose: both of those
- * take the control out of the tab order, which would make this
- * mouse-only. Hidden-but-focusable plus `group-focus-within` means it
- * appears the moment a keyboard reaches it.
- */
+/** Quick block/allow, as a hover- and focus-revealed affordance. */
 function QuickRuleAction({
   pattern,
   action,
@@ -930,12 +748,6 @@ function QuickRuleAction({
   onAction: (action: "allow" | "block", pattern: string) => void;
 }) {
   // Confirmation is never hover-gated: the user needs to see that it worked.
-  //
-  // It names the action the *rule* carries, not this cell's own: the status
-  // map is keyed by domain, and a domain can be on screen twice offering
-  // opposite actions — a forwarded live row (Block) and the Top-blocked row
-  // for the same name (Allow). Labelling from the cell made blocking the
-  // first one report "Allowed" on the second.
   if (status?.state === "done") {
     return (
       <span className="shrink-0 text-xs tracking-widest text-primary uppercase">
@@ -977,14 +789,6 @@ function RailPanel({
   className,
 }: {
   title: string;
-  /**
-   * Which decisions this panel's numbers actually count. The two panels
-   * look identical and are not: TOP BLOCKED comes from
-   * `/stats/top?metric=blocked_domain` and counts blocks only, while TOP
-   * CLIENT IPS comes from `metric=client` and counts every decision that
-   * client made. Without the note the obvious reading — "these are the
-   * clients doing the blocked lookups" — is wrong.
-   */
   note: string;
   allTo: string;
   allLabel: string;
@@ -1004,15 +808,6 @@ function RailPanel({
   );
 }
 
-/**
- * One rail row: the label and count sit over an inline proportional bar
- * measuring that row's share of the *largest* value in its own panel.
- *
- * Absolutely positioned behind the text rather than beside it, because the
- * rail is 340px wide and a separate bar column would cost a third of it —
- * and because the ranking is the point: the shape falls away down the panel
- * whether or not you read a single number.
- */
 function RailRow({
   label,
   count,
@@ -1028,9 +823,8 @@ function RailRow({
 }) {
   return (
     <li className="group/row relative flex items-center gap-2 px-3.5 py-2 text-xs">
-      {/* `--accent` is the theme's own tint surface — the mint the design
-          uses for exactly this, a wash under text. Half strength keeps the
-          row's label at full contrast over it in both modes. */}
+      {/* `--accent` is the theme's own tint surface — the mint the design uses for
+          exactly this, a wash under text. */}
       <span
         aria-hidden="true"
         className="absolute inset-y-0 left-0 bg-accent/50"
@@ -1045,9 +839,7 @@ function RailRow({
   );
 }
 
-/** Largest count in the panel — the bar denominator. Never 0 (a panel with
- * rows always has a positive maximum, but a defensive 1 keeps the width
- * finite if the API ever reports a zero count). */
+/** Largest count in the panel — the bar denominator. */
 function maxCount(entries: TopEntry[]): number {
   return Math.max(1, ...entries.map((e) => e.count));
 }
@@ -1066,11 +858,8 @@ function RailBody({
   /** How many rows this panel can hold — the skeleton draws that many. */
   rows: number;
   /**
-   * The height that many rows occupy, so loading → empty → populated never
-   * moves the panel below (or the rule under the rail). A RailRow is exactly
-   * `py-2` plus a `text-xs` line box = 32px, i.e. 8 spacing units per row;
-   * the class has to be a literal for Tailwind to see it, so the caller
-   * spells it out next to its row count.
+   * The height that many rows occupy, so loading → empty → populated never moves the
+   * panel below (or the rule under the rail).
    */
   reserve: string;
   children: (entries: TopEntry[]) => ReactNode;
@@ -1121,30 +910,13 @@ function RailBody({
 }
 
 /**
- * `GET /stats/top?metric=client` answers with an IP and nothing else, so a
- * name has to come from the client registry — and only where the registry
- * can actually answer for that IP. A CIDR matcher ("192.168.1.0/24") covers
- * the address but does not identify the device, and labelling one host with
- * a subnet's name is worse than showing the address it really was.
+ * `GET /stats/top?metric=client` answers with an IP and nothing else, so a name has
+ * to come from the client registry — and only where the registry can actually answer
+ * for that IP.
  */
 /**
- * The live table's HOSTNAME column, and the one column on this page with a
- * caveat worth spelling out.
- *
- * A query row does not carry a hostname. It carries `client_id` — the id of
- * the registry entry whose matcher the client's address hit, or 0 when
- * nothing matched (internal/qlog/qlog.go) — so a name exists only if
- * `GET /clients` can be asked for it. This is therefore a straight id
- * lookup, deliberately *not* the address-matching the rail below has to do:
- * there, `/stats/top?metric=client` hands over an IP and nothing else, so
- * the matcher is all there is to go on. Here the resolver already did the
- * matching and told us the answer.
- *
- * Anything that doesn't resolve — an unregistered client, a registry that
- * hasn't loaded, an entry deleted since the row was logged — renders an em
- * dash. Reverse-DNS, "guess from the IP", or falling back to the address in
- * a column headed HOSTNAME would all be inventing a name for a device
- * dnsaur cannot actually name.
+ * The live table's HOSTNAME column, and the one column on this page with a caveat
+ * worth spelling out.
  */
 function useClientHostnames(): Map<number, string> {
   const clients = useClients();
@@ -1162,15 +934,6 @@ function useClientNames(): Map<string, string> {
     [clients.data],
   );
 }
-
-// --- quick-rule group selector ----------------------------------------------
-// The rail aggregates across every client, so — unlike the query log, where
-// each row names a client and therefore a group — there is nothing here to
-// resolve a group *from*. Writing silently into group 1 once the Filtering
-// page lets users keep several groups meant a rule that reported success and
-// did nothing for anyone outside the default. So the target is picked
-// explicitly, and only surfaces once there is a choice to make (a
-// single-group instance sees no extra control at all).
 
 function RuleGroupStrip({
   groups,
@@ -1219,12 +982,7 @@ export function Dashboard() {
   // A group can be deleted from the Filtering page while this is mounted.
   const selectedGroup = availableGroups.find((g) => g.id === ruleGroupId);
   const effectiveGroupId = selectedGroup?.id ?? DEFAULT_GROUP_ID;
-  // Without the group list there is no picker (it only renders once there's a
-  // choice) and `effectiveGroupId` collapses to DEFAULT_GROUP_ID — so a click
-  // in that window would write into group 1 and toast an unqualified "Blocked
-  // example.com", reinstating exactly the silent default the picker exists to
-  // remove. On a multi-group instance that rule lands somewhere the clicked
-  // domain's clients may never be governed by. Refuse instead of guessing.
+  // Wait for the group list before showing the picker.
   const quickRuleDisabled = groups.isPending || groups.isError;
   const quickRuleDisabledReason = groups.isError
     ? "Couldn't load groups — reload to write rules from here"
@@ -1262,15 +1020,6 @@ export function Dashboard() {
   }
 
   return (
-    // A column that claims the whole content area (the shell drops its
-    // padding for this route — see components/app-shell.tsx), so the split
-    // below can take every pixel left over and its vertical rule can run to
-    // the bottom of the window however few rows there are.
-    //
-    // It owns its own overflow: the shell is h-screen/overflow-hidden so the
-    // query log can size a table to the remaining height, which means a
-    // full-bleed page that outgrows the window has to scroll itself rather
-    // than being clipped.
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto font-mono">
       {/* The design gives the page no visible title — the chrome's own tab
           already says Dashboard — but a page still needs one heading. */}

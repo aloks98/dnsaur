@@ -57,9 +57,7 @@ func TestDoHExchange(t *testing.T) {
 	}
 }
 
-// RFC 8484 §4.1: the ID on the wire is 0, and the caller gets its own ID
-// back. Losing the restore breaks nothing visible until something matches
-// on it, which is exactly why it is asserted here.
+// RFC 8484 §4.1: the ID on the wire is 0, and the caller gets its own ID back.
 func TestDoHZeroesTheWireIDAndRestoresIt(t *testing.T) {
 	cert, pool := certtest.For(t, dohName)
 	addr, rec := startDoH(t, cert, echoReply("10.0.0.2"))
@@ -135,13 +133,8 @@ func TestDoHRejectsAMismatchedCertificate(t *testing.T) {
 	}
 }
 
-// A percent-escape the operator wrote in the path survives to the server as
-// an escape, rather than being decoded into a different resource.
-//
-// The failure this pins is silent: addr.go used to read url.URL.Path, which
-// is *decoded*, so "/a%2Fb" arrived here as "/a/b" and the exchanger asked
-// for a two-segment path the operator never configured. Nothing errors —
-// the server simply answers about a different URL, or 404s.
+// A percent-escape the operator wrote in the path survives to the server as an
+// escape, rather than being decoded into a different resource.
 func TestDoHKeepsAPercentEncodedPath(t *testing.T) {
 	ups, err := ParseUpstreams("https://127.0.0.1/a%2Fb#" + dohName)
 	if err != nil {
@@ -166,13 +159,6 @@ func TestDoHKeepsAPercentEncodedPath(t *testing.T) {
 	}
 }
 
-// A redirect is an error, not a detour.
-//
-// net/http follows a 301/302/303 by reissuing the request as a bodiless GET,
-// so the wire-format query in the POST body is dropped and the upstream
-// answers 400 to a request carrying no question — an error that says "400
-// Bad Request" and nothing about why. RFC 8484 gives a redirect no meaning
-// for a DNS query, so it is reported as itself, naming where it pointed.
 func TestDoHDoesNotFollowARedirect(t *testing.T) {
 	cert, pool := certtest.For(t, dohName)
 	var requests atomic.Int64

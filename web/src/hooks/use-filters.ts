@@ -3,20 +3,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { List, Rule } from "../api/types";
 
-// Canonical filters-domain hooks — lists (used by the dashboard's health
-// strip, the setup wizard's starter blocklists, and the Filtering page's
-// Lists tab) and rules (used by the dashboard/query-log quick block/allow
-// actions and the Filtering page's Rules tab, Task 10).
-//
-// Error handling deliberately lives at the call site, not here — see the
-// "Data layer" section of web/README.md. These hooks stay pure data access
-// so the same hook can be reused by callers that need different handling:
-// deleting a list toasts the list's URL on the Filtering page, while the
-// setup wizard's bulk create reports a partial-failure count instead. A
-// toast in here would be wrong for one of them and duplicated for both.
-// Queries surface their own failures in the component (an inline error
-// state, or a stale-data banner over still-valid data); the only
-// app-global handler is the 401 session recovery in lib/query-client.ts.
 export const filterKeys = {
   lists: ["filters", "lists"] as const,
   /** The common prefix of every groupLists(n) key. react-query matches
@@ -86,23 +72,12 @@ export function useDeleteList() {
   });
 }
 
-/** How long after a 202 to re-read the lists table. POST /filters/refresh
- * only *schedules* the work — internal/filter/refresh.go downloads each
- * list and writes its new last_refreshed/entry_count as it finishes, so
- * there is nothing new to read at the moment the request resolves. A
- * short ladder rather than a single delay: a couple of small, already-warm
- * lists land almost immediately, a cold multi-megabyte one doesn't. */
+/** A 202 starts an asynchronous refresh. Allow time for list status to update. */
 const REFRESH_SETTLE_MS = [1_000, 4_000, 12_000];
 
 /**
- * POST /filters/refresh — fire-and-forget (202), so `onSuccess` fires long
- * before any list row actually changes. Nothing invalidates it for us
- * either: useLists has no refetchInterval and the query client turns
- * refetchOnWindowFocus off (see lib/query-client.ts), so without this the
- * table would keep reading "refreshed 3d ago" straight after a successful
- * manual refresh until the tab remounted and the staleTime elapsed.
- * Re-fetching on a delay is the honest approximation of "tell me when the
- * server is done" that the API doesn't otherwise offer.
+ * POST /filters/refresh — fire-and-forget (202), so `onSuccess` fires long before
+ * any list row actually changes.
  */
 export function useRefreshFilters() {
   const qc = useQueryClient();
@@ -129,16 +104,7 @@ export function useRefreshFilters() {
   });
 }
 
-/**
- * POST /filters/lists/{id}/refresh — one list, downloaded inside the
- * request. It answers 202 like the all-lists refresh, but the work is
- * already done by then and the body is the updated row, so there is nothing
- * to wait out: a plain invalidate reads the new state. That is the whole
- * difference from `useRefreshFilters` and its settle ladder.
- *
- * Only the lists tree is invalidated. A refresh changes what a list holds,
- * never which groups it is assigned to.
- */
+/** POST /filters/lists/{id}/refresh — one list, downloaded inside the request. */
 export function useRefreshList() {
   const qc = useQueryClient();
   return useMutation({
@@ -147,13 +113,7 @@ export function useRefreshList() {
   });
 }
 
-// Rules for a single group. Used by the "why?" drawer (query log) to
-// resolve a QueryEntry's rule_id, and by the Filtering page's Rules tab
-// (Task 10).
-// `enabled` for the query log, which only needs a group's rules once a row
-// is selected — the same escape hatch useQuerySearch offers, and for the
-// same reason: a screen that fetches a ruleset it has no use for pays for it
-// on every mount.
+// Rules for a single group.
 export function useRules(groupId: number, options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: filterKeys.rules(groupId),
@@ -162,10 +122,6 @@ export function useRules(groupId: number, options?: { enabled?: boolean }) {
   });
 }
 
-// groupId travels with each call's variables (rather than being bound at
-// hook-creation time) so one hook instance works for the dashboard/query
-// log's fixed-group quick block/allow actions *and* the Filtering page's
-// multi-group Rules tab (Task 10) alike.
 export function useAddRule() {
   const qc = useQueryClient();
   return useMutation({

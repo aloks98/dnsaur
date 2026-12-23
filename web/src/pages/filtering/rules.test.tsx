@@ -36,9 +36,6 @@ function mockRulesByGroup(rulesByGroup: Record<number, Rule[]>) {
   );
 }
 
-/** Rows are a CSS grid, not a table — scope by the slot the page marks them
- * with, since "block" and "allow" also appear in the filter and form
- * selects above. */
 function rows(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>('[data-slot="rule-row"]'));
 }
@@ -64,9 +61,6 @@ test("loads the default group's rules and shows action, pattern and type", async
   expect(within(row).getByText("literal")).toBeInTheDocument();
 });
 
-// A rule belongs to exactly one group — there are no global rules — so the
-// group selector changes what the whole page is about, not just what it
-// filters.
 test("switching the group loads that group's rules", async () => {
   const user = userEvent.setup();
   mockGroups([group({ id: 1, name: "Default" }), group({ id: 2, name: "Kids" })]);
@@ -146,12 +140,7 @@ test("a successful add clears the pattern but keeps action and regex mode", asyn
   expect(screen.getByRole("switch", { name: /regular expression/i })).toBeChecked();
 });
 
-// The server compiles with Go's regexp, and `new RegExp` is only a stand-in
-// for it. Two constructs Go accepts throw in V8 — inline flags `(?i)` and
-// the `(?P<name>…)` capture spelling — so the pre-flight check was rejecting
-// patterns the resolver would have compiled happily. lib/schemas.ts states
-// the bias: a false accept costs one 400, a false reject silently blocks a
-// legitimate value.
+// The server compiles with Go's regexp, and `new RegExp` is only a stand-in for it.
 test.each([
   ["(?i)ads", "case-insensitive inline flag"],
   ["(?P<sub>ads)\\.example\\.com", "Go's named-capture spelling"],
@@ -233,9 +222,6 @@ test("a regex pattern over 512 characters shows an inline error and never posts"
   expect(posted).toBe(false);
 });
 
-// The pattern's rules change with the switch, so an error already on screen
-// has to be re-judged against the new mode rather than waiting for another
-// submit — `ads(.*` is invalid as a regex and perfectly fine as a literal.
 test("turning the regex switch off clears an error the literal mode accepts", async () => {
   const user = userEvent.setup();
   mockGroups([group()]);
@@ -257,9 +243,6 @@ test("turning the regex switch off clears an error the literal mode accepts", as
   );
 });
 
-// First match wins and the order is not guessable: allow beats block,
-// literal beats regex, and anything here beats a list on the Lists tab.
-// On demand rather than always on screen — you need it once, then know it.
 test("the match-order popover states the order, and that rules outrank lists", async () => {
   const user = userEvent.setup();
   mockGroups([group()]);
@@ -335,9 +318,8 @@ test("deleting a rule asks for confirmation, then DELETEs /filters/rules/{id}", 
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
 });
 
-// An empty rules tab does not mean the group filters nothing — the lists on
-// the neighbouring tab still apply. Saying so is the difference between
-// "nothing is set up" and "nothing is excepted".
+// An empty rules tab does not mean the group filters nothing — the lists on the
+// neighbouring tab still apply.
 test("an empty group says lists still apply, and offers to add a rule", async () => {
   mockGroups([group()]);
   mockRulesByGroup({ 1: [] });
@@ -349,9 +331,6 @@ test("an empty group says lists still apply, and offers to add a rule", async ()
   expect(screen.getAllByRole("button", { name: /^add rule$/i })).toHaveLength(2);
 });
 
-// GRID and FORM_GRID are fixed-pixel column templates inside a shell that is
-// h-screen/overflow-hidden (components/app-shell.tsx), so a narrow viewport
-// clipped the Type and Actions columns with nothing to scroll.
 test("the fixed-width grid sits in a horizontal scroll container", async () => {
   mockGroups([group()]);
   mockRulesByGroup({ 1: [rule()] });

@@ -23,11 +23,6 @@ import {
 } from "../lib/live-tail";
 import { TopNav } from "./top-nav";
 
-// rnui's DropdownMenu is base-ui Menu-driven — under jsdom, opening it via
-// userEvent's full pointerdown→click sequence trips base-ui's outside-click
-// detection and immediately re-closes it (no real geometry to hit-test
-// against). A plain fireEvent.click reliably opens and keeps it open; see
-// pause-control.test.tsx for the same workaround.
 function openGroup(name: RegExp | string): HTMLElement {
   fireEvent.click(screen.getByRole("button", { name }));
   const menu = document.querySelector('[data-slot="dropdown-menu-content"]');
@@ -41,11 +36,9 @@ function tabs(groupLabel: string): HTMLElement {
 }
 
 /**
- * Stands in for the routed page below the chrome: the tail flag is shared
- * module state (lib/live-tail.ts), and the whole point of it is that the
- * shell's toggle moves what the *page* reads. Observing it through the same
- * hook the page uses is how this file asserts that, rather than reaching
- * into the module.
+ * Stands in for the routed page below the chrome: the tail flag is shared module
+ * state (lib/live-tail.ts), and the whole point of it is that the shell's toggle
+ * moves what the *page* reads.
  */
 function TailProbe() {
   const { paused } = useLiveTailPaused();
@@ -74,10 +67,6 @@ function renderTopNav({ route = "/", onOpen = () => {} } = {}) {
   return renderWithProviders(<Harness />, { route });
 }
 
-// useLogout finishes with a hard window.location.assign("/") (see
-// hooks/use-auth.ts for why). jsdom exposes `assign` as a non-configurable
-// own property, so it can't be spied — but `window.location` itself *is*
-// configurable, so swap the whole object for the duration of the test.
 let restoreLocation: (() => void) | null = null;
 
 function stubNavigation() {
@@ -104,9 +93,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// lib/theme.ts is a module-level store, so whatever a previous test in this
-// file toggled to is still in effect here — assert on the flip, not on a
-// fixed starting theme.
 function clickThemeToggle(menu: HTMLElement) {
   const wasDark = document.documentElement.classList.contains("dark");
   fireEvent.click(
@@ -134,10 +120,6 @@ test("row 1 carries the mark, the wordmark and the four nav groups", async () =>
   ).toEqual(["Monitor", "Filtering", "Zones", "System"]);
 });
 
-// Four disclosure chevrons in a row said nothing the marked group and the
-// row of pages under it don't already say, and cost a column of noise at
-// the top of every screen. The bar keeps exactly one, on the blocking cell,
-// where the menu is the only route to the actions.
 test("the group cells carry no disclosure chevron", async () => {
   renderTopNav();
 
@@ -203,8 +185,7 @@ test("a deep Filtering route lights its group and its own tab", async () => {
 });
 
 // An unknown path renders pages/not-found.tsx rather than redirecting to the
-// dashboard. That makes "no group is active" a state the chrome now has to
-// hold, instead of a single frame on the way to `/`.
+// dashboard.
 test("an unknown route lights no group and drops the second row entirely", async () => {
   renderTopNav({ route: "/nope/not-a-page" });
 
@@ -259,13 +240,8 @@ test("the search cell opens the command palette", async () => {
   expect(onOpen).toHaveBeenCalledTimes(1);
 });
 
-// The shortcut is a key, so it's a <kbd> — rnui's Kbd, not two more
-// characters of label text. The word stays in the accessible name even
-// where the viewport hides it, so the cell never announces as just the key.
-//
-// The glyph follows the platform: the listener has always accepted both
-// modifiers (command-palette.tsx), while the hint claimed ⌘ on machines that
-// have no such key.
+// The shortcut is a key, so it's a <kbd> — rnui's Kbd, not two more characters of
+// label text.
 test("the search cell names itself and shows the platform's shortcut as a Kbd", async () => {
   renderTopNav();
 
@@ -372,10 +348,8 @@ test("the resolver readout names its subject and reports GET /health honestly", 
   expect(screen.getByRole("status")).not.toHaveTextContent(/resolving/i);
 });
 
-// The version is already in the answer this cell polls every 30s, so which
-// build is running is one hover away instead of a question for the log. It
-// stays out of the label: the cell reports liveness, and a version number
-// beside "DNS OK" would be a second fact in a readout the eye skims.
+// The version is already in the answer this cell polls every 30s, so which build is
+// running is one hover away instead of a question for the log.
 test("the resolver readout carries the running version in its tooltip", async () => {
   renderTopNav();
   await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/dns ok/i));
@@ -393,9 +367,6 @@ test("an unreachable resolver says so rather than staying green", async () => {
   expect(screen.getByRole("status")).not.toHaveTextContent(/dns ok/i);
 });
 
-// Being a replica is a state, not a warning (spec §8): it reads as a chip
-// beside the health readout, and the status panel that readout opens is
-// left for the sync facts that actually need fixing.
 test("a replica names the main it follows, and the chip opens the Sync band", async () => {
   server.use(...replicaHandlers("https://adam.dns"));
 
@@ -416,10 +387,7 @@ test("a main carries no chip", async () => {
   expect(screen.queryByRole("link", { name: /^Replica ·/ })).not.toBeInTheDocument();
 });
 
-// Stage 2 parked resolver health in row 2's filled cell for want of a
-// home. Row 2 is the *contextual* row and that cell is its call to action,
-// so health moved up beside blocking — the shell's two "is this thing
-// working" readouts, in one place.
+// Stage 2 parked resolver health in row 2's filled cell for want of a home.
 test("the two health readouts sit together in row 1, and only blocking is filled", async () => {
   renderTopNav();
 
@@ -436,9 +404,8 @@ test("the two health readouts sit together in row 1, and only blocking is filled
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
 
-  // Blocking is row 1's filled cell — it's the control that changes what
-  // dnsaur does. Health beside it is a readout and stays flat text, so the
-  // bar doesn't shout twice.
+  // Blocking is row 1's filled cell — it's the control that changes what dnsaur
+  // does.
   expect(blocking.className).toContain("bg-primary");
   expect(blocking.className).toContain("text-primary-foreground");
   expect(resolver.className).not.toContain("bg-primary");
@@ -448,10 +415,8 @@ test("the two health readouts sit together in row 1, and only blocking is filled
   expect(blocking.className).toContain("uppercase");
 });
 
-// The fill is a claim, so only the states we've actually read from
-// GET /blocking may make it. A paused instance wears the warning tone; a
-// failed read gets no fill at all, which is what stops "I couldn't tell"
-// from looking like the confident "BLOCKING ACTIVE".
+// The fill is a claim, so only the states we've actually read from GET /blocking may
+// make it.
 /** The cell's classes as tokens, so `bg-warning` can't be satisfied by the
  * 10%-opacity wash `bg-warning/10` that this cell used to wear. */
 function classes(el: HTMLElement): string[] {
@@ -467,9 +432,6 @@ test("a paused instance fills warning; an unreadable status fills nothing", asyn
   // A real fill, not a tint.
   expect(classes(paused)).toContain("bg-warning");
   expect(paused.className).not.toContain("bg-primary");
-  // --warning-foreground is rnui's amber *text* tone, not ink for an amber
-  // fill: it measures 2.10:1 on --warning in light and 1.41:1 in dark. The
-  // app's own on-solid-amber token is what clears AA in both modes.
   expect(paused.className).not.toContain("text-warning-foreground");
   expect(classes(paused)).toContain("text-warning-solid-foreground");
   unmount();
@@ -586,9 +548,6 @@ test("the query log's chrome carries one mode readout and the filled tail toggle
   expect(screen.queryByText(/table trails the tail/i)).not.toBeInTheDocument();
 });
 
-// One cell, four states. The previous revision had the shell and the page
-// each rendering their own version of this, so /queries showed four
-// readouts of one piece of state across two rows.
 test("the mode readout collapses filter, pause and stream health into one cell", async () => {
   renderTopNav({ route: "/queries" });
 
@@ -656,18 +615,9 @@ test("no other screen gets the tail cells", async () => {
   expect(screen.queryByRole("status", { name: "Query log" })).not.toBeInTheDocument();
 });
 
-// --- DHCP ------------------------------------------------------------------
-//
-// The one section that is not always there: an instance whose `kea_socket`
-// is empty has no engine and every DHCP route but the status 404s, so the
-// section is dropped whole rather than offered and broken.
-
 test("the DHCP section is absent on a box with no engine", async () => {
   renderTopNav();
 
-  // The default fixture is a box with no engine, so waiting for the group
-  // that *is* always there is what makes this a settled negative rather
-  // than a race with the status fetch.
   await waitFor(() => expect(screen.getByRole("button", { name: "Filtering" })).toBeEnabled());
   expect(screen.queryByRole("button", { name: "DHCP" })).not.toBeInTheDocument();
 });

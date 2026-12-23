@@ -43,9 +43,7 @@ func TestCertProviderServesTheKeypair(t *testing.T) {
 	}
 }
 
-// A renewal replaces the files; the next handshake must serve the new
-// certificate. Without this, renewal silently stops working and DNS fails
-// three months later for a reason that looks nothing like a certificate.
+// A renewal replaces the files; the next handshake must serve the new certificate.
 func TestCertProviderPicksUpARenewal(t *testing.T) {
 	dir := t.TempDir()
 	old, _ := certtest.For(t, "old.test")
@@ -56,9 +54,6 @@ func TestCertProviderPicksUpARenewal(t *testing.T) {
 		t.Fatalf("first load: %v", err)
 	}
 
-	// Replace with a certificate for a different name, and make sure the
-	// mtime actually moves — a same-second write on a coarse filesystem
-	// would make this test pass for the wrong reason.
 	renewed, _ := certtest.For(t, "renewed.test")
 	future := time.Now().Add(2 * time.Second)
 	if err := os.WriteFile(certPath, certtest.EncodeCert(renewed), 0o600); err != nil {
@@ -80,9 +75,7 @@ func TestCertProviderPicksUpARenewal(t *testing.T) {
 	}
 }
 
-// An unreadable key is an error, not a panic and not a silently absent
-// certificate. This is the permissions case from spec §4: certbot writes
-// privkey.pem as 0600 root:root and dnsaur may not be root.
+// An unreadable key is an error, not a panic and not a silently absent certificate.
 func TestCertProviderReportsAnUnreadableKey(t *testing.T) {
 	dir := t.TempDir()
 	cert, _ := certtest.For(t, "x.test")
@@ -108,22 +101,8 @@ func TestCertProviderLeafIsNilBeforeAnyLoad(t *testing.T) {
 	}
 }
 
-// Concurrent handshakes across a live renewal see one certificate or the
-// other, never a torn mixture, and the race detector sees no race.
-//
-// GetCertificate runs on every single handshake, so its locking is on the
-// hottest path this package has — and the rule it follows (take p.mu to
-// swap fields, never across the Stat/LoadX509KeyPair I/O) is the exact rule
-// E1's dot.go broke, as that milestone's one Important finding. Every other
-// test here is sequential and single-goroutine, so -race has no concurrent
-// access to observe in them at all: the suite's green -race runs said
-// nothing whatsoever about this until now.
-//
-// The assertion is deliberately two-sided. The detector catches an
-// unsynchronised field write; the name check catches a synchronised but
-// *torn* one — a keypair stored with the previous load's mtimes, or a Leaf
-// belonging to a different certificate than the one returned — which is
-// invisible to -race because every access would still be under the lock.
+// Concurrent handshakes across a live renewal see one certificate or the other,
+// never a torn mixture, and the race detector sees no race.
 func TestCertProviderIsSafeUnderConcurrentHandshakes(t *testing.T) {
 	const goroutines = 20
 	const reps = 5
@@ -145,10 +124,6 @@ func TestCertProviderIsSafeUnderConcurrentHandshakes(t *testing.T) {
 				for range 50 {
 					got, err := p.GetCertificate(&tls.ClientHelloInfo{})
 					if err != nil {
-						// A mid-write read is allowed to fail — the
-						// replacement below is two non-atomic WriteFiles —
-						// so this is not an assertion, only a bound on what
-						// the failure may be.
 						continue
 					}
 					name := got.Leaf.Subject.CommonName
@@ -156,9 +131,6 @@ func TestCertProviderIsSafeUnderConcurrentHandshakes(t *testing.T) {
 						errs <- fmt.Errorf("served a certificate for %q, which is neither the old nor the new one", name)
 						return
 					}
-					// The Leaf must describe the keypair actually being
-					// served: a swap that stored one and cached the other
-					// would show up here and nowhere else.
 					leaf, err := x509.ParseCertificate(got.Certificate[0])
 					if err != nil {
 						errs <- fmt.Errorf("parsing the served DER: %w", err)
@@ -194,15 +166,8 @@ func TestCertProviderIsSafeUnderConcurrentHandshakes(t *testing.T) {
 	}
 }
 
-// A reload that fails after a successful one keeps serving the certificate
-// that did load.
-//
-// True by construction — `cached` only ever reads p.cert, and no error path
-// nils or overwrites it — but nothing pinned it, and the guarantee is the
-// whole reason certbot's non-atomic replacement is survivable: a handshake
-// landing between the two WriteFiles must not take the listener down. The
-// existing unreadable-key test fails from a cold start, so it never reaches
-// this path at all.
+// A reload that fails after a successful one keeps serving the certificate that did
+// load.
 func TestCertProviderKeepsTheCachedKeypairWhenAReloadFails(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("running as root, which can read a 0000 file")
@@ -239,17 +204,6 @@ func TestCertProviderKeepsTheCachedKeypairWhenAReloadFails(t *testing.T) {
 }
 
 // A renewal reaches a *live* TLS listener, over a real handshake.
-//
-// Every other test here calls GetCertificate directly, so nothing pinned
-// that the seam actually in use — tls.Config.GetCertificate, consulted by
-// crypto/tls during a ClientHello — reaches the provider at all. A
-// tls.Config built with Certificates instead of GetCertificate, or a
-// listener holding a config built once from a snapshot, would serve the
-// boot-time keypair forever and pass every direct-call test in this file.
-//
-// InsecureSkipVerify because the point is *which* certificate the server
-// presents, not whether the client trusts it; the assertion reads the
-// subject off the presented chain, which a wrong certificate cannot satisfy.
 func TestCertProviderRenewalReachesALiveTLSListener(t *testing.T) {
 	dir := t.TempDir()
 	old, _ := certtest.For(t, "old.test")
@@ -307,12 +261,6 @@ func TestCertProviderRenewalReachesALiveTLSListener(t *testing.T) {
 }
 
 // The key's mtime is watched too, not only the certificate's.
-//
-// TestCertProviderPicksUpARenewal rewrites both files and advances the
-// certificate's mtime, so it passes just as well against a provider that
-// only ever stats the certificate. This one holds the certificate's mtime
-// still and moves the key's alone, which is the only arrangement that can
-// tell those two implementations apart.
 func TestCertProviderNoticesAKeyMtimeChangeAlone(t *testing.T) {
 	dir := t.TempDir()
 	old, _ := certtest.For(t, "old.test")

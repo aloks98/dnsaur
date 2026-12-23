@@ -32,11 +32,6 @@ async function fillBasics(dialog: HTMLElement) {
   await userEvent.type(within(dialog).getByLabelText("Pool 1 end"), "192.168.153.99");
 }
 
-// --- the status line -------------------------------------------------------
-//
-// Pure, so every state is asserted as its exact sentence rather than through
-// a render that could only show one of them at a time.
-
 test("the engine line states the version and the pair, or says why it can't", () => {
   expect(engineLine(dhcpStatus(), false)?.text).toBe("Engine 2.6.3 · single");
 
@@ -143,9 +138,6 @@ test("a scope row shows its pool and how much of it the engine has handed out", 
     "href",
     "/dhcp/reservations?scope=1",
   );
-  // rnui's Button over a Link, so base-ui marks it role="button" — it still
-  // navigates, and on a replica it can still say it is disabled, which an
-  // <a> cannot.
   expect(within(scopeRows()[1]).getByRole("button", { name: /add reservation/i })).toHaveAttribute(
     "href",
     "/dhcp/reservations?scope=2",
@@ -273,14 +265,8 @@ test("Client options is a tab of its own, and its fields post with the rest", as
   expect(body?.match_client_id).toBe(false);
 });
 
-// The Options mini-tables are three-column grids, and each row has to put
-// exactly three cells in one — a stray fourth wrapped Remove onto a line of
-// its own. Removing by position is the other half: the field array is
-// addressed by index, so an off-by-one deletes the wrong route.
-// An incomplete Options row used to fail the schema with a message nowhere
-// on screen: Save did nothing, said nothing, and the field it disliked was
-// on the other tab. A row nobody filled in at all is not an error — it is
-// the empty row the + button just added — so it is dropped instead.
+// The Options mini-tables are three-column grids, and each row has to put exactly
+// three cells in one — a stray fourth wrapped Remove onto a line of its own.
 test("an untouched option row is dropped, and a half-filled one says so", async () => {
   let body: Record<string, unknown> | undefined;
   server.use(
@@ -321,9 +307,6 @@ test("an untouched option row is dropped, and a half-filled one says so", async 
   expect(body).toBeUndefined();
 });
 
-// The same rule for the other mini-table, and the tab switch that makes the
-// message reachable: a field the form refused is no use behind a tab the
-// operator is not looking at.
 test("a half-filled route blocks Save and pulls the tab it is on into view", async () => {
   let posted = false;
   server.use(
@@ -409,9 +392,6 @@ test("a replica states whose configuration this is and offers no write", async (
   const row = (await waitFor(() => scopeRows()))[0];
   expect(within(row).getByRole("button", { name: "Edit" })).toBeDisabled();
   expect(within(row).getByRole("button", { name: "Delete" })).toBeDisabled();
-  // Add reservation is a link, and an <a> has no `disabled` — so the state
-  // has to reach the accessibility tree some other way or a screen reader
-  // announces a control that does nothing.
   expect(within(row).getByRole("button", { name: /add reservation/i })).toHaveAttribute(
     "aria-disabled",
     "true",

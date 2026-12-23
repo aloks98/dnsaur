@@ -19,19 +19,8 @@ import (
 	"github.com/aloks98/dnsaur/internal/store"
 )
 
-// DHCP end to end: a main and a replica, both real Apps with a real engine
-// socket each, in one process. The pieces Tasks 1-5 built are all testable on
-// their own, and none of them can catch the thing this file is for — the two
-// boxes disagreeing about the pair they are in. The HA hook needs both Keas
-// to be given the same peer list under the same names, and each dnsaur
-// arrives at that list from a different direction: the main from its registry
-// of replicas, the replica from a setting the main wrote and a bundle carried.
-// A mismatch is two Keas that never find each other, with both configs
-// perfectly valid.
-//
-// Spec: docs/superpowers/specs/2026-09-13-dhcp-design.md — §5.1 (when to
-// render), §5.3 (the DNS list), §6 (the pair from the pairing), §7.1 (leases
-// are read from the engine and never copied between boxes).
+// DHCP end to end: a main and a replica, both real Apps with a real engine socket
+// each, in one process.
 
 // keaFake is a fake kea-dhcp4 on a unix socket: it answers what the manager
 // asks and records every Dhcp4 object it was given.
@@ -104,9 +93,8 @@ func (f *keaFake) last(t *testing.T) map[string]any {
 	return f.configs[len(f.configs)-1]
 }
 
-// refuse makes every config-set from here on come back with why, the way
-// an engine that cannot load a hook library or bind an interface does.
-// Passing "" accepts again.
+// refuse makes every config-set from here on come back with why, the way an engine
+// that cannot load a hook library or bind an interface does.
 func (f *keaFake) refuse(why string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -129,9 +117,6 @@ func dhcpBox(t *testing.T, host string) (*config.Config, *keaFake) {
 }
 
 // dhcpStarted waits for the manager's first discovery, render and poll.
-// App.Start does not: a DNS listener must not wait on an engine that is
-// down, so the start runs on its own goroutine and this is the gate a test
-// asserting about that first render has to pass through.
 func dhcpStarted(t *testing.T, a *App) {
 	t.Helper()
 	select {
@@ -141,9 +126,6 @@ func dhcpStarted(t *testing.T, a *App) {
 	}
 }
 
-// haOf is the high-availability block of a rendered configuration, and nil
-// when the config carries no HA hook at all — which is what a box with no
-// partner renders, and the difference this test turns on.
 func haOf(t *testing.T, cfg map[string]any) map[string]any {
 	t.Helper()
 	hooks, _ := cfg["hooks-libraries"].([]any)
@@ -164,8 +146,6 @@ func haOf(t *testing.T, cfg map[string]any) map[string]any {
 	return nil
 }
 
-// TestDHCPPairRendersFromThePairing is §6 end to end: one pairing, and both
-// boxes render the same two peers under the same names, each naming itself.
 func TestDHCPPairRendersFromThePairing(t *testing.T) {
 	ctx := t.Context()
 	pub := mockDNS(t, answerA("9.9.9.9"))
@@ -185,21 +165,15 @@ func TestDHCPPairRendersFromThePairing(t *testing.T) {
 	replicaID := mustGetSetting(t, replica, "instance.id")
 
 	// Before the pairing: a single box runs plain Kea. Rendered at start,
-	// because that is when Manager.Start renders (§5.1).
+	// because that is when Manager.Start renders.
 	if ha := haOf(t, mainKea.last(t)); ha != nil {
 		t.Fatalf("an unpaired main rendered an HA section: %v", ha)
 	}
 
-	// --- the pairing, over the real listeners, exactly as the Sync band does
-	// it. The DNS override goes in first: it is what the replica renders the
-	// main's peer URL from, and the fixture's peer URL is an HTTP port.
 	mustSetMany(t, replica, map[string]string{"sync.primary_dns": main.DNSAddr()})
 	mustFollow(t, replica, main)
 	token := writeAPIToken(t, main)
 
-	// --- a scope on the main, through the API, which is what renders (§5.1).
-	// The choice of standby is made while that render's input is read, and
-	// published once the engine has taken a configuration carrying it (§6).
 	code, body := apiPost(t, httpURL(t, main)+"/api/v1/dhcp/scopes", token,
 		`{"name":"lan","cidr":"192.168.7.0/24","pools":[{"start":"192.168.7.100",`+
 			`"end":"192.168.7.200"}],"gateway":"192.168.7.1","enabled":true}`)
@@ -219,8 +193,7 @@ func TestDHCPPairRendersFromThePairing(t *testing.T) {
 		t.Fatalf("the main recorded primary %q, want its own instance.id %q", got, mainID)
 	}
 
-	// --- the replica applies the bundle those writes moved, which is the
-	// other trigger of §5.1.
+	// Applying the updated bundle triggers a render on the replica.
 	mustPull(t, replica)
 	if got := mustGetSetting(t, replica, "dhcp.ha_standby"); got != replicaID {
 		t.Fatalf("the replica reads standby %q, want its own id %q — the setting did not travel", got, replicaID)
@@ -254,17 +227,12 @@ func TestDHCPPairRendersFromThePairing(t *testing.T) {
 	if standby["name"] != replicaID || standby["role"] != "standby" {
 		t.Errorf("second peer = %v, want the replica as standby", standby)
 	}
-	// The URLs are each box's own DNS host on dhcp.ha_port, and the two
-	// boxes reach them from opposite directions: the main from its dns_listen
-	// and its registry, the replica from sync.primary_dns and its own
-	// dns_listen.
 	if primary["url"] != "http://127.0.0.1:8000/" || standby["url"] != "http://127.0.0.2:8000/" {
 		t.Errorf("peer urls = %q and %q, want each box's own DNS host on the ha port",
 			primary["url"], standby["url"])
 	}
 
-	// §5.3: both boxes hand out the same two resolvers in the same order,
-	// which is what DHCP-level failover needs from DNS.
+	// Both peers must advertise the same DNS servers in the same order.
 	want := "127.0.0.1, 127.0.0.2"
 	if got := dnsServersOf(t, mainKea.last(t)); got != want {
 		t.Errorf("the main hands out %q, want %q", got, want)
@@ -278,9 +246,6 @@ func TestDHCPPairRendersFromThePairing(t *testing.T) {
 		t.Fatalf("the replica rendered %d subnets, want the main's one", len(subnets))
 	}
 
-	// --- §7.1: dnsaur never copies leases between boxes. Kea's HA does that,
-	// and there is no Kea here — so a lease the main's engine hands out is
-	// invisible on the replica until its own engine serves it.
 	mainKea.serve(dhcp.Lease{
 		IP: "192.168.7.120", MAC: "aa:bb:cc:dd:ee:11", Hostname: "nas",
 		SubnetID: scope.ID, CLTT: 4_000_000_000, ValidLft: 3600,
@@ -309,16 +274,12 @@ func TestDHCPPairRendersFromThePairing(t *testing.T) {
 		t.Fatal("the replica's own poll did not pick the lease up")
 	}
 
-	// --- §10: a replica that is forgotten drops off the pair on the next
-	// render, on both boxes.
+	// A forgotten replica leaves the pair on the next render.
 	code, body = apiSend(t, http.MethodDelete,
 		httpURL(t, main)+"/api/v1/sync/replicas/"+replicaID, token, "")
 	if code != http.StatusNoContent {
 		t.Fatalf("DELETE /sync/replicas/%s = %d %q, want 204", replicaID, code, body)
 	}
-	// No write follows, and none would: Forget is a registry write, which
-	// moves no config_version by design. The lease poll is what notices
-	// (§10), on both boxes.
 	if err := main.dhcp.Poll(ctx); err != nil {
 		t.Fatalf("polling the main after the replica was forgotten: %v", err)
 	}
@@ -328,12 +289,6 @@ func TestDHCPPairRendersFromThePairing(t *testing.T) {
 	if got := mustGetSetting(t, main, "dhcp.ha_standby"); got != "" {
 		t.Fatalf("dhcp.ha_standby is %q after the replica was forgotten, want it cleared", got)
 	}
-	// The other box is not told, and cannot be: Forget revokes the secret
-	// with the entry, so the replica's next pull is a 401 and the cleared
-	// setting never reaches it. It goes on rendering a pair whose partner has
-	// dropped it, which Kea reports as communication-interrupted until the
-	// operator pairs it again or promotes it. That is config sync's rule (§6
-	// of its own design), not something this render can work around.
 	if err := replica.replica.PullOnce(ctx); err == nil {
 		t.Fatal("a forgotten replica pulled; the premise of the line above is gone")
 	}
@@ -341,10 +296,6 @@ func TestDHCPPairRendersFromThePairing(t *testing.T) {
 		t.Errorf("the unpaired main hands out %q, want its own address alone", got)
 	}
 
-	// What the replica can do for itself: a pull the main refused the token
-	// on is this box having been removed from the main's configuration, not
-	// a network hiccup, so its next render drops the pair rather than
-	// heartbeating a partner that has dropped it (§10).
 	if err := replica.dhcp.Poll(ctx); err != nil {
 		t.Fatalf("polling the forgotten replica: %v", err)
 	}
@@ -354,9 +305,6 @@ func TestDHCPPairRendersFromThePairing(t *testing.T) {
 	if got := dnsServersOf(t, replicaKea.last(t)); got != "127.0.0.2" {
 		t.Errorf("the forgotten replica hands out %q, want its own address alone", got)
 	}
-	// And it is the refusal that does it, not a one-way door: a pull that
-	// works again — the operator paired the box back — clears sync.last_error,
-	// and the next render is the pair again.
 	if err := replica.Store().Settings().SetInternal(ctx, "sync.last_error", ""); err != nil {
 		t.Fatalf("clearing sync.last_error: %v", err)
 	}
@@ -368,18 +316,9 @@ func TestDHCPPairRendersFromThePairing(t *testing.T) {
 	}
 }
 
-// TestDHCPRendersOnlyWhatChanged is §5.1's gate, driven through the real
-// settings watcher. Every configuration write wakes that watcher, and most
-// of them are nothing DHCP has an opinion about — a blocking pause is a
-// settings row, and so is a retention day count. A config-set for each of
-// them would have Kea rebuild every subnet and re-read its lease file to
-// arrive at exactly what it was already running.
 func TestDHCPRendersOnlyWhatChanged(t *testing.T) {
 	pub := mockDNS(t, answerA("127.0.0.1"))
 	cfg, kea := dhcpBox(t, "127.0.0.1")
-	// The scope is in the store before the box starts, so the render Start
-	// makes is the one the engine is holding and the hash beside it describes
-	// that configuration rather than nothing.
 	a := newTestAppWith(t, cfg, withUpstreams(pub), withScope(t, store.Scope{
 		Name: "lan", CIDR: "192.168.7.0/24",
 		Pools:   []store.Pool{{Start: "192.168.7.100", End: "192.168.7.200"}},
@@ -390,9 +329,6 @@ func TestDHCPRendersOnlyWhatChanged(t *testing.T) {
 		t.Fatalf("the engine was sent %d configurations at start, want one", got)
 	}
 
-	// write makes a settings write and waits for the watcher's pass over it,
-	// which is what lets the assertion after it be about a pass that has
-	// happened rather than about one that has not started.
 	write := func(what string, values map[string]string) {
 		t.Helper()
 		before := a.settingsPasses.Load()
@@ -426,21 +362,12 @@ func TestDHCPRendersOnlyWhatChanged(t *testing.T) {
 	}
 }
 
-// TestDHCPStandbyIsTheSmallestNonStaleReplica pins §6's choice, which has to
-// be made the same way by a box that has just restarted as by one that has
-// been up for a month: the lexicographically smallest instance.id among the
-// replicas that are not stale. A timestamp would not do — it is not a
-// tie-break two boxes could agree on — and a stale box would leave the
-// primary waiting out max-response-delay on every client before serving it.
 func TestDHCPStandbyIsTheSmallestNonStaleReplica(t *testing.T) {
 	ctx := t.Context()
 	cfg, _ := dhcpBox(t, "127.0.0.1")
 	a := newTestAppWith(t, cfg, withUpstreams(mockDNS(t, answerA("9.9.9.9"))))
 	dhcpStarted(t, a)
 
-	// Three registered boxes. The smallest id of the three is stale, so the
-	// choice is the smaller of the two that are not — which no "first
-	// registered" or "last heard from" rule would land on.
 	fresh := time.Now().UnixMilli()
 	stale := time.Now().Add(-10 * time.Minute).UnixMilli()
 	mustRegister(t, a, map[string]api.Replica{
@@ -459,17 +386,13 @@ func TestDHCPStandbyIsTheSmallestNonStaleReplica(t *testing.T) {
 	if got := in.Peers[1]; got.Name != "BBB" || got.URL != "http://10.0.0.3:8000/" || got.Role != "standby" {
 		t.Fatalf("standby = %+v, want BBB at its own dns_addr host", got)
 	}
-	// Published by the render, not by the read above: the two settings say
-	// "these two boxes are paired", and only an engine that took the
-	// configuration makes that true (§6).
 	if err := a.dhcp.Apply(ctx); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 	if got := mustGetSetting(t, a, "dhcp.ha_standby"); got != "BBB" {
 		t.Fatalf("dhcp.ha_standby = %q, want BBB — the choice has to travel in the bundle", got)
 	}
-	// §5.3: the standby's address is the second resolver every scope hands
-	// out, so the same choice decides that list too.
+	// The standby is the second advertised DNS server.
 	if want := []string{"127.0.0.1", "10.0.0.3"}; !reflect.DeepEqual(in.DNSServers, want) {
 		t.Fatalf("dns servers = %v, want %v", in.DNSServers, want)
 	}
@@ -492,14 +415,6 @@ func TestDHCPStandbyIsTheSmallestNonStaleReplica(t *testing.T) {
 	}
 }
 
-// TestDHCPRefusesAPairWithNoAddressToPairOn is §6's trap, and a box falls
-// into it by changing nothing: dns_listen defaults to ":53", so a main that
-// pairs has no address to put in its own HA peer URL. The renderer refuses
-// the whole configuration rather than handing Kea "http://:8000/", and the
-// message names dns_listen, which the engine's own refusal would not.
-//
-// Refused, not rendered without the pair: a second DHCP server on one segment
-// with no HA between them hands the same pool out twice.
 func TestDHCPRefusesAPairWithNoAddressToPairOn(t *testing.T) {
 	ctx := t.Context()
 	cfg, kea := dhcpBox(t, "127.0.0.1")
@@ -509,8 +424,7 @@ func TestDHCPRefusesAPairWithNoAddressToPairOn(t *testing.T) {
 	}
 	// The default shape: a port and every interface.
 	cfg.DNSListen = []string{":" + port}
-	// The scope names its own resolvers, so the only thing missing from this
-	// render is the peer's host — §5.3's own dead end is a different test.
+	// Explicit DNS servers isolate the missing peer address error.
 	a := newTestAppWith(t, cfg, withUpstreams(mockDNS(t, answerA("9.9.9.9"))), withScope(t, store.Scope{
 		Name: "lan", CIDR: "192.168.7.0/24",
 		Pools:         []store.Pool{{Start: "192.168.7.100", End: "192.168.7.200"}},
@@ -533,9 +447,8 @@ func TestDHCPRefusesAPairWithNoAddressToPairOn(t *testing.T) {
 	if status.Engine != "config rejected" {
 		t.Fatalf("engine = %q (%q), want config rejected", status.Engine, status.Message)
 	}
-	// The message is what the operator acts on, so it names the setting, and
-	// what that setting says now, and an address on this machine that would
-	// do instead. Never a peer's name: those are instance ids.
+	// The message is what the operator acts on, so it names the setting, and what
+	// that setting says now, and an address on this machine that would do instead.
 	if !strings.Contains(status.Message, "dns_listen") {
 		t.Errorf("message = %q, want it to name the setting to fix", status.Message)
 	}
@@ -553,20 +466,11 @@ func TestDHCPRefusesAPairWithNoAddressToPairOn(t *testing.T) {
 		t.Fatalf("the engine was sent %d configurations, want the one from before the pairing — "+
 			"a configuration that cannot be built must never reach it", got)
 	}
-	// And nothing was published for the replica to read: a standby told it is
-	// in a pair whose primary could not build a configuration for it is worse
-	// off than one told nothing (§6).
 	if p, s := mustGetSetting(t, a, "dhcp.ha_primary"), mustGetSetting(t, a, "dhcp.ha_standby"); p != "" || s != "" {
 		t.Errorf("the pair was published as {%q %q} from a render that was refused, want both empty", p, s)
 	}
 }
 
-// TestDHCPStartDoesNotHoldUpTheListeners: Manager.Start is three round trips
-// to a socket that may not be there, and an engine that accepts a connection
-// and then says nothing costs each of them the client's whole timeout. None
-// of that may stand between the process starting and DNS being answered —
-// the resolver is what the LAN cannot do without, and DHCP is the part that
-// degrades quietly (§10).
 func TestDHCPStartDoesNotHoldUpTheListeners(t *testing.T) {
 	cfg, kea := dhcpBox(t, "127.0.0.1")
 	// An engine that reads the command and never answers, which is the one
@@ -586,11 +490,6 @@ func TestDHCPStartDoesNotHoldUpTheListeners(t *testing.T) {
 	}
 }
 
-// TestDHCPReplicaNeedsAnAddressForItsMain is the other half of the hostname
-// rule: a peer URL is a name an operator typed for a browser, and it goes
-// into a peer URL Kea dials and an option 6 list clients are handed, neither
-// of which takes one. sync.primary_dns is the answer, and until it is set the
-// box renders no pair rather than one built on a name.
 func TestDHCPReplicaNeedsAnAddressForItsMain(t *testing.T) {
 	ctx := t.Context()
 	cfg, _ := dhcpBox(t, "127.0.0.2")
@@ -624,11 +523,7 @@ func TestDHCPReplicaNeedsAnAddressForItsMain(t *testing.T) {
 	}
 }
 
-// mustRegister writes the main's replica registry by hand. Pairing is the
-// only way in through the front door and it stamps last_seen as now, so a
-// stale entry — which is half of what §6's choice is about — cannot be made
-// any other way. DHCP is the other half and is stamped from the version
-// probe, so an entry meant to be eligible has to say so here.
+// mustRegister writes the main's replica registry by hand.
 func mustRegister(t *testing.T, a *App, replicas map[string]api.Replica) {
 	t.Helper()
 	raw, err := json.Marshal(replicas)
@@ -680,12 +575,6 @@ func domainOf(t *testing.T, cfg map[string]any) string {
 	return optionOf(t, cfg, "domain-name")
 }
 
-// TestDHCPWriteDoesNotWaitOutAHungEngine: the write has committed by the
-// time the render is sent, and the answer never depends on what the engine
-// says about it (§5.1). So the render is the one thing that must not hold
-// the request open — an engine that accepts a connection and then says
-// nothing costs the whole ceiling, and forty seconds of it is a dashboard
-// that looks broken while the scope it is asking about is already stored.
 func TestDHCPWriteDoesNotWaitOutAHungEngine(t *testing.T) {
 	cfg, kea := dhcpBox(t, "127.0.0.1")
 	a := newTestAppWith(t, cfg, withUpstreams(mockDNS(t, answerA("9.9.9.9"))))
@@ -712,13 +601,6 @@ func TestDHCPWriteDoesNotWaitOutAHungEngine(t *testing.T) {
 	}
 }
 
-// TestDHCPPublishesThePairOnlyFromAnAcceptedRender is §6's ordering, and the
-// one thing dhcp.ha_standby means: the standby is in a pair whose primary is
-// serving it. The choice used to be written while the input was still being
-// read — before anything had tried to build a configuration out of it, let
-// alone send one — so a main whose own render was refused had already told
-// its replica they were paired, and Kea on the replica spent its time
-// heartbeating a partner that was running a configuration without it.
 func TestDHCPPublishesThePairOnlyFromAnAcceptedRender(t *testing.T) {
 	ctx := t.Context()
 	cfg, kea := dhcpBox(t, "127.0.0.1")
@@ -760,18 +642,6 @@ func TestDHCPPublishesThePairOnlyFromAnAcceptedRender(t *testing.T) {
 	}
 }
 
-// TestDHCPPairConvergesOnTheLeasePoll is §6 and §10 together: a replica that
-// pairs, is forgotten or goes stale changes the pair on both boxes, and none
-// of those three writes a setting. The registry is deliberately written
-// without moving config_version — a registration arrives from every replica
-// every interval, and bumping the version for each would have every box
-// fetch a bundle every interval — so the settings watcher never wakes, no
-// handler runs, and nothing else would ever notice. The lease poll is what
-// notices: it already reads the render input to build its table, so the
-// render is one comparison away.
-//
-// Without it the pair converges only when an operator makes an unrelated
-// write or presses Apply again, which is a pair that exists on one box.
 func TestDHCPPairConvergesOnTheLeasePoll(t *testing.T) {
 	ctx := t.Context()
 	pub := mockDNS(t, answerA("9.9.9.9"))
@@ -809,8 +679,7 @@ func TestDHCPPairConvergesOnTheLeasePoll(t *testing.T) {
 		t.Errorf("dhcp.ha_standby = %q after the poll rendered the pair, want BBB", got)
 	}
 
-	// And the same poll does not re-send what the engine is already running:
-	// §5.1's gate is the whole reason the poll can be the convergence loop.
+	// An unchanged poll must not resend the active configuration.
 	before := kea.renders()
 	if err := a.dhcp.Poll(ctx); err != nil {
 		t.Fatalf("Poll with nothing changed: %v", err)
@@ -835,16 +704,6 @@ func TestDHCPPairConvergesOnTheLeasePoll(t *testing.T) {
 	}
 }
 
-// TestDHCPStandbyMustRunAnEngine is §6's other requirement of a standby, and
-// the one nothing on the main can see for itself: a replica is a box that
-// follows this one's configuration, and whether it also runs a DHCP engine
-// is a bootstrap key on that box. Named as the standby without one, Kea is
-// handed a hot-standby pair whose partner answers nothing — and the primary
-// waits out max-response-delay for it on every client before serving them
-// itself, which is strictly worse than the single box it would otherwise be.
-//
-// The version probe is the only thing the main ever hears from a replica, so
-// it is what carries the answer.
 func TestDHCPStandbyMustRunAnEngine(t *testing.T) {
 	ctx := t.Context()
 	pub := mockDNS(t, answerA("9.9.9.9"))

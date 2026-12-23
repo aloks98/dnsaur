@@ -84,9 +84,6 @@ async function openCreateRow(user: ReturnType<typeof userEvent.setup>) {
 
 afterEach(() => vi.restoreAllMocks());
 
-// The screen's central display decision: four secrets are not left sitting
-// in plain sight, and only one can be open at a time — revealing the second
-// row closes the first, so a screen share never accumulates them.
 test("secrets are masked at rest and the eye reveals one row at a time", async () => {
   const user = userEvent.setup();
   mockKeys([
@@ -120,9 +117,6 @@ test("secrets are masked at rest and the eye reveals one row at a time", async (
   expect(within(rows()[1]).getByText(MASK)).toBeInTheDocument();
 });
 
-// Copying is the common task (the secret has to be pasted into the peer's
-// config verbatim); reading it aloud is the exception. So Copy is always
-// available and does NOT reveal — the row stays masked through the click.
 test("Copy puts the real secret on the clipboard while the row stays masked", async () => {
   const user = userEvent.setup();
   const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve());
@@ -139,10 +133,7 @@ test("Copy puts the real secret on the clipboard while the row stays masked", as
   expect(screen.queryByText(SECRET_256)).not.toBeInTheDocument();
 });
 
-// Generating is the default path — a hand-typed secret is usually a weak
-// one. What matters is that the value the admin was shown is the value that
-// reaches the server: the field is the record of what was generated, and
-// anything else would put a key on the peer that dnsaur never stored.
+// Generating is the default path — a hand-typed secret is usually a weak one.
 test("the create row posts the generated secret exactly as displayed", async () => {
   const user = userEvent.setup();
   let body: unknown;
@@ -176,12 +167,8 @@ test("the create row posts the generated secret exactly as displayed", async () 
   );
 });
 
-// The mismatch this screen exists on top of: the API's algorithm values are
-// miekg's constants and carry a trailing dot; the design shows them without
-// one. If the select's values were the *displayed* strings, no fetched key
-// would ever match an option — the control would show the first algorithm
-// instead, and saving an untouched row would silently rewrite hmac-sha512 to
-// hmac-sha1.
+// The mismatch this screen exists on top of: the API's algorithm values are miekg's
+// constants and carry a trailing dot; the design shows them without one.
 test("the algorithm select round-trips a fetched value rather than rewriting it", async () => {
   const user = userEvent.setup();
   let body: unknown;
@@ -273,10 +260,6 @@ test("the delete confirm can be cancelled and nothing is sent", async () => {
   expect(deleted).toBe(false);
 });
 
-// The server canonicalises every name it is given (lowercase, trailing dot
-// — normalizeTSIGName in tsigkeys_handlers.go), and the key has to match the
-// name the peer signs with. Saying so while it is being typed is cheaper
-// than showing a row that doesn't look like what was entered.
 test("the create row shows what the typed name will be saved as", async () => {
   const user = userEvent.setup();
   mockKeys([]);
@@ -290,10 +273,6 @@ test("the create row shows what the typed name will be saved as", async () => {
   expect(await screen.findByText("Saved as xfer.e412.in.")).toBeInTheDocument();
 });
 
-// The other half of the create row's secret story: generate is the default,
-// and "Paste an existing secret" is the deliberate departure from it —
-// which has to clear the generated value, or the field silently keeps a
-// secret the peer has never heard of.
 test("switching to paste clears the generated secret, and generating again refills it", async () => {
   const user = userEvent.setup();
   mockKeys([]);
@@ -390,11 +369,6 @@ test("the header counts keys and pluralises", async () => {
   expect(await screen.findByText("2 keys")).toBeInTheDocument();
 });
 
-// Held back through Milestone D1 because nothing could reference a key yet;
-// D2 is what gives it something to count. The count is folded from the zones
-// list rather than served as a field on the key — every zone already carries
-// tsig_key_id, so an endpoint for it would be a second source of the same
-// truth.
 test("the USED BY column counts the zones that name each key", async () => {
   mockKeys([
     key({ id: 1 }),
@@ -418,10 +392,6 @@ test("the USED BY column counts the zones that name each key", async () => {
   expect(within(rows()[2]).getByText("—")).toBeInTheDocument();
 });
 
-// D3: a key can also be referenced from the other direction — named in a
-// zone's allow_transfer rather than held as that zone's own tsig_key_id
-// (which is who a *secondary* signs its own pulls with; allow_transfer is
-// who may pull *this* zone). Both are real dependents, so both must count.
 test("a key named only by a zone's allow_transfer counts as in use too", async () => {
   mockKeys([key({ id: 1, name: "xfer.e412.in." }), key({ id: 2, name: "solo.e412.in." })]);
   mockZones([
@@ -436,9 +406,6 @@ test("a key named only by a zone's allow_transfer counts as in use too", async (
   expect(within(rows()[1]).getByText("1 zone")).toBeInTheDocument();
 });
 
-// A key can be referenced both ways by the same zone, or by different
-// zones, without being double-counted from one and undercounted from the
-// other — each zone contributes at most one to a key's count.
 test("a key named by both tsig_key_id and allow_transfer on the same zone counts once", async () => {
   mockKeys([key({ id: 1, name: "xfer.e412.in." })]);
   mockZones([zone({ id: 10, tsig_key_id: 1, allow_transfer: "key:xfer.e412.in." })]);
@@ -448,10 +415,6 @@ test("a key named by both tsig_key_id and allow_transfer on the same zone counts
   expect(within(rows()[0]).getByText("1 zone")).toBeInTheDocument();
 });
 
-// D4 Task 12: a third kind of reference, on the same terms as D3's
-// allow_transfer above — notify_to is who this zone signs its own outbound
-// NOTIFYs for, a `key:` entry in a different field with its own grammar
-// (lib/notify.ts) but the same underlying dependency.
 test("a key named only by a zone's notify_to counts as in use too", async () => {
   mockKeys([key({ id: 1, name: "xfer.e412.in." }), key({ id: 2, name: "solo.e412.in." })]);
   mockZones([
@@ -466,10 +429,6 @@ test("a key named only by a zone's notify_to counts as in use too", async () => 
   expect(within(rows()[1]).getByText("1 zone")).toBeInTheDocument();
 });
 
-// A key can be named by allow_transfer and notify_to on the same zone
-// (e.g. a secondary that both re-serves and re-notifies under the same
-// key) without being double-counted — the union still folds through one
-// Set per zone.
 test("a key named by both allow_transfer and notify_to on the same zone counts once", async () => {
   mockKeys([key({ id: 1, name: "xfer.e412.in." })]);
   mockZones([
@@ -485,9 +444,8 @@ test("a key named by both allow_transfer and notify_to on the same zone counts o
   expect(within(rows()[0]).getByText("1 zone")).toBeInTheDocument();
 });
 
-// The store refuses to delete a key an ACL names, on the same terms as one
-// named by tsig_key_id — so the screen has to say so before the click, not
-// let it 409. Reuses the existing disabled-delete affordance and copy.
+// The store refuses to delete a key an ACL names, on the same terms as one named by
+// tsig_key_id — so the screen has to say so before the click, not let it 409.
 test("a key an allow_transfer names cannot be deleted, and the confirm says why", async () => {
   const user = userEvent.setup();
   let deleted = false;
@@ -514,9 +472,6 @@ test("a key an allow_transfer names cannot be deleted, and the confirm says why"
   expect(deleted).toBe(false);
 });
 
-// Same guard, the notify_to side of it — the store's own NOT EXISTS clause
-// against notifyKeyRef is what actually enforces this; this test is the
-// screen not letting the click reach that 409 in the first place.
 test("a key a notify_to names cannot be deleted, and the confirm says why", async () => {
   const user = userEvent.setup();
   let deleted = false;
@@ -543,10 +498,6 @@ test("a key a notify_to names cannot be deleted, and the confirm says why", asyn
   expect(deleted).toBe(false);
 });
 
-// The server refuses this delete with 409 (tsigKeyStore.Delete, one
-// statement), because removing the key would leave that secondary unable to
-// authenticate its transfers with nothing on the zone to say why. The guard
-// is what stops the button producing that 409 on click.
 test("a key a zone uses cannot be deleted, and the confirm says why", async () => {
   const user = userEvent.setup();
   let deleted = false;
@@ -573,9 +524,8 @@ test("a key a zone uses cannot be deleted, and the confirm says why", async () =
   expect(deleted).toBe(false);
 });
 
-// The guard reads a list that can be missing: if /zones failed, every key
-// reads "—" and every Delete is enabled. The server still refuses, and the
-// 409 has to say something better than its own "resource in use".
+// The guard reads a list that can be missing: if /zones failed, every key reads "—"
+// and every Delete is enabled.
 test("a 409 on delete explains itself, even when the zones list never loaded", async () => {
   const user = userEvent.setup();
   mockKeys([key({ id: 5 })]);
@@ -658,9 +608,6 @@ test("a failed load says so rather than showing an empty list", async () => {
   expect(screen.queryByText("No TSIG keys yet.")).not.toBeInTheDocument();
 });
 
-// Zones name a key by its *name* in allow_transfer and notify_to, so a
-// rename breaks every one of them — the server refuses it with 409, and
-// this is the screen not letting the click reach that.
 test("a key a zone names cannot be renamed, and the row says why", async () => {
   const user = userEvent.setup();
   mockKeys([key({ id: 5, name: "xfer.e412.in." })]);
@@ -706,9 +653,8 @@ test("a key nothing names can still be renamed", async () => {
   );
 });
 
-// The guard above reads the zones list, so it is blind whenever that list
-// failed to load — the same hole the delete guard has. The server's own
-// refusal is what covers it, and it lands on the field that caused it.
+// The guard above reads the zones list, so it is blind whenever that list failed to
+// load — the same hole the delete guard has.
 test("a 409 on save lands on the name field in the server's own words", async () => {
   const user = userEvent.setup();
   mockKeys([key({ id: 5, name: "xfer.e412.in." })]);
@@ -757,9 +703,6 @@ test("a dimmed row's Edit and Delete are disabled, not merely unclickable", asyn
 
 // --- replica mode ---------------------------------------------------------
 
-// Keys travel in the bundle, secrets included (docs/api.md, Sync), so on a
-// replica they are the main's to author — but the same key material is here,
-// and reading it out stays this operator's to do.
 test("a replica says who manages it, stops key edits and still reveals a secret", async () => {
   mockKeys([key({ id: 1, name: "xfer.e412.in.", secret: SECRET_256 })]);
   mockZones([]);

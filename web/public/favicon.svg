@@ -1,7 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- dnsaur mark. Palette + geometry locked by
-       docs/superpowers/specs/2026-08-05-logo-design.md — keep in sync with
-       web/src/components/dnsaur-logo.tsx and docs/assets/logo*.svg. -->
+  <!-- Keep in sync with web/src/components/dnsaur-logo.tsx and docs/assets/logo*.svg. -->
   <style>
     .tile { fill: #2FE26F }
     .body { fill: #101010 }

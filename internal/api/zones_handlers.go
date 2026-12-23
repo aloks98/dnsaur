@@ -24,10 +24,8 @@ func (s *Server) zonesRoutes() {
 	s.route("POST /api/v1/zones/{id}/clone", s.requireAuth(s.managed(s.handleZoneClone)))
 }
 
-// reloadZones is called after successful zone mutations; failures are
-// logged, never surfaced — the write already committed. It runs with a
-// context stripped of cancellation, same reasoning as reloadClients: a
-// client disconnecting mid-request must not abort the reload.
+// reloadZones is called after successful zone mutations; failures are logged, never
+// surfaced — the write already committed.
 func (s *Server) reloadZones(r *http.Request) {
 	if err := s.deps.Reloader.ReloadZones(context.WithoutCancel(r.Context())); err != nil {
 		slog.Error("zone reload after api write failed", "err", err)
@@ -40,42 +38,20 @@ func (s *Server) notifyZones() {
 	s.deps.Reloader.NotifyZones()
 }
 
-// apexNSTTL is the TTL given to the apex NS record every new zone is seeded
-// with (RFC 2181 §10.1, see handleZoneCreate). It matches the TTL convention
-// used elsewhere for generated/example zone_records rows.
+// apexNSTTL is the TTL given to the apex NS record every new zone is seeded with
+// (RFC 2181 §10.1, see handleZoneCreate).
 const apexNSTTL = 3600
 
-// The refusals for the two SOA domain-name fields. Spelled out once because
-// create and patch both answer them, and §1 of docs/ui-contract.md holds
-// this project to the exact string.
+// The refusals for the two SOA domain-name fields.
 const (
 	soaNSMsg   = "soa_ns must be a valid domain name"
 	soaMboxMsg = `soa_mbox must be a valid domain name (a dot in the local part is written \.)`
 )
 
-// defaultSOATTL is the SOA record's own header TTL, fixed rather than
-// client-settable in Milestone A (zoneCreate/zonePatch have no soa_ttl
-// field). store.AddZone binds soa_ttl explicitly on every insert, so leaving
-// it unset would write a literal 0 instead of falling back to the schema's
-// DEFAULT 900 — and RFC 2308 §5 makes a negative answer's TTL
-// min(SOAMinimum, SOATTL), so a zero here would make every NXDOMAIN this
-// zone hands out uncacheable, forever re-querying us on every miss.
+// defaultSOATTL is the SOA record's own TTL, independent of the MINIMUM field.
 const defaultSOATTL uint32 = 900
 
-// The four zone types this API can create. Still narrower than the schema,
-// which has allowed secondary | stub | forwarder | internal since Milestone
-// A: internal is reserved for the RFC 6303 built-ins seeded at migration and
-// stays refused. The rule is unchanged from Milestone A — the API refuses
-// any type it cannot serve correctly, because a type that cannot be created
-// cannot misbehave — and what changed since is that each of the other three
-// became one it can, as the milestone that makes it servable landed:
-// secondary in D2 (a transfer to fill it from), forwarder and stub here in
-// D6 (forward_to and primaries, respectively, to route their queries by).
-//
-// A secondary or stub is only servable because it is *configured*, which is
-// what zoneCreate.Primaries and zoneCreate.TSIGKeyID are for and why they
-// are validated rather than merely stored; a forwarder likewise through
-// zoneCreate.ForwardTo.
+// The four zone types this API can create.
 const (
 	zoneTypePrimary   = "primary"
 	zoneTypeSecondary = "secondary"
@@ -83,35 +59,16 @@ const (
 	zoneTypeStub      = "stub"
 )
 
-// pullsFromAMaster reports whether a zone of this type has somewhere to pull
-// from: a secondary fetches the whole zone by AXFR, a stub only the apex SOA
-// and NS by ordinary query.
-//
-// One predicate for two questions that are the same question. It is the set
-// primaries/tsig_key_id apply to, because those describe the master; and it
-// is the set POST /zones/{id}/refresh acts on, because refreshing is asking
-// that master. Answering them separately is how the two drift — the refresh
-// gate went on saying "secondary" after stub zones learned to pull, which
-// left the dashboard offering a button the API refused.
-//
-// It is the counterpart of zones.pullsFromAMaster, which is the same rule for
-// the scheduler. They are deliberately not shared: this one answers about a
-// type an HTTP client just typed, that one about a stored row, and exporting
-// either into the other would tie an API contract to a scheduler's internals.
+// pullsFromAMaster reports whether a zone of this type has somewhere to pull from: a
+// secondary fetches the whole zone by AXFR, a stub only the apex SOA and NS by
+// ordinary query.
 func pullsFromAMaster(zoneType string) bool {
 	return strings.EqualFold(zoneType, zoneTypeSecondary) || strings.EqualFold(zoneType, zoneTypeStub)
 }
 
-// checkZoneTransferConfig validates the (type, primaries, tsig_key_id,
-// allow_transfer, notify_to, forward_to) tuple as the zone would be stored,
-// for create and patch alike — a rule enforced on POST and not on PATCH is a
-// rule with a way around it. It returns the status code and message to
-// answer with, or 0 when the configuration is sound.
 func (s *Server) checkZoneTransferConfig(ctx context.Context, zoneType, primaries string, tsigKeyID int64, allowTransfer, notifyTo, forwardTo string) (int, string) {
-	// primaries/tsig_key_id describe where a zone pulls from: a secondary by
-	// AXFR, a stub by ordinary SOA/NS query. Both are configured the same
-	// way, which is why they widen together rather than stub getting its own
-	// gate.
+	// primaries/tsig_key_id describe where a zone pulls from: a secondary by AXFR, a
+	// stub by ordinary SOA/NS query.
 	pullsAZone := pullsFromAMaster(zoneType)
 	if pullsAZone {
 		// Syntax only, deliberately: zones.ValidatePrimaries does not
@@ -121,10 +78,8 @@ func (s *Server) checkZoneTransferConfig(ctx context.Context, zoneType, primarie
 			return http.StatusBadRequest, "primaries: " + err.Error()
 		}
 	} else {
-		// primaries and tsig_key_id describe a transfer, and a zone that
-		// never transfers has none. Storing them anyway would leave
-		// configuration nothing reads, shown by the UI as though it meant
-		// something.
+		// primaries and tsig_key_id describe a transfer, and a zone that never
+		// transfers has none.
 		if primaries != "" {
 			return http.StatusBadRequest, "primaries applies to secondary and stub zones only"
 		}
@@ -134,9 +89,8 @@ func (s *Server) checkZoneTransferConfig(ctx context.Context, zoneType, primarie
 	}
 
 	if forwardTo != "" {
-		// A forwarder is the only type that sends queries somewhere of its
-		// own choosing. On anything else this would be configuration nothing
-		// reads, shown by the UI as though it meant something.
+		// A forwarder is the only type that sends queries somewhere of its own
+		// choosing.
 		if zoneType != zoneTypeForwarder {
 			return http.StatusBadRequest, "forward_to applies to forwarder zones only"
 		}
@@ -146,10 +100,8 @@ func (s *Server) checkZoneTransferConfig(ctx context.Context, zoneType, primarie
 	}
 
 	if tsigKeyID != 0 {
-		// zones.tsig_key_id carries no foreign key — see the 0009 migration
-		// for why — so this is where a reference to a key that does not
-		// exist is caught. The other half of the same rule is
-		// tsigKeyStore.Delete, which refuses to remove a key a zone names.
+		// zones.tsig_key_id carries no foreign key — see the 0009 migration for why
+		// — so this is where a reference to a key that does not exist is caught.
 		if _, found, err := s.deps.Store.TSIGKeys().Get(ctx, tsigKeyID); err != nil {
 			return http.StatusServiceUnavailable, "storage unavailable"
 		} else if !found {
@@ -157,20 +109,15 @@ func (s *Server) checkZoneTransferConfig(ctx context.Context, zoneType, primarie
 		}
 	}
 	if allowTransfer != "" {
-		// Only a primary or secondary serves a zone at all — a forwarder and
-		// a stub answer nothing of their own, so an ACL naming who may pull
-		// one from them would be configuration nothing reads, shown by the
-		// UI as though it meant something.
 		if zoneType != zoneTypePrimary && zoneType != zoneTypeSecondary {
 			return http.StatusBadRequest, "allow_transfer applies to primary and secondary zones only"
 		}
 		if err := zones.ValidateACL(allowTransfer); err != nil {
 			return http.StatusBadRequest, err.Error()
 		}
-		// A key: entry that names nothing is an ACL entry that can never
-		// match, so the transfer it was written to permit would be refused
-		// with no indication why. Caught here, exactly as tsig_key_id is, and
-		// guarded from the other end by tsigKeyStore.Delete.
+		// A key: entry that names nothing is an ACL entry that can never match, so
+		// the transfer it was written to permit would be refused with no indication
+		// why.
 		for _, name := range zones.ACLKeys(allowTransfer) {
 			if _, found, err := s.deps.Store.TSIGKeys().ByName(ctx, name); err != nil {
 				return http.StatusServiceUnavailable, "storage unavailable"
@@ -180,21 +127,15 @@ func (s *Server) checkZoneTransferConfig(ctx context.Context, zoneType, primarie
 		}
 	}
 	if notifyTo != "" {
-		// Both transfer types may notify; nothing else may. internal is the
-		// RFC 6303 built-ins, which are not transferable, and stub/forwarder
-		// answer nothing of their own — a notify list on any of them is
-		// configuration nothing would ever read, shown by the UI as though
-		// it meant something.
 		if zoneType != zoneTypePrimary && zoneType != zoneTypeSecondary {
 			return http.StatusBadRequest, "notify_to applies to primary and secondary zones only"
 		}
 		if err := zones.ValidateNotifyTo(notifyTo); err != nil {
 			return http.StatusBadRequest, err.Error()
 		}
-		// A key: name that names nothing would make every NOTIFY to that
-		// target unsigned, and a peer requiring a signature refuses it with
-		// no indication why. Caught here, exactly as allow_transfer's keys
-		// are, and guarded from the other end by tsigKeyStore.Delete.
+		// A key: name that names nothing would make every NOTIFY to that target
+		// unsigned, and a peer requiring a signature refuses it with no indication
+		// why.
 		for _, name := range zones.NotifyToKeys(notifyTo) {
 			if _, found, err := s.deps.Store.TSIGKeys().ByName(ctx, name); err != nil {
 				return http.StatusServiceUnavailable, "storage unavailable"
@@ -206,15 +147,7 @@ func (s *Server) checkZoneTransferConfig(ctx context.Context, zoneType, primarie
 	return 0, ""
 }
 
-// canonicalAllowTransfer parses input and returns it in zones.FormatACL's
-// canonical spelling — the form Task 2's TSIG-key delete guard matches
-// key:<name> against in SQL. input == "" (deny) returns "" without parsing.
-//
-// Called after checkZoneTransferConfig has already validated the same
-// string via zones.ValidateACL, so the error here is unreachable in
-// practice; it is checked rather than discarded because errcheck cannot
-// know that, and because a re-parse that silently swallowed a failure would
-// be one call away from storing whatever ParseACL gave up on.
+// canonicalAllowTransfer parses and normalizes the transfer ACL.
 func canonicalAllowTransfer(input string) (string, error) {
 	if input == "" {
 		return "", nil
@@ -226,15 +159,9 @@ func canonicalAllowTransfer(input string) (string, error) {
 	return zones.FormatACL(parsed), nil
 }
 
-// canonicalNotifyTo parses input and returns it in zones.FormatNotifyTo's
-// canonical spelling — the form tsigKeyStore.Delete matches ` key:<name>`
-// against in SQL. input == "" returns "" without parsing.
-//
-// Called after checkZoneTransferConfig has already validated the same string,
-// so the error here is unreachable in practice; it is checked rather than
-// discarded for the reason canonicalAllowTransfer's comment gives — errcheck
-// cannot know that, and a re-parse that swallowed a failure would be one call
-// away from storing whatever ParseNotifyTo gave up on.
+// canonicalNotifyTo parses input and returns it in zones.FormatNotifyTo's canonical
+// spelling — the form tsigKeyStore.Delete matches ` key:<name>` against in SQL.
+// input == "" returns "" without parsing.
 func canonicalNotifyTo(input string) (string, error) {
 	if input == "" {
 		return "", nil
@@ -246,14 +173,9 @@ func canonicalNotifyTo(input string) (string, error) {
 	return zones.FormatNotifyTo(ts), nil
 }
 
-// canonicalForwardTo returns input in zones.FormatForwardTo's spelling — the
-// form the routing table is built from, so what is stored is what the router
-// will parse. input == "" returns "" without parsing.
-//
-// Called after checkZoneTransferConfig has validated the same string, so the
-// error is unreachable in practice; checked rather than discarded because
-// errcheck cannot know that, and a swallowed failure would be one call away
-// from storing whatever ParseForwardTo gave up on.
+// canonicalForwardTo returns input in zones.FormatForwardTo's spelling — the form
+// the routing table is built from, so what is stored is what the router will parse.
+// input == "" returns "" without parsing.
 func canonicalForwardTo(input string) (string, error) {
 	if input == "" {
 		return "", nil
@@ -265,29 +187,8 @@ func canonicalForwardTo(input string) (string, error) {
 	return zones.FormatForwardTo(ts), nil
 }
 
-// validDomainLabels reports whether name — already trimmed of whitespace and
-// of a trailing dot — is built only from labels this API will accept.
-//
-// dns.IsDomainName is the RFC 1035 §2.3.4 length check and nothing more; it
-// documents itself as "extremely liberal — almost any string is a valid
-// domain name" and, verified, accepts `"`, `;`, `!` and NUL inside a label.
-// None of those survive where a zone or key name actually goes: a zone named
-// "a;b.lan" exports `$ORIGIN a;b.lan.`, where `;` opens a comment, so the
-// file it hands the operator cannot be read back; `a"b.lan` closes the
-// quoted filename in Content-Disposition; and a NUL truncates whatever
-// reads it as a C string.
-//
-// The accepted set is letters, digits, hyphen and underscore — RFC 1035's
-// LDH plus the underscore that `_dmarc` and every other service label needs,
-// which is also what a punycode `xn--` label is spelled in. No wildcard:
-// neither caller can be one, since a zone apex and a TSIG key's owner name
-// name a specific thing. (Record names, which *can* be wildcards, are
-// validated in internal/zones.)
-//
-// escapeDot admits `\.` — a literal dot inside a label rather than the
-// separator between two. Only soa_mbox sets it: a mailbox is carried as a
-// domain name (RFC 1035 §8), so a dot in the local part has to be escaped,
-// and that escape is the only backslash anything here accepts.
+// validDomainLabels checks label syntax after trimming the trailing dot.
+// dns.IsDomainName alone permits characters the API rejects.
 func validDomainLabels(name string, escapeDot bool) bool {
 	if name == "" {
 		return false
@@ -333,20 +234,8 @@ func normalizeZoneName(raw string) (string, bool) {
 	return name, true
 }
 
-// normalizeSOAName validates one of the SOA's two domain-name fields and
-// returns it in the form the rest of the codebase stores: trimmed, with no
-// trailing dot.
-//
-// The trailing dot is not cosmetic. zones.Render writes `SOA %s. %s.`, and a
-// transfer stores what it received with the dot trimmed off
-// (Transferrer.applySOA), so a hand-written "ns1.e412.in." would export as
-// "ns1.e412.in.." — a zone file no parser accepts, produced by a zone that
-// looked fine everywhere else.
-//
-// Neither field was checked at all before. `POST /zones {"soa_ns":"not a
-// hostname"}` answered 201 and seeded an apex NS record whose rdata fails
-// ToRR ("garbage after rdata"): the answer path drops such a record
-// silently (zones/answer.go) and every outbound AXFR errors on it.
+// normalizeSOAName validates one of the SOA's two domain-name fields and returns it
+// in the form the rest of the codebase stores: trimmed, with no trailing dot.
 func normalizeSOAName(raw string, escapeDot bool) (string, bool) {
 	name := strings.TrimSuffix(strings.TrimSpace(raw), ".")
 	if !validDomainLabels(name, escapeDot) {
@@ -358,16 +247,9 @@ func normalizeSOAName(raw string, escapeDot bool) (string, bool) {
 	return name, true
 }
 
-// zoneTypeInternal is the built-in zones' type (store.BuiltinZones): not
-// creatable through this API, but every install has sixteen of them, so a
-// ?type= filter that could not name them would be missing the value that
-// matches most of the table.
 const zoneTypeInternal = "internal"
 
-// listableZoneTypes is what ?type= accepts. A value outside it is refused
-// rather than answered with an empty array: a caller that mistyped
-// "forwarders" would otherwise read "you have no forwarders", which is a
-// different and wrong answer.
+// listableZoneTypes is what ?type= accepts.
 var listableZoneTypes = map[string]bool{
 	zoneTypePrimary:   true,
 	zoneTypeSecondary: true,
@@ -376,15 +258,7 @@ var listableZoneTypes = map[string]bool{
 	zoneTypeInternal:  true,
 }
 
-// handleZonesList answers every zone, optionally narrowed by ?type= and
-// ?enabled=.
-//
-// Filtered here rather than in SQL. ZoneStore.Zones takes no options, and
-// widening it means a new query, a new method or an options struct threaded
-// through the store interface and both dialects — to save scanning a slice
-// that is sixteen built-ins plus however many zones one household has. If a
-// zone table ever gets big enough for that to matter, the filter moves; the
-// endpoint's contract does not change when it does.
+// handleZonesList answers every zone, optionally narrowed by ?type= and ?enabled=.
 func (s *Server) handleZonesList(w http.ResponseWriter, r *http.Request) {
 	zoneType := r.URL.Query().Get("type")
 	if zoneType != "" && !listableZoneTypes[zoneType] {
@@ -412,37 +286,20 @@ func (s *Server) handleZonesList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// zoneResponse is the stored row plus the part of a pulled zone's state that
-// has no column: the scheduler's pending back-off and its consecutive failure
-// count (zones.RefreshStatus).
-//
-// Both are process-local and die with the process, which is why they are
-// *additions* to the durable last_error/last_attempt pair rather than a
-// replacement for it — a dashboard that read only these would show a zone
-// that had been failing for a week as healthy after every restart. What they
-// add is the two things the columns cannot say: when the next attempt is
-// actually due, and how many have failed in a row.
-//
-// Embedded rather than nested, so every existing field of a zone is spelled
-// exactly where it was and no client has to learn a new shape to keep reading
-// what it already read.
+// zoneResponse is the stored row plus the part of a pulled zone's state that has no
+// column: the scheduler's pending back-off and its consecutive failure count
+// (zones.RefreshStatus).
 type zoneResponse struct {
 	store.Zone
-	// NextAttemptAt is unix ms, and 0 whenever there is no back-off pending —
-	// which is every zone that is not currently failing, every type that does
-	// not pull, and every zone in a process that has not scheduled one yet.
-	// The ordinary schedule is refreshed_at + soa_refresh, which the row above
-	// already says.
+	// NextAttemptAt is the retry time in Unix milliseconds, or zero
+	// when no backoff is pending.
 	NextAttemptAt int64 `json:"next_attempt_at"`
 	// Failures counts consecutive failed attempts *in this process*; a
 	// success resets it to 0.
 	Failures int `json:"failures"`
 }
 
-// zoneResponse pairs a zone with the scheduler's view of it. A server built
-// without a scheduler — every test server with no business opening a TCP
-// connection to a primary — reports the zeroes, which is the truthful answer
-// for a process where nothing is scheduling anything.
+// zoneResponse pairs a zone with the scheduler's view of it.
 func (s *Server) zoneResponse(z store.Zone) zoneResponse {
 	out := zoneResponse{Zone: z}
 	if s.deps.ZoneRefresher == nil {
@@ -480,28 +337,20 @@ type zoneCreate struct {
 	// Type omitted means primary. primary, secondary, forwarder and stub are
 	// the four this API creates — see zoneTypePrimary.
 	Type string `json:"type"`
-	// Primaries is where a secondary or stub pulls from: a comma-separated
-	// list of host[:port], port defaulting to 53. Required for a secondary
-	// or stub, refused on any other type, and stored exactly as written —
-	// see internal/zones/primaries.go.
+	// Primaries is where a secondary or stub pulls from: a comma-separated list of
+	// host[:port], port defaulting to 53.
 	Primaries string `json:"primaries"`
 	// TSIGKeyID names the key a secondary or stub signs its requests with.
 	// Optional (0 means unsigned), but when set it must name a key that
 	// exists.
 	TSIGKeyID int64 `json:"tsig_key_id"`
-	// AllowTransfer is who may pull this zone by AXFR: a comma-separated
-	// list of address, CIDR, or key:<tsig name> — see zones.ParseACL for the
-	// format. Optional; empty means deny every transfer, which is the
-	// default. Unlike Primaries, this applies to both primary and secondary
-	// zones — a secondary re-serves what it pulled (§9.5.3).
+	// AllowTransfer is who may pull this zone by AXFR: a comma-separated list of
+	// address, CIDR, or key:<tsig name> — see zones.ParseACL for the format.
 	AllowTransfer string `json:"allow_transfer"`
-	// NotifyTo is who this zone tells when it changes. Like AllowTransfer and
-	// unlike Primaries/TSIGKeyID, it applies to both transfer types: a
-	// secondary that re-serves what it pulled has its own secondaries.
+	// NotifyTo is who this zone tells when it changes.
 	NotifyTo string `json:"notify_to"`
 	// ForwardTo is where a forwarder zone sends the queries it claims: a
-	// comma-separated list of host[:port]. Refused on every other type — see
-	// zoneTypeForwarder.
+	// comma-separated list of host[:port].
 	ForwardTo string `json:"forward_to"`
 	// Enabled is a pointer so "not sent" differs from "false".
 	Enabled *bool `json:"enabled"`
@@ -619,26 +468,9 @@ func (s *Server) handleZoneCreate(w http.ResponseWriter, r *http.Request) {
 		ModifiedAt: now,
 	}
 
-	// RFC 2181 §10.1: a zone's apex must have NS records, or the zone is
-	// malformed from the moment it exists — every future zone-file export
-	// and transfer would carry the defect outward.
-	//
-	// Built through buildZoneRecord, the same validator behind a hand write,
-	// and built *before* the zone is inserted. Writing it straight into
-	// AddRecord skipped every rule the API enforces on a human, so an
-	// unvalidated soa_ns produced an NS row whose rdata fails ToRR: the
-	// answer path drops it and every outbound AXFR errors on it, in a zone
-	// that reports itself created and healthy. soa_ns is checked above now
-	// too, which makes a refusal here all but unreachable — but "all but"
-	// is why the record is built first and the zone written only if it
-	// holds, rather than logged after the fact against a zone that already
-	// exists.
-	//
-	// Primary zones only. A secondary's contents are its primary's, arriving
-	// whole on the first transfer and replacing whatever is there; seeding
-	// an NS record here would be dnsaur authoring data in a zone it does not
-	// own, and serving it as authoritative in the window before that
-	// transfer lands.
+	// RFC 2181 §10.1: a zone's apex must have NS records, or the zone is malformed
+	// from the moment it exists — every future zone-file export and transfer would
+	// carry the defect outward.
 	var apexNS store.ZoneRecord
 	if zoneType == zoneTypePrimary {
 		rec, code, msg, ok := buildZoneRecord(zone, zoneRecordWrite{
@@ -681,32 +513,8 @@ type zoneClone struct {
 	Name string `json:"name"`
 }
 
-// handleZoneClone creates a second zone from an existing one: the same
-// configuration and the same records under a different apex.
-//
-// It exists because that is what a second site, a staging domain or a
-// vanity alias actually is, and building one by hand is thirty record
-// writes and one forgotten allow_transfer — the kind of near-copy where the
-// thing that gets missed is whichever field was not on screen.
-//
-// **Everything is copied verbatim except the name and the serial.** The
-// records need no rewriting at all: they are stored relative to the apex
-// ("@", "bifrost"), so they already mean the same thing under a different
-// one. The SOA's two names are copied as they stand because they name
-// *servers* rather than anything inside the zone, and rewriting them would
-// silently repoint the copy at a nameserver nobody chose. rdata is copied
-// as it stands for the mirror of that reason: an absolute target in it is a
-// deliberate absolute target, and a clone is not the place to guess which
-// ones were meant to follow the apex.
-//
-// The serial restarts at 1, like any other new zone: a serial is this
-// zone's name for a version of its own contents, and inheriting one would
-// claim a publishing history the copy does not have.
-//
-// What is deliberately *not* copied is the transfer history — refreshed_at,
-// expires_at, last_error and the rest are simply never set on the new row.
-// A clone has pulled nothing, and a stamp saying otherwise would put it on
-// screen as serving a copy it does not hold.
+// handleZoneClone copies configuration and records without carrying over the source
+// zone's transfer history.
 func (s *Server) handleZoneClone(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r)
 	if !ok {
@@ -718,11 +526,6 @@ func (s *Server) handleZoneClone(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
-	// A built-in is seeded by a migration and refused on create (see the
-	// zone-type block above), so a copy of one is a zone this API would not
-	// have made in the first place. 409 rather than 400 for the reason
-	// recordWriteRefusal gives: the request is well formed and the caller is
-	// permitted, and what refuses it is which zone was addressed.
 	if strings.EqualFold(src.Type, "internal") {
 		errJSON(w, http.StatusConflict, "built-in zones cannot be cloned")
 		return
@@ -769,10 +572,8 @@ func (s *Server) handleZoneClone(w http.ResponseWriter, r *http.Request) {
 		// than no copy, because it looks like a finished one. The zone row
 		// goes in the same statement group and is written back unchanged.
 		if err := s.deps.Store.Zones().ReplaceRecords(r.Context(), zone, nil, nil, recs); err != nil {
-			// The zone row already committed, so this cannot be undone into
-			// "nothing happened". Saying so is better than a 500 the caller
-			// cannot reconcile with a zone that now exists — same reasoning
-			// as handleZoneCreate's apex NS.
+			// The zone row already committed, so this cannot be undone into "nothing
+			// happened".
 			slog.Error("copying records into a cloned zone failed",
 				"source", id, "clone", newID, "err", err)
 		}
@@ -783,9 +584,6 @@ func (s *Server) handleZoneClone(w http.ResponseWriter, r *http.Request) {
 	created(w, resourceURL("zones", newID), zone)
 }
 
-// zonePatch is groupPatch's pointer-per-field pattern extended to every zone
-// property Milestone A allows editing. soa_ttl has no field here for the
-// same reason it has none in zoneCreate — see defaultSOATTL.
 type zonePatch struct {
 	Name    *string `json:"name"`
 	Type    *string `json:"type"`
@@ -808,23 +606,16 @@ type zonePatch struct {
 	// AllowTransfer, unlike Primaries and TSIGKeyID, applies to both
 	// primary and secondary zones — see zoneCreate.AllowTransfer.
 	AllowTransfer *string `json:"allow_transfer"`
-	// NotifyTo, like AllowTransfer, applies to both primary and secondary
-	// zones — see zoneCreate.NotifyTo. A pointer so absent (leave alone) and
-	// "" (clear it) are different.
+	// NotifyTo, like AllowTransfer, applies to both primary and secondary zones —
+	// see zoneCreate.NotifyTo.
 	NotifyTo *string `json:"notify_to"`
-	// ForwardTo, like Primaries, is a pointer so absent (leave alone) and ""
-	// (clear it — the zone names no upstreams) are different. See
-	// zoneCreate.ForwardTo.
+	// ForwardTo, like Primaries, is a pointer so absent (leave alone) and "" (clear
+	// it — the zone names no upstreams) are different.
 	ForwardTo *string `json:"forward_to"`
 }
 
-// mergeZonePatch applies body to z and validates the result, returning the
-// zone as it should be stored or the status and message to refuse with.
-//
-// Separate from the handler because the handler may have to run it twice —
-// see handleZonePatch's retry. A merge computed from a row that has since
-// moved is worthless, so redoing it, rather than replaying the same merged
-// struct, is the whole of what makes the retry safe.
+// mergeZonePatch applies body to z and validates the result, returning the zone as
+// it should be stored or the status and message to refuse with.
 func (s *Server) mergeZonePatch(ctx context.Context, z store.Zone, body zonePatch) (store.Zone, int, string) {
 	if body.Name != nil {
 		name, ok := normalizeZoneName(*body.Name)
@@ -839,12 +630,6 @@ func (s *Server) mergeZonePatch(ctx context.Context, z store.Zone, body zonePatc
 	if body.Enabled != nil {
 		z.Enabled = *body.Enabled
 	}
-	// Both SOA names are validated here for the same reason they are on
-	// create: soa_ns becomes the zone's advertised MNAME and, on a zone
-	// created through this API, matches the apex NS record beside it. A
-	// pointer field, unlike zoneCreate's plain string, makes "" a value the
-	// caller chose rather than one they omitted — and an empty MNAME is not
-	// a name.
 	if body.SOANS != nil {
 		soaNS, ok := normalizeSOAName(*body.SOANS, false)
 		if !ok {
@@ -886,17 +671,10 @@ func (s *Server) mergeZonePatch(ctx context.Context, z store.Zone, body zonePatc
 	if body.ForwardTo != nil {
 		z.ForwardTo = *body.ForwardTo
 	}
-	// Checked on the merged zone rather than on the body: a patch that sets
-	// type without primaries, or clears primaries without changing type,
-	// leaves a secondary with nowhere to pull from either way, and only the
-	// result says which.
 	if code, msg := s.checkZoneTransferConfig(ctx, z.Type, z.Primaries, z.TSIGKeyID, z.AllowTransfer, z.NotifyTo, z.ForwardTo); code != 0 {
 		return z, code, msg
 	}
-	// The canonical spelling, not whatever was sent — see
-	// canonicalAllowTransfer. A no-op when AllowTransfer wasn't in the
-	// request: the value just read back from the store is already
-	// canonical.
+	// The canonical spelling, not whatever was sent — see canonicalAllowTransfer.
 	allowTransfer, err := canonicalAllowTransfer(z.AllowTransfer)
 	if err != nil {
 		return z, http.StatusBadRequest, err.Error()
@@ -917,15 +695,8 @@ func (s *Server) mergeZonePatch(ctx context.Context, z store.Zone, body zonePatc
 	return z, 0, ""
 }
 
-// zonePatchAttempts is how many times handleZonePatch will read, merge and
-// write before giving up with a 409.
-//
-// Two, not one and not many. One would surface a benign race — two PATCHes
-// touching different fields, which is the shape a dashboard produces when an
-// operator edits two panels — as an error the user has to understand and
-// retry by hand. Many would let a row under continuous write pressure hold
-// a request open indefinitely; the second failure is evidence of genuine
-// contention, and saying so is more useful than trying again.
+// zonePatchAttempts is how many times handleZonePatch will read, merge and write
+// before giving up with a 409.
 const zonePatchAttempts = 2
 
 func (s *Server) handleZonePatch(w http.ResponseWriter, r *http.Request) {
@@ -943,13 +714,8 @@ func (s *Server) handleZonePatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A PATCH is a read, a merge and a write of the whole row, and nothing
-	// used to stop two of them interleaving: whichever wrote second wrote
-	// every column from a snapshot taken before the first one landed, so the
-	// first one's field was silently reverted. UpdateZoneIfUnchanged refuses
-	// to land on a row that moved, and the loop redoes the merge against the
-	// row as it now is — so an ordinary race costs a second attempt rather
-	// than a lost edit or an error the operator has to interpret.
+	// Guard the read-modify-write with modified_at to avoid losing concurrent
+	// changes.
 	for attempt := 0; attempt < zonePatchAttempts; attempt++ {
 		before, err := s.deps.Store.Zones().Zone(r.Context(), id)
 		if err != nil {
@@ -968,12 +734,7 @@ func (s *Server) handleZonePatch(w http.ResponseWriter, r *http.Request) {
 			errJSON(w, code, msg)
 			return
 		}
-		// Strictly greater than the value being replaced, not simply "now":
-		// modified_at is what the write predicates on, and it has
-		// millisecond resolution, so two PATCHes landing inside one
-		// millisecond would otherwise write the same value the second one is
-		// checking against and go undetected — the exact race this guard
-		// exists for.
+		// Advance modified_at even when two writes land in the same millisecond.
 		z.ModifiedAt = time.Now().UnixMilli()
 		if z.ModifiedAt <= before.ModifiedAt {
 			z.ModifiedAt = before.ModifiedAt + 1
@@ -1030,13 +791,7 @@ func (s *Server) handleZoneDelete(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
-	// The cascade stops at this zone's own rows. Every PTR auto-PTR wrote for
-	// them sits in a *reverse* zone that survives the delete, so retiring
-	// them is application logic and has to happen here — deleting one A
-	// record removes its PTR (handleZoneRecordDelete), and deleting the zone
-	// that holds it must not be the way to leave the reverse pointing at a
-	// name that no longer exists. Before the reload, so the same rebuild
-	// serves both halves — see handleZoneRecordCreate.
+	// The cascade stops at this zone's own rows.
 	s.retireZonePTRs(r.Context(), recs, z.Name)
 	s.reloadZones(r)
 	s.notifyZones()
@@ -1044,12 +799,6 @@ func (s *Server) handleZoneDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 // zoneRefreshResult is what a completed manual transfer reports back.
-//
-// Everything here is also readable from the zone row afterwards except
-// `primary` and `records`, and those two are the reason the body exists: a
-// zone with three primaries says nothing about which one answered, and the
-// record count is what tells an operator the transfer actually carried a
-// zone rather than an empty one.
 type zoneRefreshResult struct {
 	Primary     string `json:"primary"`
 	Serial      uint32 `json:"serial"`
@@ -1058,34 +807,16 @@ type zoneRefreshResult struct {
 	ExpiresAt   int64  `json:"expires_at"`
 }
 
-// handleZoneRefresh pulls one zone from its master now, whatever its schedule
-// says, and answers only once that has finished. A secondary transfers the
-// whole zone by AXFR and a stub fetches its apex SOA and NS by ordinary
-// query; which of the two happens is the scheduler's business, and this
-// handler's answer has the same shape either way — except for expires_at,
-// which is 0 for a stub because a stub does not expire (§9.11.8).
-//
-// Deliberately synchronous: the caller pressed a button to find out whether
-// it works, and a 202 would hand back "started" — which is the one thing they
-// already knew — leaving the answer (and the error, which is the whole point)
-// nowhere to be read. It takes as long as one conversation with the master,
-// bounded by that worker's own timeouts.
-//
-// A failure is a 502, not a 500: nothing here is broken, a server this one
-// depends on refused or could not be reached, and the message names every
-// master that was tried. The zone is left exactly as it was — a failed
-// transfer or fetch changes nothing (see zones.Transferrer.Transfer and
-// zones.StubFetcher.Fetch) — so a 502 here means "still serving what it had",
-// never "half-applied".
+// handleZoneRefresh pulls one zone from its master now, whatever its schedule says,
+// and answers only once that has finished.
 func (s *Server) handleZoneRefresh(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r)
 	if !ok {
 		errJSON(w, http.StatusBadRequest, "bad id")
 		return
 	}
-	// Nil in a server built without the scheduler (every test server that has
-	// no business opening TCP connections to a primary). 503 rather than a
-	// panic, and rather than a 404 that would read as "no such zone".
+	// Nil in a server built without the scheduler (every test server that has no
+	// business opening TCP connections to a primary).
 	if s.deps.ZoneRefresher == nil {
 		errJSON(w, http.StatusServiceUnavailable, "zone transfers are not running")
 		return
@@ -1095,24 +826,14 @@ func (s *Server) handleZoneRefresh(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
-	// Only a zone with a master has anywhere to refresh from. A primary is
-	// authored on this server and a forwarder names its upstreams outright in
-	// forward_to, so for either this would be a button that does nothing —
-	// and asking for it is not a failure to report against anybody, so it is
-	// refused here rather than left to come back as a confusing 502 from the
-	// worker's own type check.
+	// Only a zone with a master has anywhere to refresh from.
 	if !pullsFromAMaster(z.Type) {
 		errJSON(w, http.StatusBadRequest, "only secondary and stub zones pull from a master")
 		return
 	}
 	res, err := s.deps.ZoneRefresher.Refresh(r.Context(), id)
 	if err != nil {
-		// The error is passed through verbatim. It is the only account of why
-		// this transfer failed that the dashboard will ever see — the
-		// scheduler's own record of a failure is process-local (see
-		// zones.Refresher.Status) — and rewriting "dial tcp 203.0.113.9:53:
-		// connect: connection refused" into "couldn't transfer" would throw
-		// away the whole of what makes it actionable.
+		// The error is passed through verbatim.
 		errJSON(w, http.StatusBadGateway, err.Error())
 		return
 	}

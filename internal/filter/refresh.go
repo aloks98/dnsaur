@@ -23,10 +23,7 @@ import (
 	"github.com/aloks98/dnsaur/internal/store"
 )
 
-// maxListBytes caps one downloaded list. The body goes straight into
-// data_dir and is then turned into a trie, so an endless (or merely absurd)
-// response would fill the disk and then the heap. 64 MiB is roughly six
-// times the largest list anyone actually publishes.
+// maxListBytes caps one downloaded list.
 const maxListBytes = 64 << 20
 
 type Refresher struct {
@@ -37,28 +34,19 @@ type Refresher struct {
 	hc      *http.Client
 	now     func() time.Time
 
-	// mu serializes RefreshAll and Recompile runs. Without it, the
-	// initial-load goroutine, the periodic ticker, the settings-change
-	// watcher (see internal/app) and every API write can invoke them
-	// concurrently, letting their list-cache .tmp writes and
-	// compiled-ruleset swaps interleave.
+	// mu serializes RefreshAll and Recompile runs.
 	mu sync.Mutex
 
-	// nextRefresh is unix ms of the periodic download's next tick, 0 when
-	// no cadence is running. Atomic rather than under mu: mu is held for
-	// the whole of a refresh round, and a dashboard asking when the next
-	// one is due must not wait out a download to be told.
+	// nextRefresh is unix ms of the periodic download's next tick, 0 when no cadence
+	// is running.
 	nextRefresh atomic.Int64
 }
 
 // RefresherOption adjusts a Refresher at construction.
 type RefresherOption func(*Refresher)
 
-// AllowLoopbackTargets lets this refresher fetch lists from loopback, which
-// it otherwise refuses along with every other non-public address. It exists
-// for tests that serve a list from httptest; nothing in cmd/ passes it, and
-// it widens nothing else — a redirect from that loopback server to a private
-// or link-local address is still refused.
+// AllowLoopbackTargets lets this refresher fetch lists from loopback, which it
+// otherwise refuses along with every other non-public address.
 func AllowLoopbackTargets() RefresherOption {
 	return func(r *Refresher) { r.hc.Transport = listTransport(true) }
 }
@@ -72,16 +60,8 @@ func NewRefresher(fs store.FilterStore, cs store.ClientStore, eng *Engine, dataD
 	return r
 }
 
-// listTransport refuses to open a connection to an address that is not on
-// the public internet. A list URL is admin-supplied but fetched by the
-// server itself, from inside the LAN, so without this a subscription aimed
-// at 169.254.169.254, at a neighbour's admin port, or at dnsaur's own API
-// makes the fetcher a confused deputy.
-//
-// The check sits in the dialer rather than on the URL on purpose: it sees
-// the address actually being connected to, which means every redirect hop is
-// checked on its own, and a hostname that resolves to a private address —
-// deliberately or by rebinding — is caught at the moment it matters.
+// listTransport refuses to open a connection to an address that is not on the public
+// internet.
 func listTransport(allowLoopback bool) *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.DialContext = (&net.Dialer{
@@ -114,15 +94,11 @@ func (r *Refresher) cachePath(id int64) string {
 	return filepath.Join(r.dataDir, "lists", fmt.Sprintf("%d.txt", id))
 }
 
-// maxReasonLen bounds a stored failure reason. It has to fit a table cell in
-// the dashboard and it is partly remote-controlled (a server picks its own
-// HTTP reason phrase), so it is truncated rather than trusted.
+// maxReasonLen bounds a stored failure reason.
 const maxReasonLen = 160
 
-// reason normalises an error or status into the short, single-line string
-// persisted as lists.last_error and rendered verbatim in the UI. Newlines
-// would break the row; unbounded length would let a remote server dictate
-// how much of the page it gets.
+// reason normalises an error or status into the short, single-line string persisted
+// as lists.last_error and rendered verbatim in the UI.
 func reason(format string, args ...any) string {
 	s := strings.Join(strings.Fields(fmt.Sprintf(format, args...)), " ")
 	if len(s) <= maxReasonLen {
@@ -139,10 +115,6 @@ func reason(format string, args ...any) string {
 }
 
 // netReason strips the *url.Error wrapper net/http adds to transport errors.
-// Its Error() repeats the whole URL ahead of the real cause
-// (`Get "https://…": dial tcp: lookup …: no such host`), which in a table
-// cell is all prefix and no information — the URL is already the first
-// column of the same row.
 func netReason(err error) string {
 	var ue *url.Error
 	if errors.As(err, &ue) && ue.Err != nil {
@@ -151,11 +123,8 @@ func netReason(err error) string {
 	return reason("%v", err)
 }
 
-// emptyReason explains a list that downloaded and parsed cleanly yet
-// produced nothing. The size and the skipped-line count are the two facts
-// that separate "the URL serves an HTML error page" from "this is a real
-// blocklist in a format the parser rejects" — ParseResult.Skipped was
-// already being computed and thrown away.
+// emptyReason explains a list that downloaded and parsed cleanly yet produced
+// nothing.
 func emptyReason(size int64, skipped int) string {
 	if skipped == 0 {
 		return reason("fetched %s, but it contains no domain entries", humanBytes(size))
@@ -196,12 +165,7 @@ func commas(n int64) string {
 	return b.String()
 }
 
-// fetchResult is what one download attempt produced. body is always the
-// reader to parse — the freshly downloaded copy, or the on-disk cache when
-// the network attempt failed. failure is "" only when the network attempt
-// itself succeeded (200 or 304); when it is set, cached reports whether a
-// usable copy was found anyway, which is the whole Stale-vs-Failed
-// distinction.
+// fetchResult holds the response body and status for one list refresh.
 type fetchResult struct {
 	body    io.ReadCloser
 	failure string
@@ -224,25 +188,14 @@ func open(path string) (io.ReadCloser, int64, error) {
 	return f, size, nil
 }
 
-// fetch downloads url honoring a cached ETag; on failure or 304 it falls
-// back to the cache file. The fallback is deliberate and unchanged — a
-// blocklist that keeps working through a transient outage is the point —
-// but every path now names *why* it fell back, so the outcome can be
-// persisted instead of only logged.
+// fetch downloads url honoring a cached ETag; on failure or 304 it falls back to the
+// cache file.
 func (r *Refresher) fetch(ctx context.Context, l store.List) fetchResult {
 	return r.fetchOnce(ctx, l, true)
 }
 
-// fetchOnce is fetch's body. conditional is false on the one retry fetch
-// allows itself: a 304 answering a request we could not satisfy from the
-// cache (the cache file went missing under a surviving .etag, or the server
-// answers 304 to anything) used to fail as "cache unreadable" on every
-// refresh, forever, with no path back.
 func (r *Refresher) fetchOnce(ctx context.Context, l store.List, conditional bool) fetchResult {
-	// fallback opens the cached copy after a failed network attempt. A
-	// missing cache file is not an error to report on its own: `why` is
-	// already the real cause, and "no such file" would only describe the
-	// symptom.
+	// fallback opens the cached copy after a failed network attempt.
 	fallback := func(why string) fetchResult {
 		slog.Warn("list download failed, using cache", "url", l.URL, "reason", why)
 		f, size, err := open(r.cachePath(l.ID))
@@ -257,9 +210,7 @@ func (r *Refresher) fetchOnce(ctx context.Context, l store.List, conditional boo
 	if err != nil {
 		return fallback(reason("bad request: %v", err))
 	}
-	// Only offer the etag when the copy it describes is still there. An
-	// etag outliving its cache file asks the server to confirm a file we
-	// cannot read, and a 304 is not a body.
+	// Only offer the etag when the copy it describes is still there.
 	if conditional {
 		if _, serr := os.Stat(r.cachePath(l.ID)); serr == nil {
 			if etag, rerr := os.ReadFile(etagPath); rerr == nil {
@@ -326,15 +277,7 @@ func (r *Refresher) fetchOnce(ctx context.Context, l store.List, conditional boo
 	return fetchResult{body: f, size: size}
 }
 
-// compileList turns one list's parsed entries into the set the ruleset
-// evaluates.
-//
-// A block list's own `@@||` exceptions become a companion set rather than
-// being dropped: a list that blocks `||example.com^` and exempts
-// `@@||cdn.example.com^` means both, and since DomainSet.Match covers
-// subdomains, discarding the second one blocked exactly what the list's
-// author wrote a line to protect. See Ruleset.Evaluate for where it is
-// consulted — the exception excuses its own list, not everyone else's.
+// compileList turns one list's parsed entries into the set the ruleset evaluates.
 func compileList(l store.List, res ParseResult) CompiledList {
 	entries, exceptions := res.Block, res.Allow
 	if l.Kind == "allow" {
@@ -387,14 +330,8 @@ func (r *Refresher) install(ctx context.Context, compiled map[int64]CompiledList
 	return nil
 }
 
-// Recompile rebuilds every group's ruleset from the stored rules and the
-// list copies already in the cache directory. It touches no network and
-// records no list state — nothing was attempted, so nothing is reported.
-//
-// This is what every rule, list and assignment write runs, and what Start
-// runs before the listeners bind. Fusing it with the download is what made a
-// single unreachable URL cost a rule save the full fetch timeout, and what
-// left the LAN unfiltered after a restart while usable copies sat on disk.
+// Recompile rebuilds every group's ruleset from the stored rules and the list copies
+// already in the cache directory.
 func (r *Refresher) Recompile(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -409,9 +346,7 @@ func (r *Refresher) Recompile(ctx context.Context) error {
 		}
 		f, _, err := open(r.cachePath(l.ID))
 		if err != nil {
-			// Never downloaded, or the cache was cleared. The next
-			// download makes a copy; until then this list enforces
-			// nothing, which is already what its stored state says.
+			// Never downloaded, or the cache was cleared.
 			continue
 		}
 		res, perr := ParseList(f)
@@ -425,10 +360,8 @@ func (r *Refresher) Recompile(ctx context.Context) error {
 	return r.install(ctx, compiled)
 }
 
-// RefreshAll downloads every enabled list into the cache, records what each
-// attempt produced, and then compiles — the periodic, manual and
-// initial-load path. Callers that only need the ruleset rebuilt want
-// Recompile.
+// RefreshAll downloads every enabled list into the cache, records what each attempt
+// produced, and then compiles — the periodic, manual and initial-load path.
 func (r *Refresher) RefreshAll(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -448,22 +381,11 @@ func (r *Refresher) RefreshAll(ctx context.Context) error {
 	return r.install(ctx, compiled)
 }
 
-// refreshList downloads one list, records what the attempt produced, and
-// returns what it contributes to a ruleset. ok is false only when there was
-// nothing to compile at all — no body and no cache, or a copy that would
-// not parse; a stale copy and an empty one both still count, the first
-// because it is genuinely still enforcing and the second because an empty
-// set is what its row already claims.
-//
-// Callers hold r.mu.
+// refreshList downloads a list and persists the outcome for the dashboard.
 func (r *Refresher) refreshList(ctx context.Context, l store.List) (CompiledList, bool) {
 	at := r.now().UnixMilli()
 	fr := r.fetch(ctx, l)
 	if fr.body == nil {
-		// Nothing to parse and nothing cached: this list is blocking
-		// nothing. entry_count 0 is what marks it Failed rather than
-		// Stale, and it is also the truth — it contributes no entries
-		// to any group's ruleset this round.
 		slog.Error("list unavailable", "url", l.URL, "reason", fr.failure)
 		logListState(l.ID, r.fs.MarkListFailed(ctx, l.ID, at, 0, fr.failure))
 		return CompiledList{}, false
@@ -490,11 +412,6 @@ func (r *Refresher) refreshList(ctx context.Context, l store.List) (CompiledList
 		logListState(l.ID, r.fs.MarkListFailed(ctx, l.ID, at, int64(set.Len()), fr.failure))
 	case set.Len() == 0:
 		// Downloaded and parsed cleanly, and still blocks nothing.
-		// This is the wildcard-list case: 4.5 MB of `*.host.tld` that
-		// the parser rejected line by line. Reporting it as a plain
-		// "0 entries, refreshed just now" is what sends an admin
-		// hunting for a download bug that isn't there, so name the
-		// parser's side of it explicitly.
 		why := emptyReason(fr.size, res.Skipped)
 		slog.Warn("list produced no entries", "url", l.URL, "reason", why)
 		logListState(l.ID, r.fs.MarkListEmpty(ctx, l.ID, at, why))
@@ -504,17 +421,8 @@ func (r *Refresher) refreshList(ctx context.Context, l store.List) (CompiledList
 	return c, true
 }
 
-// RefreshOne downloads exactly one list and then recompiles — the row's own
-// "Refresh now", as opposed to RefreshAll's every-subscription pass. Same
-// fetch, same size and address limits, same recorded outcome; the
-// difference is that no other list is downloaded or re-stated, so one
-// unreachable URL elsewhere costs this nothing.
-//
-// An id naming no list is store.ErrNotFound. A disabled one is still
-// fetched if asked — Recompile then ignores the copy, as it ignores every
-// disabled list — because the decision about whether that is a sensible
-// thing to ask for belongs to the caller, and the API refuses it (see
-// handleListRefresh).
+// RefreshOne downloads exactly one list and then recompiles — the row's own "Refresh
+// now", as opposed to RefreshAll's every-subscription pass.
 func (r *Refresher) RefreshOne(ctx context.Context, id int64) error {
 	if err := r.downloadOne(ctx, id); err != nil {
 		return err
@@ -540,32 +448,19 @@ func (r *Refresher) downloadOne(ctx context.Context, id int64) error {
 	return store.ErrNotFound
 }
 
-// NextRefresh is unix ms of the moment the periodic download will next run,
-// or 0 when no cadence is running — nothing configured, or nothing started
-// yet. Read by the API so the lists table can say how long the current
-// copies have left rather than only how old they are.
+// NextRefresh is unix ms of the moment the periodic download will next run, or 0
+// when no cadence is running — nothing configured, or nothing started yet.
 func (r *Refresher) NextRefresh() int64 { return r.nextRefresh.Load() }
 
 // logListState surfaces a failed write of a list's own refresh outcome.
-// Discarded, it leaves the dashboard row describing the previous round —
-// "ok, 99,559 entries" over a list that just 404'd — with nothing anywhere
-// saying why.
 func logListState(id int64, err error) {
 	if err != nil {
 		slog.Warn("recording list refresh state failed", "list", id, "err", err)
 	}
 }
 
-// Run re-downloads and recompiles every enabled list on a fixed cadence,
-// until ctx ends.
-//
-// A non-positive interval means no cadence at all, not a crash:
-// time.NewTicker panics on one, and internal/app calls this in a background
-// goroutine with nothing to recover it, so a stored lists.refresh_hours of 0
-// used to take the process down at every start. Lists still compile on
-// demand — the initial load, every settings change and every manual refresh
-// call RefreshAll directly — so "no periodic download" is a configuration
-// the server can honestly serve, and it says so once rather than silently.
+// Run re-downloads and recompiles every enabled list on a fixed cadence, until ctx
+// ends.
 func (r *Refresher) Run(ctx context.Context, every time.Duration) {
 	if every <= 0 {
 		slog.Warn("periodic blocklist refresh disabled: the configured interval is not positive", "every", every)

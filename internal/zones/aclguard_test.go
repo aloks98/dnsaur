@@ -10,15 +10,7 @@ import (
 )
 
 // The SQL guard (tsigKeyStore.Delete, internal/store) and the Go parser
-// (zones.ACLKeys) must agree about which keys a value names. Two
-// implementations of one rule is how they drift.
-//
-// This lives here rather than in internal/store because it needs
-// zones.ACLKeys, and internal/zones already imports internal/store —
-// importing zones from a store test would be a cycle. It runs against
-// sqlite only: forEachDriver (internal/store's postgres/sqlite harness) is
-// unexported, and the guard's postgres half is exercised by the two sibling
-// tests that stayed in internal/store/tsigkeys_test.go.
+// (zones.ACLKeys) must agree about which keys a value names.
 func TestDeleteGuardAgreesWithACLKeys(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open(ctx, "sqlite", t.TempDir()+"/t.db")

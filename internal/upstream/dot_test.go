@@ -35,9 +35,7 @@ func TestDoTExchange(t *testing.T) {
 	}
 }
 
-// Several queries share one connection. Asserting only that the queries
-// succeeded would pass with no pool at all — the accept count is the whole
-// test.
+// Several queries share one connection.
 func TestDoTReusesConnections(t *testing.T) {
 	cert, pool := certtest.For(t, dotName)
 	addr, ln := startDoT(t, cert, answerA("10.0.0.1"))
@@ -54,10 +52,8 @@ func TestDoTReusesConnections(t *testing.T) {
 	}
 }
 
-// The server closing an idle connection is routine (RFC 7858 §3.4), not a
-// query failure. Without the one-shot retry on a fresh connection this is
-// an intermittent SERVFAIL that also drives a healthy upstream toward being
-// marked down.
+// The server closing an idle connection is routine (RFC 7858 §3.4), not a query
+// failure.
 func TestDoTRetriesOnceOnAStaleConnection(t *testing.T) {
 	cert, pool := certtest.For(t, dotName)
 	addr, ln := startDoT(t, cert, answerA("10.0.0.1"))
@@ -103,9 +99,7 @@ func TestDoTDiscardsIdleConnections(t *testing.T) {
 	}
 }
 
-// A certificate that does not match the configured name is a failure. There
-// is no plaintext retry and no "try anyway" — see
-// TestEncryptedUpstreamNeverFallsBackToPlaintext for the other half.
+// A certificate that does not match the configured name is a failure.
 func TestDoTRejectsAMismatchedCertificate(t *testing.T) {
 	cert, pool := certtest.For(t, "somewhere.else")
 	addr, _ := startDoT(t, cert, answerA("10.0.0.1"))
@@ -158,14 +152,6 @@ func TestDoTPadsWhatItSends(t *testing.T) {
 }
 
 // Close releases the real socket, not just the bookkeeping.
-//
-// Everything else about the Close guarantee is asserted against
-// countingExchanger (exchanger_test.go), which proves the Forwarder calls
-// Close once per upstream and nothing about what Close then does. This is
-// the one link that has to be observed from the far end of a real
-// connection: after Close, the server's side of the pooled connection reads
-// EOF. Empty the pool without closing what was in it and the descriptor
-// leaks exactly as §6 describes, with every existing test still green.
 func TestDoTCloseReleasesPooledConnections(t *testing.T) {
 	cert, pool := certtest.For(t, dotName)
 	addr, ln := startDoT(t, cert, answerA("10.0.0.4"))

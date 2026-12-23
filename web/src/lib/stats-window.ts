@@ -1,13 +1,4 @@
-/**
- * The dashboard's time window (1h / 24h / 7d).
- *
- * It lives in the URL rather than in component state because the control
- * and the content are no longer in the same component: the design puts the
- * selector in the shell's second chrome row (components/top-nav.tsx) and the
- * numbers it governs on the page below (pages/dashboard.tsx). A query param
- * keeps those two in step without a global store, and makes a window
- * deep-linkable and reload-stable for free.
- */
+/** The dashboard's time window (1h / 24h / 7d). */
 
 export const WINDOW_PARAM = "window";
 

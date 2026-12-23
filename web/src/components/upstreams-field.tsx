@@ -13,17 +13,8 @@ import { isValidIPv4, isValidIPv6 } from "../lib/schemas";
 import { WarningStrip } from "./warning-strip";
 
 /**
- * The structured editor for the `upstreams` setting — see
- * .superpowers/sdd/2026-09-05-encrypted-upstreams-e1/task-9-brief.md for the
- * artboard this follows.
- *
- * The setting's wire format is one comma-separated string (unchanged: the
- * server still stores and validates exactly that string, via
- * internal/upstream/addr.go's grammar, mirrored here by parseUpstreams). This
- * component's whole job is presenting that string as a transport choice plus
- * a table of address/name pairs, and saying which row is wrong when one is —
- * while still handing the form what the rows currently spell, so the field's
- * schema is what decides whether Save may proceed. See `emit` below.
+ * Edit the comma-separated upstream setting as a transport and a list of
+ * address/name pairs.
  */
 
 type Transport = "plain" | "tls" | "https";
@@ -85,10 +76,6 @@ interface PresetRow {
   path?: string;
 }
 
-// The artboard's own preset data (task-9-brief.md's AUTHORITATIVE section).
-// Each round-trips through parseUpstreams — pinned by
-// upstreams-field.test.tsx and, independently, by lib/upstreams.test.ts's
-// buildUpstream coverage.
 const TLS_PRESETS: Record<Exclude<PresetName, "custom">, PresetRow[]> = {
   cloudflare: [
     { address: "1.1.1.1:853", serverName: "cloudflare-dns.com" },
@@ -123,43 +110,17 @@ const PRESET_LABELS: Record<PresetName, string> = {
   custom: "Custom",
 };
 
-/**
- * The host portion of an address that may carry a `host:port` or
- * `[ipv6]:port` suffix — just enough to ask "does this look like an IP", not
- * a full parse. upstreams.ts owns the real grammar; this is only used to
- * decide, when leaving Plain, whether an address can carry over as-is.
- */
 function hostOf(address: string): string {
   return splitHostPortOptional(address.trim()).host;
 }
 
-/**
- * The port an address states, or "" when it states none — including for a
- * bare (unbracketed) IPv6 literal, which states none: `::1` is an address,
- * and reading its last group as a port would invent one the operator never
- * gave. See lib/hostport.ts, which is where that rule now lives for every
- * field that needs it.
- */
 function portOf(address: string): string {
   return splitHostPortOptional(address.trim()).port;
 }
 
 /**
- * Rewrites `address`'s port when — and only when — it is `from`'s default
- * port, moving it to `to`'s.
- *
- * DoT and DoH run on different ports, and switching between them used to
- * carry the address across verbatim, so `1.1.1.1:853` became
- * `https://1.1.1.1:853/dns-query`. That is not a rejected value: Cloudflare
- * answers TLS on 853 but never negotiates `h2`, so dnsaur completed the
- * handshake, sent an HTTP/2 POST, and the far end simply never replied —
- * every query hung to the 5s upstream timeout and fell back to serve-stale.
- * Silent, and it looks nothing like a port.
- *
- * Only the default moves. An operator who typed `:8853` chose it, and a
- * port that means something on one encrypted transport can mean the same on
- * the other. Nothing is cleared either way — "never a silent discard" is
- * this component's rule, and the addresses are all still valid.
+ * Rewrites `address`'s port when — and only when — it is `from`'s default port,
+ * moving it to `to`'s.
  */
 function retargetPort(address: string, from: Transport, to: Transport): string {
   const trimmed = address.trim();
@@ -176,19 +137,12 @@ function isAddressIP(address: string): boolean {
   return host !== "" && (isValidIPv4(host) || isValidIPv6(host));
 }
 
-/** The hint beneath the table — a function of the transport alone, per the
- * artboard's correction: it is not the encrypted copy in every mode. */
 function hintFor(transport: Transport): string {
   return transport === "plain"
     ? "Plain UDP, with TCP fallback on truncation."
     : "Addresses only — a name here is rejected.";
 }
 
-// Camp 1's rejection (spec §3, upstreams.ts's host_not_ip) gets the
-// artboard's own short copy rather than parseUpstreams' longer message —
-// the two files are allowed to word the same rejection differently (see
-// upstreams.ts's module comment). Every other code falls back to
-// parseUpstreams' own message, which is at least accurate even if unstyled.
 const ROW_ERROR_MESSAGES: Partial<Record<UpstreamErrorCode, string>> = {
   host_not_ip: "Needs an address, not a name. Put the name in Server name.",
 };
@@ -203,11 +157,10 @@ interface RowError {
   target: "address" | "serverName";
 }
 
-/** Turns the wire string into what the editor shows: which transport, and
- * one row per entry. A value this component can't make sense of (mixed
- * pre-existing data, a hand-edited config) falls back to a single Plain row
- * holding the raw text — still visible and editable rather than vanishing,
- * and still caught by the field-level schema in settings.tsx if left as-is. */
+/**
+ * Turns the wire string into what the editor shows: which transport, and one row per
+ * entry.
+ */
 function deriveState(value: string): { transport: Transport; rows: Row[] } {
   const trimmed = value.trim();
   if (trimmed === "") return { transport: "plain", rows: [blankRow()] };
@@ -264,14 +217,6 @@ export function UpstreamsField({
   const [rows, setRows] = useState<Row[]>(() => deriveState(value).rows);
   const [note, setNote] = useState<string | null>(null);
   const [rowError, setRowError] = useState<RowError | null>(null);
-  // An explicit override, not a replacement for activePreset's derivation:
-  // clicking Custom means "I am taking manual control" — the rows are left
-  // exactly as they are (nothing cleared, nothing rewritten), so they may
-  // still match a preset exactly, and activePreset would happily relabel
-  // the chip back to that preset. This pins it to Custom until the operator
-  // either picks a named preset or changes transport, at which point the
-  // pin is stale (it described a row set for a choice that just changed)
-  // and is cleared so the derivation in `preset` below takes over again.
   const [presetOverride, setPresetOverride] = useState<"custom" | null>(null);
   // The string we last handed to onChange — how the resync effect below
   // tells "the value prop changed because we changed it" (nothing to do)
@@ -292,19 +237,8 @@ export function UpstreamsField({
 
   /**
    * Builds the wire string from `nextRows` under `nextTransport`, hands it to
-   * `onChange`, and — if `parseUpstreams` would reject it — also records
-   * which row said why.
-   *
-   * The rejected string goes out too, rather than being withheld. Withholding
-   * it left the form's value at the last *valid* string while the screen
-   * showed the invalid one: saving then persisted the pre-edit list, the row
-   * error disappeared on the resync, and nothing anywhere said the edit had
-   * been dropped. The form's own schema is the same parseUpstreams (see
-   * pages/settings.tsx), so emitting it is what blocks Save.
-   *
-   * A row whose Address is still blank is dropped rather than validated: an
-   * empty new row (from "+ Add resolver") is not yet an entry, the same way
-   * parseUpstreams itself forgives a trailing comma.
+   * `onChange`, and — if `parseUpstreams` would reject it — also records which row
+   * said why.
    */
   function emit(nextTransport: Transport, nextRows: Row[]) {
     const scheme = schemeFor(nextTransport);
@@ -337,10 +271,6 @@ export function UpstreamsField({
       });
     }
 
-    // Recorded even for a rejected value, so the resync effect above still
-    // recognises the next `value` as our own and leaves the table alone —
-    // re-deriving from a string parseUpstreams refuses collapses it to a
-    // single Plain row holding the raw text.
     lastEmitted.current = joined;
     onChange(joined);
   }
@@ -386,19 +316,8 @@ export function UpstreamsField({
   }
 
   /**
-   * Converts the table when the transport changes, per the brief's resolved
-   * ambiguity: never a silent discard.
-   *
-   * Encrypted -> Plain always succeeds (an address is still an address);
-   * only the now-meaningless server names are dropped. Plain -> encrypted
-   * can fail: a hostname has no address to carry into a `tls://`/`https://`
-   * entry, so if *any* row is a hostname the whole table clears rather than
-   * half-convert into something the operator didn't ask for.
-   *
-   * Encrypted -> encrypted keeps everything and moves only a default port
-   * (853 <-> 443) — see retargetPort for what carrying it across verbatim
-   * actually did. buildUpstream already handles the path for both schemes,
-   * so the port is the only thing that leaked.
+   * Preserve rows when switching transports. Reject conversions that would silently
+   * drop an upstream.
    */
   function changeTransport(next: Transport) {
     if (next === transport) return;

@@ -1,15 +1,6 @@
 -- +goose Up
--- Zones replace the flat local_records table. The difference is not
--- structural but semantic: local_records was a set of overrides on a
--- forwarder, so a name it didn't hold fell through upstream. A zone is a
--- claim of authority over a suffix, so a name it doesn't hold is an
--- authoritative NXDOMAIN carrying this zone's SOA — it never leaves.
---
--- That is what makes split-horizon possible. Without it, an undefined name
--- under a publicly-registered domain leaks to the upstream resolver and any
--- public record shadows the internal one that hasn't been written yet.
---
--- See docs/superpowers/specs/2026-08-08-zones-design.md.
+-- An authoritative zone answers missing names locally, preventing private queries
+-- from reaching public resolvers.
 
 CREATE TABLE zones (
   id BIGSERIAL PRIMARY KEY,
@@ -19,10 +10,7 @@ CREATE TABLE zones (
   type TEXT NOT NULL DEFAULT 'primary',
   enabled BOOLEAN NOT NULL DEFAULT TRUE,
 
-  -- SOA lives here rather than in zone_records because its serial needs
-  -- managed increments on every write, and exactly one SOA may exist per
-  -- zone. Storing it as a record would make both of those conventions the
-  -- application has to defend instead of things the schema guarantees.
+  -- Store SOA fields on the zone to enforce one SOA per apex.
   soa_ns TEXT NOT NULL DEFAULT '',
   soa_mbox TEXT NOT NULL DEFAULT '',
   soa_serial BIGINT NOT NULL DEFAULT 1,
@@ -54,12 +42,8 @@ CREATE TABLE zone_records (
   name TEXT NOT NULL,
   type TEXT NOT NULL,
   ttl BIGINT NOT NULL DEFAULT 3600,
-  -- Presentation format, rdata portion only: '192.168.150.28' for A,
-  -- '10 mail.example.com.' for MX, '0 issue "letsencrypt.org"' for CAA.
-  -- An RR is rebuilt by handing miekg/dns a reassembled master-file line,
-  -- so every type it can parse works without a schema change, validation
-  -- is the same code path as parsing, and zone-file export is string
-  -- assembly rather than a second serializer that can disagree.
+  -- Store only presentation-format record data, without the owner, TTL, class or
+  -- type.
   rdata TEXT NOT NULL,
   enabled BOOLEAN NOT NULL DEFAULT TRUE,
   comment TEXT NOT NULL DEFAULT ''

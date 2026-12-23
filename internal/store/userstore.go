@@ -32,23 +32,9 @@ const createIfNoneQuery = `INSERT INTO users (username, password_hash, totp_secr
 // codebase might take in the future.
 const pgSetupLockKey = 8199244102
 
-// CreateIfNone inserts usr only if the users table is currently empty, so
-// two concurrent first-run setup requests can't both create an admin
-// account (Count-then-Create is not atomic and races).
-//
-// The INSERT ... SELECT ... WHERE NOT EXISTS statement is atomic against
-// concurrent callers racing for the *same* username (the UNIQUE constraint
-// on username arbitrates that), but on its own it is NOT sufficient under
-// postgres' default READ COMMITTED isolation when concurrent callers use
-// *different* usernames: each transaction's snapshot is taken at statement
-// start, so two overlapping transactions can each see an empty table and
-// each insert — verified empirically with a prewarmed-connection stress
-// test (40 concurrent distinct usernames reliably produced >1 row without
-// this lock). A postgres advisory lock, held only for the duration of the
-// statement, serializes the check-and-insert across concurrent
-// transactions and closes that gap. SQLite needs no equivalent: the store
-// already pins it to a single physical connection (SetMaxOpenConns(1) in
-// Open), so statements on it can never truly overlap.
+// CreateIfNone inserts usr only if the users table is currently empty, so two
+// concurrent first-run setup requests can't both create an admin account
+// (Count-then-Create is not atomic and races).
 func (u *userStore) CreateIfNone(ctx context.Context, usr User) (bool, error) {
 	if u.s.dialect == "postgres" {
 		return u.createIfNonePostgres(ctx, usr)
@@ -115,11 +101,9 @@ func (u *userStore) Count(ctx context.Context) (int64, error) {
 	return n, err
 }
 
-// SetTOTP also clears totp_last_step: the counter only means anything
-// relative to the secret it was recorded against, and a new secret (or the
-// removal of one) starts a fresh sequence. Leaving a stale high-water mark
-// behind would refuse the first code of a re-enrolment for up to 90 seconds
-// for no reason anyone could observe.
+// SetTOTP also clears totp_last_step: the counter only means anything relative to
+// the secret it was recorded against, and a new secret (or the removal of one)
+// starts a fresh sequence.
 func (u *userStore) SetTOTP(ctx context.Context, id int64, secret string) error {
 	_, err := u.s.db.ExecContext(ctx, u.s.q(`UPDATE users SET totp_secret = ?, totp_last_step = 0 WHERE id = ?`), secret, id)
 	return err

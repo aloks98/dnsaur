@@ -14,9 +14,7 @@ import (
 	"github.com/aloks98/dnsaur/internal/store"
 )
 
-// macPrefix opens the third matcher kind (design §8.2). A MAC is not an
-// address, so it is spelled differently rather than guessed at: everything
-// after it is one hardware address in CanonicalMAC's spelling.
+// macPrefix opens the third matcher kind.
 const macPrefix = "mac:"
 
 type cidrEntry struct {
@@ -29,21 +27,14 @@ type snapshot struct {
 	cidrs []cidrEntry // sorted by prefix length, longest first
 }
 
-// LeaseLookup is the current address of a MAC, from the DHCP lease table. It
-// is a map lookup on a table the DHCP manager swaps in whole, never a query
-// of anything: it is called while the snapshot is being rebuilt, and a
-// blocking one would stall client resolution for every query behind it.
+// LeaseLookup is the current address of a MAC, from the DHCP lease table.
 type LeaseLookup func(mac string) (netip.Addr, bool)
 
 type Registry struct {
 	cs   store.ClientStore
 	snap atomic.Pointer[snapshot]
-	// mu serialises every rebuild of the snapshot and the reads that feed
-	// one: two of them racing would each derive a whole snapshot, and the one
-	// that read *first* could store *last*, leaving the registry permanently
-	// out of date with no reader the wiser. It is held across Reload's store
-	// reads for the same reason — nothing on the query path takes it, so a
-	// reload never makes a query wait; Lookup loads the atomic pointer.
+	// Serialize reads and publication so a slow rebuild cannot replace a newer
+	// snapshot.
 	mu sync.Mutex
 	// rows is the last client list read from the store, kept so a new lease
 	// table can re-resolve the mac matchers without going back to the store
@@ -58,23 +49,9 @@ type client struct {
 	info    dnssrv.ClientInfo
 }
 
-// NormalizeMatcher validates a client matcher and returns it in the one
-// spelling Lookup can match, or reports that it is none of the three kinds:
-// an IP, a CIDR, or `mac:<hardware address>` (§8.2). A MAC is canonicalised
-// to CanonicalMAC's spelling, which is what the lease table is keyed on, and
-// anything net.ParseMAC will not read as a 6-byte address is refused —
-// a MAC that can never be looked up is a row that can never match.
-//
-// Three shapes used to be accepted and then never match anything, silently:
-//
-//   - an unmasked prefix (`10.0.0.1/24`), which Contains still answers for,
-//     but which sorts and reads as something it isn't — it is stored masked;
-//   - a v4-mapped address or prefix (`::ffff:10.0.0.0/120`), where Lookup
-//     unmaps the request address and Contains then mismatches on family —
-//     both sides are unmapped here;
-//   - a zoned address (`fe80::1%eth0`), where the request side is built with
-//     netip.AddrFromSlice and never carries a zone, so the two can never be
-//     equal. There is nothing to canonicalise it to, so it is refused.
+// NormalizeMatcher validates a client matcher and returns it in the one spelling
+// Lookup can match, or reports that it is none of the three kinds: an IP, a CIDR, or
+// `mac:<hardware address>`.
 func NormalizeMatcher(m string) (string, bool) {
 	if mac, ok := strings.CutPrefix(m, macPrefix); ok {
 		canonical, ok := store.CanonicalMAC(mac)
@@ -138,10 +115,8 @@ func (r *Registry) Reload(ctx context.Context) error {
 	return nil
 }
 
-// SetLeaseLookup installs the lease table the `mac` matchers resolve
-// through and re-resolves them against it now. The DHCP manager calls it
-// with every new table, which is what keeps a device in its group across a
-// renewal that moved it to another address (§8.2).
+// SetLeaseLookup installs the lease table the `mac` matchers resolve through and
+// re-resolves them against it now.
 func (r *Registry) SetLeaseLookup(fn LeaseLookup) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -153,12 +128,8 @@ func (r *Registry) SetLeaseLookup(fn LeaseLookup) {
 // current lease table, and swaps it in. Callers hold mu.
 func (r *Registry) rebuild() {
 	s := &snapshot{exact: map[netip.Addr]dnssrv.ClientInfo{}}
-	// Which matcher claimed each address, so the second one to claim it can
-	// say so. A `mac` matcher resolves to whatever address the lease table
-	// hands it, which can be one an explicit matcher already names — and the
-	// row that loses is a client the dashboard shows with a group it never
-	// gets. Nothing here can pick a winner between them, so it is reported
-	// rather than decided.
+	// Track which matcher claimed an address to report collisions with MAC-derived
+	// matches.
 	claims := map[netip.Addr]string{}
 	claim := func(ip netip.Addr, matcher string, info dnssrv.ClientInfo) {
 		if held, taken := claims[ip]; taken {

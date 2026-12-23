@@ -36,49 +36,17 @@ interface PauseControlProps {
    * group. Never both — the server refuses a pause that names two scopes. */
   clientId?: number;
   /**
-   * `"chrome"` is the top bar's row-1 cell: a square-edged, hairline-divided
-   * strip of uppercase mono, not a button with a border and a radius.
-   * `"button"` (the default) is what the per-group rows on Filtering use,
-   * where it sits among other buttons inside a card.
+   * `"chrome"` is the top bar's row-1 cell: a square-edged, hairline-divided strip
+   * of uppercase mono, not a button with a border and a radius.
    */
   variant?: "button" | "chrome";
 }
 
-/**
- * Blocking pause/resume: one control that *is* the state readout and the
- * action, rather than a status dot sitting next to a separate button. It
- * sits directly beside the app's only other status cell (resolver health —
- * see top-nav.tsx); a second identical-looking indicator for a different
- * thing next to it read as duplication.
- *
- * The wording is about *blocking* specifically, never a bare "Pause":
- * dnsaur also serves local DNS and will grow zones, so "paused" on its own
- * is genuinely ambiguous about what stopped.
- *
- *     [⏸ BLOCKING ACTIVE ▾]  [▶ PAUSED · 4:32 ▾]  [⚠ STATUS UNAVAILABLE ▾]
- *        filled, primary          filled, warning        flat, destructive
- *
- * In the chrome the two states we've actually read from GET /blocking fill
- * the cell; the two we haven't (checking, unreachable) stay flat text. That
- * asymmetry is the point — see `triggerView` below.
- *
- * Uppercase is CSS, not the strings: `text-transform` keeps the accessible
- * name and the DOM text as sentence case, which is what screen readers and
- * assertions both want, while the chrome still reads as chrome.
- *
- * GET /blocking polls every 30s (see use-blocking.ts); between polls, a
- * local 1s ticker keeps the countdown itself smooth without hammering the
- * network — it only runs while actually paused.
- */
+/** Show the current blocking state and pause or resume action in one control. */
 export function PauseControl({ groupId = 0, clientId = 0, variant = "button" }: PauseControlProps) {
   const status = useBlockingStatus({ groupId, clientId });
   const pauseBlocking = usePauseBlocking();
   const resumeBlocking = useResumeBlocking();
-  // A pause is persisted to the synced `blocking.pauses` setting, so on a
-  // replica it is a write the main owns and the server answers 409 — see
-  // docs/api.md's replica note. The cell still reads: an operator on the
-  // replica has to be able to see that blocking is paused, even though
-  // pausing it is the main's to do.
   const managedBy = useManagedBy();
 
   const pausedUntil = status.data?.paused_until ?? 0;
@@ -87,13 +55,7 @@ export function PauseControl({ groupId = 0, clientId = 0, variant = "button" }: 
   // to be pure, and one that reads the clock can print two different seconds
   // for the same frame.
   const [now, setNow] = useState(() => Date.now());
-  // …floored at the moment this answer arrived. Between pauses no ticker
-  // runs, so `now` is whatever the last one left behind — which for a pause
-  // that starts minutes later would show a countdown minutes too long until
-  // the first tick corrected it. dataUpdatedAt is when the server said this,
-  // so the pause is measured from there and the ticker takes over from the
-  // second onwards. It used to be an effect that set the clock the instant
-  // it saw a pause, which is a render the state was already able to describe.
+  // …floored at the moment this answer arrived.
   const asOf = Math.max(now, status.dataUpdatedAt);
   const isPaused = pausedUntil > asOf;
 
@@ -121,13 +83,7 @@ export function PauseControl({ groupId = 0, clientId = 0, variant = "button" }: 
   // succeeded: a 30s poll that blips must not un-grey Resume under a pause
   // this control already knows about.
   const stateKnown = status.data !== undefined;
-  // Resume only ever clears this control's own scope. When the countdown
-  // belongs to a wider one — a client showing its group's pause, a group
-  // showing the global one — there is nothing here to resume, so the menu
-  // says where the pause is from and greys the action out rather than
-  // offering one that would change nothing. A pause reported without a
-  // scope is not treated as inherited: greying out the one action this
-  // control has, on a half-understood answer, is the worse guess.
+  // Resume only ever clears this control's own scope.
   const ownScope = clientId ? "client" : groupId ? "group" : "global";
   const inherited = isPaused && status.data?.scope !== undefined && status.data.scope !== ownScope;
 
@@ -208,17 +164,6 @@ function menuLabel(isPaused: boolean, inherited: boolean, scope: BlockingStatus[
   return scope === "global" ? "Paused for everyone" : "Paused for this group";
 }
 
-/**
- * The top bar's row-1 cell skin: square edges, one hairline on the left,
- * uppercase mono at `text-xs`/`tracking-wider` — the same pair the resolver
- * readout beside it uses, one notch tighter than the nav cells' tracking so
- * a whole phrase ("Status unavailable") still fits the row. Not a Button:
- * the chrome is a strip of divided cells, and a rounded outlined control
- * dropped into it looks like something that fell in from another screen.
- *
- * The surface is left to `chromeTone`, because the *known* states fill this
- * cell (see below) and the unknown ones deliberately don't.
- */
 const CHROME_CELL =
   "flex h-full shrink-0 items-center gap-1.5 whitespace-nowrap border-l border-border " +
   "px-4 font-mono text-xs font-medium tracking-wider uppercase transition-colors " +
@@ -232,27 +177,10 @@ interface TriggerView {
    * pause is temporary and about to end (the tone the old StatusIndicator's
    * "fixing" carried). */
   buttonTone?: string;
-  /**
-   * The same four states in the chrome cell's vocabulary. The two states we
-   * have actually read fill the cell; the two we haven't don't — which is
-   * what keeps "I couldn't reach GET /blocking" from ever looking like the
-   * confident, filled "BLOCKING ACTIVE".
-   */
   chromeTone: string;
 }
 
-/**
- * The paused fill's ink.
- *
- * The design asks for `var(--on-warning)`, which doesn't exist. rnui's
- * nearest token is `--warning-foreground`, but that is amber *text for a
- * normal surface*, not ink for an amber fill: on `--warning` it measures
- * 2.10:1 in light and 1.41:1 in dark. `--warning-solid-foreground` is the
- * app token for exactly this — a near-black that clears AA on the solid
- * amber in both modes (see styles/dnsaur-theme.css) — and it's the same
- * ink the query log's RESUME TAIL cell wears, so the two amber fills in
- * the shell agree.
- */
+/** The paused fill's ink. */
 const ON_WARNING = "text-warning-solid-foreground";
 
 function triggerView(
@@ -268,10 +196,7 @@ function triggerView(
       // Unfilled: there is nothing to be confident about yet.
       chromeTone: "text-muted-foreground hover:bg-accent/60",
     };
-  // Only when there is nothing to show. A failed *refetch* still has the
-  // last good `paused_until`, and replacing a live countdown with a
-  // destructive "Status unavailable" over one missed poll is the failure
-  // mode the data layer's rule exists to prevent (web/README.md).
+  // Only when there is nothing to show.
   if (status.isError && status.data === undefined)
     return {
       icon: CircleAlert,

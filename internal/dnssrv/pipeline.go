@@ -10,14 +10,8 @@ import (
 	"github.com/miekg/dns"
 )
 
-// PipelineTimeout bounds one ordinary query's trip through the middleware
-// chain, from the listener handing it over to the terminal forwarder's
-// answer coming back.
-//
-// It is the number TransferTimeout and NotifyTimeout are each defined
-// against — both exist because a transfer and a NOTIFY need a deadline of
-// their own rather than this one — and it was a bare literal repeated at
-// every listener while its two siblings were named constants beside it.
+// PipelineTimeout bounds one ordinary query's trip through the middleware chain,
+// from the listener handing it over to the terminal forwarder's answer coming back.
 const PipelineTimeout = 5 * time.Second
 
 type Decision string
@@ -42,9 +36,8 @@ type Request struct {
 	Msg      *dns.Msg
 	ClientIP netip.Addr
 	Client   ClientInfo
-	// tsig is what TSIG verification concluded about this message, filled in
-	// by Server.serve. Unexported and read through RequireTSIG so a handler
-	// cannot mistake "nobody checked" for "checked and fine"; see tsig.go.
+	// tsig is what TSIG verification concluded about this message, filled in by
+	// Server.serve.
 	tsig *tsigState
 }
 
@@ -68,10 +61,7 @@ type Response struct {
 	Upstream string
 	RuleID   int64
 	ListID   int64
-	// Matched is the rule pattern or list entry that fired, for a blocked
-	// response. The ids alone say which row decided, not what in it
-	// matched, which is the one thing "why was this blocked?" needs — an
-	// entry inside a million-line list is not findable from its list id.
+	// Matched is the rule pattern or list entry that fired, for a blocked response.
 	Matched string
 }
 

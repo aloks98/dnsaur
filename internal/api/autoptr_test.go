@@ -13,10 +13,6 @@ import (
 )
 
 // snapshotReloader records what each zone reload would have served.
-// ReloadZones rebuilds the served snapshot from the store, so whatever is in
-// the store at that moment is what the server answers with until the next
-// reload — capturing it is how a test can tell "the PTR is in the database"
-// apart from "the PTR is being served".
 type snapshotReloader struct {
 	*fakeReloader
 	store store.Store
@@ -49,23 +45,13 @@ func (sr *snapshotReloader) servedPTRs(zoneID int64) []string {
 	return out
 }
 
-// captureReloads swaps in a reloader that snapshots the store on every zone
-// reload. Server reads deps.Reloader at call time, so replacing it after
-// construction is enough, and the embedded fakeReloader keeps ts.rl's counts
-// working for any assertion that still wants them.
+// captureReloads swaps in a reloader that snapshots the store on every zone reload.
 func (ts *zoneTestServer) captureReloads() *snapshotReloader {
 	sr := &snapshotReloader{fakeReloader: ts.rl, store: ts.store}
 	ts.srv.deps.Reloader = sr
 	return sr
 }
 
-// The PTR has to be live in the request that caused it, not merely present
-// in the database — spec §7's "inside the same request, no second call from
-// any client". Each handler writes the PTR before the reload that publishes
-// its forward write, so one snapshot rebuild serves both. Move syncPTR after
-// reloadZones and the row is still written correctly, but nothing serves it
-// until some unrelated later write rebuilds the snapshot; only the reload's
-// own view catches that.
 func TestAutoPTRIsServedByTheSameRequestsReload(t *testing.T) {
 	srv := newTestServer(t)
 	fwd := srv.createZone(t, "e412.in")
@@ -104,17 +90,6 @@ func TestAutoPTRCreatesRecord(t *testing.T) {
 	}
 }
 
-// The second address family, so "A and AAAA" isn't one type with a comment.
-// RFC 3596 §2.5: 32 nibbles, reversed — fd00::28 under a d.f.ip6.arpa zone
-// leaves 30 of them as the record name.
-//
-// fd00::/8 is IPv6 ULA (RFC 4193) — ordinary, homelab-owned address space,
-// deliberately NOT a built-in (store.BuiltinZones excludes d.f.ip6.arpa for
-// exactly the reason 168.192.in-addr.arpa is excluded: it would make a PTR
-// for the user's own LAN impossible; see BuiltinZones's doc comment). This
-// fixture is a regression guard as much as a test: if d.f.ip6.arpa is ever
-// re-added to the built-ins, creating this primary zone 409s as a
-// duplicate and this test fails, pointing straight at why.
 func TestAutoPTRCreatesRecordForAAAA(t *testing.T) {
 	srv := newTestServer(t)
 	fwd := srv.createZone(t, "e412.in")
@@ -140,10 +115,6 @@ func TestAutoPTRSkippedWithoutReverseZone(t *testing.T) {
 		t.Fatalf("status = %d, want 201", rec.Code)
 	}
 	for _, z := range srv.allZones(t) {
-		// The built-ins (store.BuiltinZones) are seeded by migration, so
-		// they were there before this request; only a zone auto-PTR
-		// invented would be new. ("localhost" aside, they're all .arpa
-		// zones, which is what the suffix check below is really asking.)
 		if z.Type == "internal" {
 			continue
 		}
@@ -153,24 +124,14 @@ func TestAutoPTRSkippedWithoutReverseZone(t *testing.T) {
 	}
 }
 
-// The built-ins are type "internal", which every other write path refuses
-// with a 409 — an automatic write must not be the one exception.
-// 127.in-addr.arpa covers the whole 127.0.0.0/8 loopback range, so without
-// the guard an A record pointing anywhere in it would drop a PTR into a
-// read-only zone.
+// The built-ins are type "internal", which every other write path refuses with a 409
+// — an automatic write must not be the one exception.
 func TestAutoPTRSkipsInternalZone(t *testing.T) {
 	srv := newTestServer(t)
 	fwd := srv.createZone(t, "e412.in")
 
-	// Deliberately not 127.0.0.1: it reverses to "1.0.0", the exact name
-	// the RFC 6303 §4 built-in PTR (store.builtinRecords) already occupies
-	// in this zone. Using it here would pass even with the internal-zone
-	// guard (ptrZoneCandidates in autoptr.go) deleted, because addPTR's
-	// first-wins rule ("address already has a PTR, leaving it") already
-	// refuses the write at "1.0.0" for an unrelated reason before the
-	// guard is ever consulted. 127.0.0.53 reverses to "53.0.0", a name
-	// nothing has claimed, so only the guard itself can be what keeps
-	// auto-PTR out.
+	// Deliberately not 127.0.0.1: it reverses to "1.0.0", the exact name the RFC
+	// 6303 §4 built-in PTR (store.builtinRecords) already occupies in this zone.
 	srv.createRecord(t, fwd, `{"name":"local","type":"A","ttl":300,"rdata":"127.0.0.53"}`)
 
 	rev := srv.zoneIDByName(t, "127.in-addr.arpa")
@@ -181,9 +142,6 @@ func TestAutoPTRSkipsInternalZone(t *testing.T) {
 	}
 }
 
-// A disabled record is dropped from the served snapshot (zones.NewZone), so
-// it answers nothing forward; a PTR for it would publish a reverse answer
-// for a name that resolves to nothing.
 func TestAutoPTRSkipsDisabledRecord(t *testing.T) {
 	srv := newTestServer(t)
 	fwd := srv.createZone(t, "e412.in")
@@ -196,11 +154,7 @@ func TestAutoPTRSkipsDisabledRecord(t *testing.T) {
 	}
 }
 
-// RFC 1034 §3.6.2: a CNAME must be the only record at its name. Submitting
-// this PTR by hand is refused with 409 "CNAME cannot coexist with another
-// record at the same name", so the automatic path must not produce it
-// either — the resolver would serve the pair regardless of which path wrote
-// it.
+// RFC 1034 §3.6.2: a CNAME must be the only record at its name.
 func TestAutoPTRLeavesCNAMEAlone(t *testing.T) {
 	srv := newTestServer(t)
 	fwd := srv.createZone(t, "e412.in")
@@ -218,11 +172,6 @@ func TestAutoPTRLeavesCNAMEAlone(t *testing.T) {
 	}
 }
 
-// The other side of that check: it refuses what the API refuses, and nothing
-// more. A reverse zone whose apex is itself the address's reverse name gives
-// rel "@", where the zone's own apex NS always sits — a blanket "any record
-// already here" test would refuse this PTR forever, though a user may write
-// it and RFC 1034 permits it.
 func TestAutoPTRWritesAtApexBesideNS(t *testing.T) {
 	srv := newTestServer(t)
 	fwd := srv.createZone(t, "e412.in")
@@ -239,9 +188,6 @@ func TestAutoPTRWritesAtApexBesideNS(t *testing.T) {
 	}
 }
 
-// The reverse zone's contents changed, so its serial has to move — a
-// secondary or a cache comparing serials has no other signal that the PTR
-// appeared or went away.
 func TestAutoPTRBumpsReverseZoneSerial(t *testing.T) {
 	srv := newTestServer(t)
 	fwd := srv.createZone(t, "e412.in")
@@ -326,13 +272,8 @@ func TestAutoPTRLeavesForeignPTRAlone(t *testing.T) {
 	}
 }
 
-// Deleting the whole forward zone must retire the PTRs its records owned,
-// exactly as deleting one A record does. The zone's own records go with it
-// through ON DELETE CASCADE, but the PTRs sit in the reverse zone, which no
-// foreign key reaches — so without cleanup the reverse keeps answering with
-// names that resolve to nothing. The reload assertion pins the ordering too:
-// the retirement has to happen before the reload that publishes the delete,
-// or the stale PTRs stay served until some unrelated later write.
+// Deleting the whole forward zone must retire the PTRs its records owned, exactly as
+// deleting one A record does.
 func TestAutoPTRRetiredWhenForwardZoneDeleted(t *testing.T) {
 	srv := newTestServer(t)
 	fwd := srv.createZone(t, "e412.in")
@@ -353,12 +294,6 @@ func TestAutoPTRRetiredWhenForwardZoneDeleted(t *testing.T) {
 	}
 }
 
-// Renaming a forward zone moves every name its records answer to, so the
-// PTRs pointing at the old names have to move with it. Before this, PATCH
-// never touched auto-PTR at all: the reverse zone went on answering
-// `nas.home.lan.` for a zone now called `home.arpa`, and a later delete of
-// the A record looked for a PTR naming `nas.home.arpa`, never matched it,
-// and left the stale one behind for good.
 func TestAutoPTRFollowsAForwardZoneRename(t *testing.T) {
 	srv := newTestServer(t)
 	fwd := srv.createZone(t, "e412.in")
@@ -381,11 +316,8 @@ func TestAutoPTRFollowsAForwardZoneRename(t *testing.T) {
 	}
 }
 
-// Disabling a forward zone takes its names out of service, so the reverse
-// must stop answering with them; enabling it again puts them back. A PTR
-// naming a zone that answers nothing is a reverse answer for a name that
-// resolves nowhere — the same reason addPTR refuses to write one for a
-// disabled record.
+// Disabling a forward zone takes its names out of service, so the reverse must stop
+// answering with them; enabling it again puts them back.
 func TestAutoPTRFollowsAForwardZoneBeingDisabledAndEnabled(t *testing.T) {
 	srv := newTestServer(t)
 	fwd := srv.createZone(t, "e412.in")
@@ -409,12 +341,6 @@ func TestAutoPTRFollowsAForwardZoneBeingDisabledAndEnabled(t *testing.T) {
 	}
 }
 
-// The same guard removePTR applies everywhere else: a zone delete retires
-// only the PTRs that still point at its own names. Here neither surviving
-// PTR does — one was typed by hand, the other is owned by a name in a
-// different forward zone — and both addresses also carry a record in the
-// zone being deleted, which is precisely the shape a blanket "delete every
-// PTR for these addresses" would destroy.
 func TestAutoPTRZoneDeleteLeavesForeignPTRsAlone(t *testing.T) {
 	srv := newTestServer(t)
 	fwd := srv.createZone(t, "e412.in")
@@ -445,21 +371,6 @@ func TestAutoPTRZoneDeleteLeavesForeignPTRsAlone(t *testing.T) {
 }
 
 // Auto-PTR is the fifth write path into a zone, and the only automatic one.
-// The four explicit ones (POST/PUT/DELETE records, POST file) each answer 409
-// for a secondary; this one has no caller to refuse, so the only thing keeping
-// it out is ptrZoneCandidates' type test.
-//
-// It matters more since Milestone D2 made `secondary` a type the API can
-// actually create. A PTR written here would be deleted by the next transfer —
-// which is the harmless half — but the write also bumps the reverse zone's
-// serial (bumpZoneSerial), and that serial belongs to the primary this zone
-// is a copy of. This server would then advertise a version of someone else's
-// zone that no one else has, and a downstream secondary that had already seen
-// that number would never ask again.
-//
-// 192.168.150.10 reverses into the secondary below, which is enabled and
-// currently serving (refreshed_at set, expires_at ahead) — so nothing but the
-// type test can be what keeps auto-PTR out of it.
 func TestAutoPTRSkipsSecondaryZone(t *testing.T) {
 	srv := newTestServer(t)
 	fwd := srv.createZone(t, "e412.in")

@@ -5,36 +5,10 @@ import (
 	"strings"
 )
 
-// maxDerivedNameLen keeps a derived name inside a table cell. Real list URLs
-// are long (a 4.5 MB blocklist lives six path segments deep) and the name
-// exists precisely so the UI stops rendering those.
+// maxDerivedNameLen keeps a derived name inside a table cell.
 const maxDerivedNameLen = 60
 
-// DeriveListName invents a readable label for a filter list from its URL, for
-// when the admin didn't supply one. A list must always have something human
-// to show — the whole point of List.Name is that the raw URL stops being the
-// identifier in menus, toasts and confirmation dialogs — so this never
-// returns "".
-//
-// The rule, in order:
-//
-//  1. GitHub raw/blob URLs have a fixed, published shape:
-//     /<owner>/<repo>/<ref>/<path…>. The owner and the path below the ref are
-//     the two parts that actually distinguish one list from another — every
-//     hagezi list shares a host, a repo and often a filename — so those are
-//     what get used:
-//     raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro.txt
-//     → "hagezi wildcard/pro.txt"
-//     raw.githubusercontent.com/StevenBlack/hosts/master/hosts
-//     → "StevenBlack hosts"
-//     The branch is dropped deliberately: "main" tells an admin nothing.
-//  2. Anything else: host (minus a leading www.) plus the final path segment.
-//     example.com/hosts → "example.com hosts"
-//  3. No path at all, or an unparseable URL: the host, or the raw string.
-//
-// It is deterministic and derived, never authoritative — the Add-list dialog
-// shows it as a placeholder rather than a prefilled value, and the UI keeps
-// the URL on screen underneath, so it is always checkable against the source.
+// DeriveListName derives a display label from a filter list URL.
 func DeriveListName(rawURL string) string {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || u.Host == "" {

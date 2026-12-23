@@ -6,25 +6,8 @@ import (
 	"errors"
 )
 
-// configWrite is every write that changes this instance's configuration:
-// settings (through settingsStore.SetMany), and every table that travels in
-// a bundle — groups, clients, lists and their group assignments, rules, TSIG
-// keys and zone definitions. Each of them advances config_version in its own
-// transaction and publishes the new value after the commit, because that
-// counter is what a replica polls to decide whether the main's configuration
-// moved (the config-sync design, §3) and what this box's own settings
-// watcher wakes on.
-//
-// Records, serial bumps and the transfer-state writers are deliberately not
-// in it: none of them is in a bundle, and moving the counter for a
-// secondary's hourly refresh would have the whole fleet pull an identical
-// bundle every hour.
-//
-// The three wrappers below are the whole vocabulary — an insert, a write
-// that must match one row, and a conditional write that may legitimately
-// match none. ImportBundle is the one caller that does not go through them:
-// it is a hundred statements under one bump, so it holds its own
-// transaction and calls bumpVersionTx itself.
+// configWrite updates the configuration version in the same transaction as the
+// shared data.
 func (s *sqlStore) configWrite(ctx context.Context, fn func(tx *sql.Tx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -73,9 +56,7 @@ func (s *sqlStore) insertTx(ctx context.Context, tx *sql.Tx, q string, args ...a
 	return res.LastInsertId()
 }
 
-// configExecOne is execOne for a synced table. A statement that matched no
-// row is ErrNotFound and rolls back, so the version does not move for a
-// write that changed nothing.
+// configExecOne is execOne for a synced table.
 func (s *sqlStore) configExecOne(ctx context.Context, q string, args ...any) error {
 	n, err := s.configExecN(ctx, q, args...)
 	if err != nil {
@@ -87,10 +68,6 @@ func (s *sqlStore) configExecOne(ctx context.Context, q string, args ...any) err
 	return nil
 }
 
-// configExecN is configExecOne for a statement whose predicate may
-// legitimately match nothing — an optimistic update, a delete guarded by a
-// reference check — and which answers that case itself. The version moves
-// only when a row actually changed.
 func (s *sqlStore) configExecN(ctx context.Context, q string, args ...any) (int64, error) {
 	var n int64
 	err := s.configWrite(ctx, func(tx *sql.Tx) error {
@@ -112,9 +89,8 @@ func (s *sqlStore) configExecN(ctx context.Context, q string, args ...any) (int6
 	return n, err
 }
 
-// errNoRows unwinds configWrite's transaction from inside fn when the
-// statement matched nothing. It never reaches a caller: configExecN turns it
-// back into (0, nil), and the two callers above decide what that means.
+// errNoRows unwinds configWrite's transaction from inside fn when the statement
+// matched nothing.
 var errNoRows = errors.New("no rows affected")
 
 // execOne runs a statement expected to affect exactly one row.
@@ -196,12 +172,6 @@ func (c *clientStore) deleteGroup(ctx context.Context, tx *sql.Tx, id int64) err
 
 	// Delete the group itself
 	if err := execOneTx(ctx, tx, c.s.dialect, `DELETE FROM groups WHERE id = ?`, id); err != nil {
-		// Some row this transaction did not clear still references the
-		// group, which is the same answer the clients check above gives —
-		// arrived at from the driver instead. Matched on the typed error
-		// rather than on "FOREIGN KEY" in the message: that text is sqlite's
-		// and postgres words it differently, so the string match answered
-		// ErrInUse on one driver and a raw error on the other.
 		if errors.Is(wrapDBErr(err), ErrReference) {
 			return ErrInUse
 		}

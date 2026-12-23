@@ -65,7 +65,7 @@ noTTL IN A 1.2.3.4
 	}
 }
 
-// Every bad line is reported, not just the first — Task 4 shows them all.
+// Report all invalid lines in one pass.
 func TestParseReportsEveryBadLine(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 $TTL 300
@@ -94,9 +94,6 @@ stranger.example.com. 300 IN A 1.2.3.4
 	}
 }
 
-// A mid-file $ORIGIN directive applies to every record after it, not just
-// the one that immediately follows — RFC 1035 §5.1 has it persist until
-// the next $ORIGIN or EOF.
 func TestParseOriginPersistsAcrossRecords(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 $TTL 300
@@ -122,10 +119,6 @@ y IN A 3.3.3.3
 	}
 }
 
-// A record's reported Line must be its own source line even when a
-// directive replayed ahead of it (for $ORIGIN/$TTL state — see
-// splitStatements) is not physically adjacent: blank lines and comments
-// sit between them in the original file.
 func TestParseLineNumberSkipsBlankAndCommentLines(t *testing.T) {
 	const f = "$ORIGIN e412.in.\n" + // line 1
 		"$TTL 300\n" + // line 2
@@ -141,12 +134,6 @@ func TestParseLineNumberSkipsBlankAndCommentLines(t *testing.T) {
 	}
 }
 
-// A backslash escapes the next character everywhere, not just inside a
-// quoted string (RFC 1035 §5.1) — a literal '(' after one must not be
-// counted as opening a parenthesised group, or the splitter folds every
-// line after it into one statement, and one statement is one parser: the
-// first bad line in the swallowed span silences every bad line after it,
-// so the file's second problem is never named.
 func TestParseParenDeltaRespectsBackslashEscapes(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 $TTL 300
@@ -159,17 +146,6 @@ bad2 IN MX Mx
 	assertErrorLines(t, errs, 5, 6)
 }
 
-// RFC 2308 §4 makes $TTL the default TTL for a record that omits one, and
-// a file that has neither has named no TTL at all. dns.ZoneParser supplies
-// no default and reports no error for that — it hands back Ttl 0, a value
-// the file never stated, for the SOA and (by carry-forward) every record
-// after it. Stored, that is worse than a silent normalisation: a zone
-// whose SOA TTL is 0 answers every NXDOMAIN with a TTL of
-// min(SOAMinimum, SOATTL) = 0 (RFC 2308 §5, answer.go), so nothing this
-// zone denies is ever negatively cached and every miss re-queries us
-// forever. Milestone A made soa_ttl non-client-settable precisely so no
-// hand write could produce it (see defaultSOATTL in the api package); a
-// zone file must not be the door that lets it back in.
 func TestParseRejectsSOAWithNoTTL(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 @ IN SOA ns.e412.in. hostadmin.e412.in. ( 1 900 300 604800 900 )
@@ -185,12 +161,8 @@ bifrost IN A 57.129.69.158
 	}
 }
 
-// An explicit TTL of 0 is a legal RR that says "do not cache me", and
-// POST /zones/{id}/records accepts one. Import must not be stricter than a
-// hand write, or a record created by hand stops surviving an export and
-// re-import — the round trip the whole of spec §8 rests on. Only the SOA's
-// own TTL is refused, and only because a zero there breaks negative
-// caching for the entire zone rather than for one record.
+// An explicit TTL of 0 is a legal RR that says "do not cache me", and POST
+// /zones/{id}/records accepts one.
 func TestParseKeepsAnExplicitZeroTTLOnARecord(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 $TTL 300
@@ -206,20 +178,6 @@ uncached 0 IN A 57.129.69.158
 	}
 }
 
-// A double-quoted character-string may span physical lines inside a
-// parenthesised group (verified against dns.ZoneParser directly), so the
-// splitter's "is this paren quoted?" state has to carry from one line to
-// the next. Reset per line, it desynchronises from miekg: the ')' closing
-// record `b` on line 9 sits inside a quote that opened on line 6, and a
-// per-line reset reads line 6's quoted '(' as a real one and line 9's
-// unquoted... — the net effect being that `b`'s statement is judged to
-// start on line 9 rather than 6.
-//
-// The damage is a *wrong* line, not a missing one: the two spurious ')'
-// lines inside b's own rdata split the run back apart, so the statement
-// count still matches the RR count and parseClean's self-check (Parse's
-// "Line numbers on an accepted file") sees nothing to distrust. An import
-// rejecting `b` would then point the user at an innocent line.
 func TestParseKeepsQuoteStateAcrossLinesInsideParens(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 $TTL 300
@@ -248,12 +206,6 @@ c 300 IN A 1.2.3.4
 	}
 }
 
-// The same desync on the reject path costs error messages rather than
-// accuracy: a quoted '(' that the splitter miscounts leaves the
-// parenthesis depth permanently positive, so every remaining line is
-// folded into one statement — and one statement is one dns.ZoneParser,
-// which latches its first error and never reports the second. Both bad
-// lines here must be named.
 func TestParseQuoteStateDesyncDoesNotSwallowLaterBadLines(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 $TTL 300
@@ -267,17 +219,9 @@ bad2 IN MX Mx
 	assertErrorLines(t, errs, 6, 7)
 }
 
-// $TTL is never replayed into a recovered statement, but it is still
-// validated, and that check is the only thing that reports a malformed
-// $TTL line when the file has a second problem too.
-//
-// TestParseBadDirectiveReportedOnce cannot pin this. Its file's only error
-// is the bad directive, so recovery returning nothing at all still yields
-// the right message — Parse falls back to parseClean's, which names the
-// same line ("Recovery is a fallback, not a second opinion"). That
-// fallback is exactly what hides the check being gone. Here the bad record
-// on line 6 gives recovery an error of its own, so the fallback never
-// runs, and line 4 is reported only if the $TTL line was checked.
+// $TTL is never replayed into a recovered statement, but it is still validated, and
+// that check is the only thing that reports a malformed $TTL line when the file has
+// a second problem too.
 func TestParseReportsAMalformedDollarTTLAlongsideOtherErrors(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 $TTL 300
@@ -308,10 +252,8 @@ func assertErrorLines(t *testing.T, errs []string, want ...int) {
 	}
 }
 
-// $TTL sets the default TTL for records that omit one — it is not "inherit
-// the last TTL any record happened to carry". A record with its own
-// explicit TTL must not change what later omitted-TTL records fall back
-// to (RFC 2308 §4).
+// $TTL sets the default TTL for records that omit one — it is not "inherit the last
+// TTL any record happened to carry".
 func TestParseTTLDirectiveIsTheDefaultNotLastExplicitTTL(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 $TTL 300
@@ -351,13 +293,6 @@ good2 IN A 5.6.7.8
 	assertErrorLines(t, errs, 4, 6, 7)
 }
 
-// A directive's effect must still reach the statements after it even when
-// the statement in between fails to parse — the directive line itself was
-// syntactically fine and is replayed regardless of what came after it in
-// the original file. $ORIGIN is the directive this is observable through:
-// where it points decides whether a later name is in this zone at all, so
-// dropping the replay turns the out-of-zone line below into a line Parse
-// silently accepts.
 func TestParseDirectiveSurvivesErrorInPrecedingStatement(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 $TTL 300
@@ -372,9 +307,6 @@ stranger IN A 1.2.3.4
 	}
 }
 
-// The file Render emits must parse back into the records it was built
-// from — the only round trip that actually matters for zone file export
-// and import to agree with each other.
 func TestParseRenderRoundTrip(t *testing.T) {
 	recs := []store.ZoneRecord{
 		{Name: "@", Type: "NS", TTL: 3600, RData: "ns.e412.in.", Enabled: true},
@@ -396,11 +328,6 @@ func TestParseRenderRoundTrip(t *testing.T) {
 		t.Fatalf("got %d records, want %d:\n%s", len(pz.Records), len(recs), out)
 	}
 
-	// TXT fidelity has to be checked on the wire, not dns.TXT.Txt: miekg
-	// keeps presentation escapes in .Txt and only decodes them in
-	// packTxtString, so a naive comparison of presentation strings would
-	// pass even if the wire bytes differed. Same technique as
-	// internal/store/zonemigrate_test.go's txtWireStrings.
 	var origTXT, gotTXT string
 	for _, r := range recs {
 		if r.Type == "TXT" {
@@ -419,9 +346,6 @@ func TestParseRenderRoundTrip(t *testing.T) {
 	}
 }
 
-// wireCharacterStrings returns the character-strings rdata actually packs
-// to on the wire, by packing and re-reading the raw bytes rather than
-// trusting dns.TXT.Txt — see TestParseRenderRoundTrip's doc comment.
 func wireCharacterStrings(t *testing.T, rdata string) []string {
 	t.Helper()
 	rr, err := dns.NewRR(fmt.Sprintf("x.example. 300 IN TXT %s", rdata))
@@ -451,12 +375,6 @@ func wireCharacterStrings(t *testing.T, rdata string) []string {
 	return out
 }
 
-// A file with CRLF line endings — one edited on Windows, downloaded
-// through a web UI, or pasted through some tooling — must parse
-// identically to the same content with LF endings, including line
-// numbers: import is exactly where a foreign file's line endings show up,
-// and nothing but this test stops a future change to the line-splitting
-// in splitStatements from breaking it silently.
 func TestParseHandlesCRLFLineEndings(t *testing.T) {
 	f := strings.Join([]string{
 		"$ORIGIN e412.in.",
@@ -485,9 +403,6 @@ func TestParseHandlesCRLFLineEndings(t *testing.T) {
 	}
 }
 
-// CRLF must not skew a reported error line either — the per-statement
-// recovery pass does its own line splitting, and both bad lines here sit
-// past the point where a miscount would start showing.
 func TestParseHandlesCRLFLineEndingsInRecovery(t *testing.T) {
 	f := strings.Join([]string{
 		"$ORIGIN e412.in.",
@@ -502,11 +417,6 @@ func TestParseHandlesCRLFLineEndingsInRecovery(t *testing.T) {
 	assertErrorLines(t, errs, 4, 6)
 }
 
-// NEW-1: a line starting with whitespace inherits the previous RR's owner
-// (RFC 1035 §5.1) — the shape BIND, Knot and nsd all emit for a second (or
-// third, ...) RR at the same name. A clean file takes Parse's happy path,
-// a single continuous dns.ZoneParser, which carries the owner forward
-// itself; nothing here reimplements it.
 func TestParseKeepsBlankOwnerContinuationLines(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 $TTL 300
@@ -544,11 +454,6 @@ $GENERATE 1-3 host$ IN A 10.0.0.$
 	if len(pz.Records) != 3 {
 		t.Fatalf("got %d records, want 3 from $GENERATE 1-3: %+v", len(pz.Records), pz.Records)
 	}
-	// One statement, three records: the statement count and the RR count
-	// legitimately disagree, so line attribution stands down and every
-	// record comes back with Line 0 rather than three records all claiming
-	// line 4. The records themselves are still complete and correct — see
-	// Parse's "Line numbers on an accepted file".
 	for _, r := range pz.Records {
 		if r.Line != 0 {
 			t.Errorf("record %+v has Line %d; want 0 — $GENERATE expands one line into N records, so no record is on a line of its own", r, r.Line)
@@ -564,9 +469,6 @@ $GENERATE 1-3 host$ IN A 10.0.0.$
 	}
 }
 
-// NEW-2: a $INCLUDE as the file's last statement must not be silently
-// dropped — dns.ZoneParser disallows $INCLUDE unless SetIncludeAllowed(true)
-// is called, which Parse never does, so this must be reported, not ignored.
 func TestParseIncludeAtEndOfFileIsRejected(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 $TTL 300
@@ -579,10 +481,6 @@ $INCLUDE /etc/passwd
 	}
 }
 
-// NEW-3: a $INCLUDE directive must not take the statement after it down
-// with it — each gets its own statement and its own parser, so a second
-// problem on the line after $INCLUDE is still named rather than hidden
-// behind $INCLUDE's own failure.
 func TestParseIncludeDoesNotSwallowTheStatementAfterIt(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 $TTL 300
@@ -594,10 +492,6 @@ bad IN A not-an-ip
 	assertErrorLines(t, errs, 4, 5)
 }
 
-// NEW-4: a broken $ORIGIN/$TTL directive must be reported once, not once
-// per record after it — replaying a directive that is already known to be
-// bad into every later statement would fail every one of them with a copy
-// of the same root cause.
 func TestParseBadDirectiveReportedOnce(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 $TTL banana
@@ -639,17 +533,6 @@ notapex IN SOA ns.e412.in. hostadmin.e412.in. ( 1 900 300 604800 900 )
 	}
 }
 
-// Round 3, Finding 1 (structural): recovery re-parsing a file statement by
-// statement can find nothing wrong even though the whole-file parse
-// genuinely rejected it — the reviewer's own adversarial input, confirmed
-// directly against dns.NewZoneParser before writing the fix: a
-// parenthesised SOA followed by a line starting '\(' fails whole-file
-// ("no blank after owner") purely because of lexer state carried across
-// the statement boundary, but parses cleanly once isolated into its own
-// statement with no preceding context — recovery's fresh-parser-per-record
-// design can never see that context (Parse's doc comment). Recovery
-// finding zero errors must not turn into Parse returning zero errors for
-// a file dns.ZoneParser itself refuses.
 func TestParseNeverSilentlyAcceptsAFileMiekgRejects(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 $TTL 300
@@ -667,19 +550,6 @@ $TTL 300
 	}
 }
 
-// Round 3, Finding 2: recovery must not report a line once per record
-// affected by it — built at the scale the review used to find this: 25
-// owners, each followed by one blank-owner continuation line, and a
-// single bad continuation buried among them (at line 29, matching the
-// review's own numbers). Before this was fixed, every one of the 25
-// continuations came back as its own "owner name is blank" error, since
-// recovery gave every continuation line its own parser with no owner to
-// inherit, burying the one real error among 24 identical false ones.
-//
-// Round 4 retired the fix rather than kept it: recovery no longer returns
-// records, so an owner it cannot resolve costs nothing and is skipped in
-// silence instead of being reconstructed. The behaviour this test pins is
-// unchanged — one bad line, one error, on the right line.
 func TestParseHandlesManyBlankOwnerContinuationsWithOneBadLine(t *testing.T) {
 	lines := []string{
 		"$ORIGIN e412.in.",
@@ -703,9 +573,6 @@ func TestParseHandlesManyBlankOwnerContinuationsWithOneBadLine(t *testing.T) {
 	assertErrorLines(t, errs, badLine)
 }
 
-// Round 3, Finding 4: a second SOA at the zone apex must not silently win
-// over the first — same class of bug as a non-apex SOA being silently
-// adopted, just with both SOAs actually at "@".
 func TestParseRejectsDuplicateApexSOA(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 $TTL 300
@@ -718,10 +585,6 @@ $TTL 300
 	}
 }
 
-// Round 3, Finding 5: a zone file needs exactly one SOA at its apex (RFC
-// 1034 §4.1.1) — none at all is rejected here rather than handed to a
-// caller as a ParsedZone with a nil SOA and no error to explain it (see
-// ParsedZone's doc comment).
 func TestParseRejectsFileWithNoSOA(t *testing.T) {
 	cases := []struct {
 		name string
@@ -742,10 +605,6 @@ func TestParseRejectsFileWithNoSOA(t *testing.T) {
 	}
 }
 
-// Round 3, Finding 6: pz.SOA.Hdr.Name must use the same lowercase
-// convention every ParsedRecord.Name already gets from RelName — a file
-// whose $ORIGIN happens to use a different case must not leave the SOA's
-// own name as the odd one out.
 func TestParseNormalizesSOANameCase(t *testing.T) {
 	const f = `$ORIGIN E412.IN.
 $TTL 300
@@ -763,15 +622,6 @@ $TTL 300
 	}
 }
 
-// Round 4, Change 2: a file Parse accepts still needs real line numbers on
-// its records. Nothing here is wrong, so recovery never runs and there is
-// no error list to carry lines — ParsedRecord.Line is the only thing an
-// importer can name a line with, and it has to be right through a
-// parenthesised multi-line record, a blank-owner continuation line, a
-// quoted string carrying an unbalanced '(' and a ';' that is not a
-// comment, blank lines and comments — none of which line up with a naive
-// record counter, and every one of which the statement splitter has to
-// agree with dns.ZoneParser about or hand back no line numbers at all.
 func TestParseCleanFileRecordsCarryLineNumbers(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 $TTL 300
@@ -806,12 +656,6 @@ bifrost 300 IN A 57.129.69.158
 	}
 }
 
-// Round 4, Change 2: the case the line numbers actually exist for. Every
-// line here is syntactically valid — Parse returns no errors at all — and
-// every one of them is rejected by the record validator above Parse: two
-// TTLs in one RRSet (RFC 2181 §5.2) and a CNAME beside another type (RFC
-// 1034 §3.6.2). That validator can only name the offending lines if the
-// records it is handed carry them.
 func TestParseLinesOnASyntacticallyCleanButUnimportableFile(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 $TTL 300
@@ -834,13 +678,6 @@ alias 300 IN A 3.3.3.3
 	}
 }
 
-// Round 4, defect 1: an owner token is relative to the origin in effect
-// where it was written. Recovery used to remember the token and replay it
-// under whatever $ORIGIN it had reached by the time a later continuation
-// line needed one, which resolved "host" against "dev.e412.in." and
-// invented a record at host.dev that is in neither the file nor
-// dns.ZoneParser's reading of it. Records come from the whole-file parse
-// now, so the owner is never re-derived at all.
 func TestParseDoesNotReattributeOwnersUnderALaterOrigin(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 $TTL 300
@@ -861,12 +698,6 @@ bad IN A not-an-ip
 	}
 }
 
-// Round 4, defect 2: a backslash escapes the following character anywhere
-// in a master file (RFC 1035 §5.1), so `foo\ bar` is one owner containing
-// a space. Recovery used to pick the owner off the line with
-// strings.Fields, which is blind to that and cut it to `foo\` — the same
-// root cause as the escaped-paren bug parenDelta was fixed for. Nothing
-// picks an owner off a line any more.
 func TestParseDoesNotSplitOwnersOnEscapedSpaces(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 $TTL 300
@@ -886,12 +717,6 @@ bad IN A not-an-ip
 	}
 }
 
-// Round 4, defect 3: an unterminated '(' runs to the end of the file, and
-// the line Parse names for it must be a line the file actually has.
-// strings.Split leaves an empty element after the file's final newline;
-// counting it as a line let the paren span absorb it and report the error
-// one line past EOF — line 6 of a 5-line file, where dns.ZoneParser itself
-// says line 5.
 func TestParseErrorLineIsNeverPastEndOfFile(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 $TTL 300
@@ -906,41 +731,12 @@ a IN A (
 	assertErrorLines(t, errs, 5)
 }
 
-// A table of inputs run through both Parse and a raw dns.ZoneParser,
-// checked for the same accept/reject verdict; when both accept, the same
-// records — name, type, TTL and rdata, all four, not just name/type/rdata
-// — and the same SOA, compared field by field rather than skipped; when
-// both reject, that a real per-line error is actually present, spot-checked
-// against a known line number where the case calls for it. This is the
-// check meant to catch the next divergence between Parse's happy path and
-// dns.ZoneParser's own semantics generically, without needing a bespoke
-// test for the specific shape of the regression — so it needs to be able
-// to notice a corrupted TTL or a corrupted SOA field, and it needs to
-// exercise the reject side as more than "some error came back".
-//
-// Cases where Parse is deliberately stricter than raw dns.ZoneParser — an
-// out-of-zone name, a non-apex SOA, more than one SOA, no SOA at all — are
-// not in this table: miekg has no concept of a zone apex or of "exactly
-// one SOA" to disagree about, so comparing verdicts there would not be
-// testing agreement, just re-asserting Parse's own policy. Those are
-// covered separately (TestParseRejectsOutOfZoneNames,
-// TestParseRejectsNonApexSOA, TestParseRejectsDuplicateApexSOA,
-// TestParseRejectsFileWithNoSOA).
-//
-// The reject side is checked against the same oracle, which matters more
-// than it used to: line numbers are now the whole of what the recovery
-// pass produces, so nothing else in this file compares them against
-// anything but a hand-written constant. dns.ZoneParser stops at a file's
-// first failure and names the line it stopped on; whatever else Parse goes
-// on to report, that line must be among them.
+// Compare Parse with dns.ZoneParser to catch changes in master-file handling.
 func TestParseAgreesWithMiekg(t *testing.T) {
 	const apex = "e412.in"
 	cases := []struct {
-		name string
-		file string
-		// wantRejectLine, if non-zero, is a line number at least one of
-		// Parse's error messages must start with when miekg also rejects
-		// this file — not just "some error", the right one.
+		name           string
+		file           string
 		wantRejectLine int
 	}{
 		{"basic", `$ORIGIN e412.in.
@@ -1021,13 +817,6 @@ $TTL 300
 @ IN SOA ns.e412.in. hostadmin.e412.in. ( 1 900 300 604800 900 )
 $INCLUDE /etc/passwd
 `, 4},
-		// Finding 1 (round 3): a whole-file error rooted in lexer state
-		// carried across a statement boundary — the parenthesised SOA
-		// closes, and the very next line starts with a backslash-escaped
-		// '(' that only fails to parse in that context. Recovery's
-		// necessarily-fresh-per-statement parsers cannot reproduce that
-		// context (Parse's doc comment), so this is exactly the case the
-		// whole-file-verdict guard exists for.
 		{"paren-closed soa then backslash-owner line", `$ORIGIN e412.in.
 $TTL 300
 @ IN SOA ns.e412.in. hostadmin.e412.in. (
@@ -1038,11 +827,6 @@ $TTL 300
 	900 )
 \( IN A 1.2.3.4
 `, 9},
-		// Round 4's three attack inputs. Each was a case where recovery
-		// re-derived something dns.ZoneParser already owns — an owner name
-		// under a later $ORIGIN, an owner split on an escaped space, a
-		// paren span running past the last line — so each belongs in the
-		// table that checks the two against each other.
 		{"continuation after a later origin", `$ORIGIN e412.in.
 $TTL 300
 @ IN SOA ns.e412.in. hostadmin.e412.in. ( 1 900 300 604800 900 )
@@ -1142,12 +926,8 @@ func assertNamesLine(t *testing.T, errs []string, n int, why string, args ...any
 	t.Fatalf("errs = %v; "+why, append([]any{errs}, args...)...)
 }
 
-// miekgAtLineRE reads the position dns.ParseError formats into its own
-// Error() string. ParseError keeps the line and column unexported with no
-// accessor, so its message is the only place to read them from. Written
-// out again here rather than reusing the package's own errLine on
-// purpose: an oracle that shares code with the thing it is checking agrees
-// with it by construction.
+// miekgAtLineRE reads the position dns.ParseError formats into its own Error()
+// string.
 var miekgAtLineRE = regexp.MustCompile(`at line: (\d+):\d+`)
 
 // miekgErrLine returns the 1-based line err names, or 0 if it names none.
@@ -1163,11 +943,6 @@ func miekgErrLine(err error) int {
 	return n
 }
 
-// recordSignature renders rr — as returned directly by a raw
-// dns.NewZoneParser — the same way Parse's ParsedRecord fields would, so
-// TestParseAgreesWithMiekg can compare dnsaur's output against miekg's own
-// without re-deriving RelName's conversion separately (and risking that
-// second copy quietly drifting from the real one).
 func recordSignature(rr dns.RR, apex string) string {
 	name := rr.Header().Name
 	rel := name
@@ -1179,10 +954,6 @@ func recordSignature(rr dns.RR, apex string) string {
 	return fmt.Sprintf("%s %s %d %s", rel, dns.TypeToString[rr.Header().Rrtype], rr.Header().Ttl, strings.TrimPrefix(rr.String(), rr.Header().String()))
 }
 
-// $GENERATE expands one line into up to 65,536 records, and nothing counted
-// what a whole file expands to: under the 1 MiB import cap a file of ~34k
-// directives asks this process for ~2.2 billion RRs before any check runs.
-// The budget is the file's, not the directive's.
 func TestParseRefusesAFileThatExpandsPastTheRecordCap(t *testing.T) {
 	const f = "$ORIGIN e412.in.\n" +
 		"$TTL 300\n" +
@@ -1198,14 +969,6 @@ func TestParseRefusesAFileThatExpandsPastTheRecordCap(t *testing.T) {
 	}
 }
 
-// Every statement used to be parsed with the file's whole $ORIGIN history
-// replayed ahead of it, so a file of n directives cost O(n^2) line parses —
-// 1 MiB of them is ~95k lines and ~4.5 billion parses. One synthesised
-// origin line carries the same state at a fixed cost per statement.
-//
-// The budget is wall clock because the cost is the point: 4,000 directives
-// took ~7s replayed and a few milliseconds resolved, so anything near the
-// budget is the quadratic walk coming back rather than a slow machine.
 func TestParseOfManyOriginDirectivesStaysLinear(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("$ORIGIN e412.in.\n$TTL 300\n@ IN SOA ns.e412.in. hostadmin.e412.in. ( 1 900 300 604800 900 )\n")
@@ -1226,9 +989,6 @@ func TestParseOfManyOriginDirectivesStaysLinear(t *testing.T) {
 	if len(pz.Records) != 1 || pz.Records[0].Name != "host" {
 		t.Fatalf("records = %+v, want the single host A", pz.Records)
 	}
-	// The line number still has to be right: the synthesised origin line is
-	// not a line of the file, and attributing it as one would shift every
-	// record's line by however many directives came before it.
 	if pz.Records[0].Line != 4005 {
 		t.Errorf("host is on line %d, want 4005", pz.Records[0].Line)
 	}
@@ -1237,9 +997,6 @@ func TestParseOfManyOriginDirectivesStaysLinear(t *testing.T) {
 	}
 }
 
-// A relative $ORIGIN resolves against the one in force, not against the zone
-// apex (RFC 1035 §5.1) — the property the replayed history had for free and
-// a synthesised line has to keep.
 func TestParseResolvesARelativeOriginAgainstTheCurrentOne(t *testing.T) {
 	const f = "$ORIGIN e412.in.\n" +
 		"$TTL 300\n" +

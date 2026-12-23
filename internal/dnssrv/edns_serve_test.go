@@ -10,19 +10,8 @@ import (
 	"github.com/miekg/dns"
 )
 
-// The OPT that reaches a non-EDNS client is not a hypothetical one a test
-// handler had to be talked into producing: it is what the real cache does.
-// It stores an upstream reply whole, OPT and all, and hands a copy to
-// whoever asks next — so the first EDNS client to populate an entry decides
-// what every later non-EDNS client receives for that name, along with
-// whatever options that OPT carried.
-//
-// The cache here is the real one for exactly that reason. A stub handler
-// returning an OPT proves that the strip works on a message shaped like the
-// cache's; only the cache itself proves the message really is shaped that
-// way. The upstream call count is what separates the two clients: without
-// it, a second query that quietly went upstream again would pass this test
-// while testing nothing about a cached reply at all.
+// The OPT that reaches a non-EDNS client is not a hypothetical one a test handler
+// had to be talked into producing: it is what the real cache does.
 func TestCachedReplyLosesItsOPTForANonEDNSClient(t *testing.T) {
 	var upstreamCalls atomic.Int32
 	terminal := dnssrv.HandlerFunc(func(_ context.Context, req *dnssrv.Request) (*dnssrv.Response, error) {

@@ -7,12 +7,7 @@ import { authKeys } from "../hooks/use-auth";
 import { server } from "../test/msw-server";
 import { makeQueryClient } from "./query-client";
 
-/**
- * The app-global 401 handler, driven directly rather than through a screen.
- * It is the only cross-cutting piece of error handling in the client (see
- * web/README.md), and every path through it is a session-recovery decision:
- * whose 401 counts, how many, and what survives it.
- */
+/** The app-global 401 handler, driven directly rather than through a screen. */
 
 const ME = { id: 1, username: "admin", totp_enabled: false };
 
@@ -31,10 +26,8 @@ function meAnswers(calls: () => void, signedIn: () => boolean) {
 }
 
 /**
- * A signed-in client with a live `me` observer — App's own `useMe()`, which
- * is what makes the handler's `invalidateQueries` actually refetch. Without
- * an observer `me` is inactive and an invalidation only marks it stale, so a
- * test without one would exercise nothing.
+ * A signed-in client with a live `me` observer — App's own `useMe()`, which is what
+ * makes the handler's `invalidateQueries` actually refetch.
  */
 async function signedInClient(): Promise<{ client: QueryClient; stop: () => void }> {
   const client = makeQueryClient();
@@ -66,9 +59,6 @@ test("a burst of 401s revalidates me exactly once", async () => {
   meCalls.mockClear();
   signedIn = false;
 
-  // One 401 per mounted panel is the real shape of a dead session; all but
-  // the first have nothing left to do, and re-entering would mean one
-  // /auth/me per panel.
   await Promise.allSettled(
     [1, 2, 3, 4, 5].map((n) => fetch401(client, ["stats", "overview", n], "/stats/overview")),
   );
@@ -157,9 +147,6 @@ test("a 500 is not a session problem and is left to the call site", async () => 
   stop();
 });
 
-// A server that is down produces a fetch TypeError, not an ApiError with a
-// status — which is exactly why the handler tests `instanceof ApiError`
-// rather than reading a status off whatever it was handed.
 test("an unreachable server is not treated as a dead session", async () => {
   const meCalls = vi.fn<() => void>();
   meAnswers(meCalls, () => true);

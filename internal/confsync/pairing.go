@@ -7,17 +7,15 @@ import (
 )
 
 const (
-	// pairingAlphabet is 32 glyphs with no ambiguous pair in it: no I or 1,
-	// no O or 0, no U next to V by accident. The operator reads a code off
-	// one screen and types it into another, and a code they mistype is five
-	// attempts from voiding itself (§9).
+	// pairingAlphabet is 32 glyphs with no ambiguous pair in it: no I or 1, no O or
+	// 0, no U next to V by accident.
 	pairingAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 	// pairingCodeLen is eight glyphs of that alphabet: 40 bits, which is
 	// only safe because of pairingTTL and pairingMaxAttempts.
 	pairingCodeLen = 8
-	// pairingTTL is how long a minted code lives (§6).
+	// pairingTTL is how long a minted code lives.
 	pairingTTL = 10 * time.Minute
-	// pairingMaxAttempts is how many wrong codes void the live one (§9).
+	// pairingMaxAttempts is how many wrong codes void the live one.
 	pairingMaxAttempts = 5
 )
 

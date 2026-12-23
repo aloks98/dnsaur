@@ -30,12 +30,6 @@ func TestFindSkipsDisabledZone(t *testing.T) {
 	}
 }
 
-// TestFindFallsBackToShallowerEnabledZone distinguishes "skip the disabled
-// zone and keep looking" from "stop searching the moment a disabled zone
-// matches." Both behaviours pass TestFindSkipsDisabledZone, since that test
-// only has one zone in play. Here, e412.in is disabled but its parent in is
-// enabled, so bifrost.e412.in must fall back to in rather than going
-// upstream.
 func TestFindFallsBackToShallowerEnabledZone(t *testing.T) {
 	idx := zones.NewIndex([]zones.Zone{
 		{Zone: store.Zone{Name: "in", Enabled: true}},
@@ -55,9 +49,6 @@ func TestRelName(t *testing.T) {
 		{"e412.in", "e412.in", "@"},
 		{"bifrost.e412.in", "e412.in", "bifrost"},
 		{"a.b.e412.in", "e412.in", "a.b"},
-		// RFC 1035 §5.1's escape: `foo\.e412` is one label, so this name is
-		// a child of "in" and not of "e412.in" at all — a byte-suffix trim
-		// says otherwise and hands back the nonsense name `foo\`.
 		{`foo\.e412.in`, "e412.in", `foo\.e412.in`},
 		// The same escape one label deeper, where the name really is inside
 		// the zone: the label count is what decides, not the byte count.
@@ -95,15 +86,6 @@ func TestToRRRejectsGarbage(t *testing.T) {
 	}
 }
 
-// TestZoneSOAFieldMapping pins each SOA rdata field to the store.Zone column
-// it must come from. Every numeric field below is a distinct value, so a
-// transposed pair (e.g. Refresh/Retry swapped) fails loudly instead of
-// compiling clean and shipping wrong.
-//
-// The header TTL and MINIMUM are given different values on purpose: they are
-// separate columns (soa_ttl and soa_minimum) because RFC 2308 §5 makes a
-// negative answer's TTL the smaller of the two, and a Zone.SOA that read
-// both from one field would make that minimum degenerate.
 func TestZoneSOAFieldMapping(t *testing.T) {
 	z := &zones.Zone{Zone: store.Zone{
 		Name:       "e412.in",
@@ -154,11 +136,8 @@ func TestZoneSOAFieldMapping(t *testing.T) {
 	}
 }
 
-// dns.NewRR reports (nil, nil) — not an error — for a line that lexes to no
-// record at all: an owner beginning ';' turns the whole line into a comment.
-// Every caller here is written as "err == nil means an RR", so passing that
-// pair through made a nil RR everyone's problem: BuildRecord dereferenced it
-// through RDataOf, and fill would have appended it for Pack to trip over.
+// dns.NewRR reports (nil, nil) — not an error — for a line that lexes to no record
+// at all: an owner beginning ';' turns the whole line into a comment.
 func TestToRRRejectsALineThatParsesToNothing(t *testing.T) {
 	rr, err := zones.ToRR(";x.e412.in.", store.ZoneRecord{Type: "A", TTL: 300, RData: "1.2.3.4"})
 	if err == nil {

@@ -16,11 +16,8 @@ import (
 	"github.com/miekg/dns"
 )
 
-// mockUpstream is the fixture the pre-D6 tests in this package were written
-// against: a counting DNS server answering 9.9.9.9 to everything. It is
-// mockDNSCounting (app_test.go) with that answer bound, rather than a second
-// copy of the same server, so the package has one mock DNS server and not
-// two near-identical ones.
+// mockUpstream is the fixture the pre-D6 tests in this package were written against:
+// a counting DNS server answering 9.9.9.9 to everything.
 func mockUpstream(t *testing.T, counter *atomic.Int64) string {
 	t.Helper()
 	return mockDNSCounting(t, counter, answerA("9.9.9.9"))
@@ -55,9 +52,6 @@ func TestEndToEnd(t *testing.T) {
 	if err := s.Filters().AssignList(ctx, 1, lid); err != nil {
 		t.Fatal(err)
 	}
-	// A record inside a zone we hold: seeded through the zones store since
-	// the zones CRUD API doesn't exist yet (Task 8). Serving this
-	// authoritatively — never forwarding it — is this milestone's payoff.
 	zid, err := s.Zones().AddZone(ctx, store.Zone{
 		Name: "home.lan", Type: "primary", Enabled: true,
 		SOANS: "ns1.home.lan", SOAMbox: "hostadmin.home.lan",
@@ -96,11 +90,8 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatalf("zone record: %v", r.Answer)
 	}
 
-	// The actual deliverable: a name inside our zone with no record must
-	// come back NXDOMAIN from us, and must never reach the upstream. Rcode
-	// alone would not prove that — the upstream could answer NXDOMAIN too —
-	// so the upstream hit count is what actually distinguishes "we refused
-	// it" from "we forwarded it and relayed the refusal."
+	// The actual deliverable: a name inside our zone with no record must come back
+	// NXDOMAIN from us, and must never reach the upstream.
 	hitsBeforeZoneMiss := upstreamHits.Load()
 	if r := ask("nothere.home.lan"); r.Rcode != dns.RcodeNameError {
 		t.Fatalf("undefined name inside our zone: rcode=%d, want NXDOMAIN", r.Rcode)
@@ -118,9 +109,6 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatal("cache miss on repeat query")
 	}
 
-	// Hot-reload: Set (unlike SetInternal) bumps config_version and notifies
-	// Changes(), which the app's watcher goroutine picks up to re-apply
-	// settings live, without a restart.
 	if err := s.Settings().Set(ctx, "blocking.mode", "nxdomain"); err != nil {
 		t.Fatal(err)
 	}
@@ -137,19 +125,6 @@ func TestEndToEnd(t *testing.T) {
 	}
 }
 
-// The seam the TSIG milestone is made of, and the one place it can be seen:
-// the key the REST API writes has to be the key the DNS server's provider
-// finds. Both sides are covered on their own -- internal/api against a store,
-// internal/dnssrv against a fake key store -- and a pair of layers that each
-// pass against their own stub still prove nothing about whether they agree.
-// internal/app/app.go is where a real store.TSIGKeyStore meets the provider,
-// so this is where that agreement is testable.
-//
-// The key is created over the API in a form that is neither lowercase nor
-// fully qualified, then used to sign a real query against the live listener
-// with nothing restarted in between: canonicalisation on write and
-// canonicalisation on lookup have to mean the same thing, or the lookup misses
-// and the reply comes back unsigned.
 func TestTSIGKeyFromAPIVerifiesOnTheDNSServer(t *testing.T) {
 	ctx := t.Context()
 	var upstreamHits atomic.Int64
@@ -234,22 +209,6 @@ func TestTSIGKeyFromAPIVerifiesOnTheDNSServer(t *testing.T) {
 	}
 }
 
-// TestZoneTransferIsServedForAZoneCreatedOverTheAPI is the D3 counterpart of
-// TestTSIGKeyFromAPIVerifiesOnTheDNSServer: a seam that only exists where a
-// real store meets a real dnssrv.Server, so it can only be tested here, not
-// in internal/zones (which builds its own TransferServer against its own
-// server, never through App) or internal/api (which never opens a DNS
-// socket).
-//
-// It proves the wiring itself — that App.New's a.xfrOut reaches
-// dnssrv.WithTransfers on every listener App.Start opens — as distinct from
-// internal/zones/loopback_test.go, which proves D2's client and D3's server
-// agree with each other regardless of how either is wired into a process.
-// Before this wiring, s.transfers is nil (dnssrv/server.go), a transfer
-// query never reaches TransferServer at all, and falls through to the
-// ordinary pipeline instead — which is what "the app's own server refuses"
-// means for this test: not a TSIG or ACL refusal, but the intercept never
-// firing.
 func TestZoneTransferIsServedForAZoneCreatedOverTheAPI(t *testing.T) {
 	ctx := t.Context()
 	var upstreamHits atomic.Int64
@@ -298,10 +257,6 @@ func TestZoneTransferIsServedForAZoneCreatedOverTheAPI(t *testing.T) {
 		t.Fatalf("zone record create: %d", resp.StatusCode)
 	}
 
-	// AXFR the zone straight off the running server's own DNS listener — the
-	// same address ordinary queries answer on, since a transfer arrives on
-	// both listeners the same way a query does (dnssrv/server.go's serve is
-	// the handler for each).
 	q := new(dns.Msg)
 	q.SetAxfr(dns.Fqdn(zoneName))
 	tr := new(dns.Transfer)

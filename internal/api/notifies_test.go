@@ -11,12 +11,8 @@ import (
 	"github.com/aloks98/dnsaur/internal/zones"
 )
 
-// Every row with a non-zero attempts count also names the round those
-// attempts were made in. That is not decoration: NoteAttempt writes
-// pending_serial and attempts in the same statement, so a row claiming five
-// attempts against no round at all is a state the notifier cannot produce —
-// and the state derivation is now scoped to the round, so a fixture in an
-// unreachable state would be asserting about nothing.
+// Every row with a non-zero attempts count also names the round those attempts were
+// made in.
 func TestNotifyStateDerivation(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -52,9 +48,7 @@ func TestNotifyStateDerivation(t *testing.T) {
 			want: "gave_up",
 		},
 		{
-			// THE TRAP: never delivered *and* exhausted is gave_up, not
-			// never. Reading notified_at alone would show a target that has
-			// failed five times as though nothing had been tried.
+			// THE TRAP: never delivered *and* exhausted is gave_up, not never.
 			name:       "never delivered and exhausted",
 			zoneSerial: 47,
 			row:        store.ZoneNotify{NotifiedAt: 0, PendingSerial: 47, Attempts: zones.MaxNotifyAttempts},
@@ -75,13 +69,6 @@ func TestNotifyStateDerivation(t *testing.T) {
 			want:       "retrying",
 		},
 		{
-			// THE DISAGREEMENT: the budget was exhausted against serial 100
-			// and the zone has since moved to 101. maybeSend scopes give-up
-			// to the *round*: pending_serial != want resets attempts, so the
-			// notifier is about to try this target again on its next pass.
-			// Reading attempts without pending_serial made the screen say
-			// gave_up for up to the remaining back-off about a target the
-			// notifier had already picked back up.
 			name:       "the round it gave up on is not the zone's round any more",
 			zoneSerial: 101,
 			row: store.ZoneNotify{
@@ -91,12 +78,6 @@ func TestNotifyStateDerivation(t *testing.T) {
 			want: "retrying",
 		},
 		{
-			// The same, for a target that has never been delivered at all.
-			// Not `never`: it is behind and the notifier will try it this
-			// pass, and `never` is the one state the dashboard does not
-			// count as behind. `never` stays "nothing has ever happened
-			// here", which is what the attempts column, unscoped, still
-			// answers.
 			name:       "never delivered, and the round it gave up on has passed",
 			zoneSerial: 101,
 			row: store.ZoneNotify{
@@ -155,17 +136,8 @@ func TestListZoneNotifies(t *testing.T) {
 	}
 }
 
-// The end of the same argument, through the handler rather than the helper:
-// the row the dashboard renders must describe the round the notifier is
-// actually in.
-//
-// A target exhausted its five attempts against serial 100, and the zone has
-// since moved to 101. maybeSend's next pass resets attempts and sends
-// (pending_serial != want is "a new round"), so the screen must not say the
-// target was given up on, and must not claim five attempts have been made
-// against 101 either. Both fields are scoped to the current round or
-// neither is: "gave_up" with a stale count is the same disagreement wearing
-// a different word.
+// The end of the same argument, through the handler rather than the helper: the row
+// the dashboard renders must describe the round the notifier is actually in.
 func TestNotifyStateFollowsTheNotifiersRoundAfterASerialBump(t *testing.T) {
 	ts := newTestServer(t)
 	ctx := t.Context()

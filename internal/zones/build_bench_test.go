@@ -1,23 +1,5 @@
 package zones
 
-// What converting a received zone into rows costs as the zone grows.
-//
-// It is internal (package zones, like batch_internal_test.go and unlike every
-// other test here) because build is the subject: it is unexported, and
-// reaching it through Transfer would measure a TCP round trip, a sqlite
-// transaction and a snapshot rebuild alongside the thing in question — the
-// three of which move for reasons of their own and would bury it.
-//
-// A benchmark rather than a deadline, because "how many seconds" is the
-// machine's answer rather than this code's, and a test asserting one would
-// fail on a loaded box for reasons that have nothing to do with the zone. What
-// it is here to make visible is the *shape*: every arriving RR is validated
-// against the records already accepted (BuildRecord's RRSet-TTL and CNAME
-// sibling rules), so handing it the whole accumulating slice makes the
-// validation quadratic in the zone's size — 5×10⁹ comparisons at the 100,000
-// records a transfer will accept — with the per-zone transfer lock held and
-// the refresh pass waiting behind it.
-
 import (
 	"fmt"
 	"testing"

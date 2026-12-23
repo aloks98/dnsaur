@@ -56,21 +56,14 @@ func New(qs store.QueryLogStore, o Options) *Logger {
 	return l
 }
 
-// Dropped is how many entries the buffer has discarded since start. It is
-// also reported on GET /api/v1/stats/overview, because a query log with
-// holes in it that looks complete is worse than one that says so.
+// Dropped is how many entries the buffer has discarded since start.
 func (l *Logger) Dropped() int64 { return l.dropped.Load() }
 
-// dropWarnEvery bounds how often the buffer's losses are logged. The
-// condition that causes them — a burst arriving while the database is busy
-// — lasts for as long as it lasts, and a warning per flush would bury the
-// storage error that is usually the actual cause.
+// dropWarnEvery bounds how often the buffer's losses are logged.
 const dropWarnEvery = time.Minute
 
-// reportDropped warns when entries have been discarded since the last
-// warning, at most once per dropWarnEvery. Called from the flush loop, so
-// the count is reported by the same goroutine that is failing to keep up
-// rather than from the query path.
+// reportDropped warns when entries have been discarded since the last warning, at
+// most once per dropWarnEvery.
 func (l *Logger) reportDropped(now time.Time) {
 	n := l.dropped.Load()
 	if n == l.reported {
@@ -93,10 +86,7 @@ func (l *Logger) SetPrivacy(p string) {
 	l.privacy.Store(p)
 }
 
-// Privacy is the mode in force right now: "full", "anon" or "none". It is
-// read per query by Middleware and by anything that has to know what a stored
-// row means — an anonymised client_ip is a network rather than a host, so it
-// must not be joined against anything keyed on an address.
+// Privacy is the mode in force right now: "full", "anon" or "none".
 func (l *Logger) Privacy() string {
 	if v, ok := l.privacy.Load().(string); ok {
 		return v
@@ -210,10 +200,7 @@ func (l *Logger) Middleware() dnssrv.Middleware {
 	}
 }
 
-// Run starts the flush loop. It accumulates log entries until BatchSize or FlushEvery
-// triggers a database write. On context cancel, it performs a best-effort drain:
-// buffered entries are flushed, but entries emitted after the drain observes an empty
-// channel are dropped (logging is lossy-by-design, never blocking).
+// Run starts the flush loop.
 func (l *Logger) Run(ctx context.Context) {
 	t := time.NewTicker(l.o.FlushEvery)
 	defer t.Stop()
@@ -257,11 +244,8 @@ func (l *Logger) Run(ctx context.Context) {
 	}
 }
 
-// Pruner enforces retention on the two tables that grow with traffic: the
-// query log itself and the hourly counters derived from it. They keep
-// separate retentions — the log answers "what happened at 14:02 yesterday"
-// and is the bulky one, the rollups answer "how did last March compare" and
-// are small enough to keep far longer — but one daily pass covers both.
+// Pruner enforces retention on the two tables that grow with traffic: the query log
+// itself and the hourly counters derived from it.
 type Pruner struct {
 	qs                 store.QueryLogStore
 	ss                 store.StatsStore

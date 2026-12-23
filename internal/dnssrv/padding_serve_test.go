@@ -12,9 +12,8 @@ import (
 	"github.com/miekg/dns"
 )
 
-// startDoTServerForPadding brings up a DoT server with h as its handler, plus
-// any extra opts (WithTSIGKeys, say) layered on top of WithTLS. Returns the
-// bound address and the pool that trusts its certificate.
+// startDoTServerForPadding brings up a DoT server with h as its handler, plus any
+// extra opts (WithTSIGKeys, say) layered on top of WithTLS.
 func startDoTServerForPadding(t *testing.T, h Handler, opts ...Option) (string, *x509.CertPool) {
 	t.Helper()
 	cert, pool := certtest.For(t, "pad.test")
@@ -55,8 +54,6 @@ func paddedQuery(t *testing.T, name string) *dns.Msg {
 	return m
 }
 
-// Test 1: a padded query over DoT gets a response whose wire length is a
-// multiple of PaddingBlockResponse.
 func TestServePaddingDoTPadsPaddedQuery(t *testing.T) {
 	addr, pool := startDoTServerForPadding(t, echoHandler())
 	c := dotClient(pool)
@@ -78,9 +75,7 @@ func TestServePaddingDoTPadsPaddedQuery(t *testing.T) {
 	}
 }
 
-// Test 2: an unpadded query over DoT gets an unpadded response. What
-// triggers padding is the client's own Padding option, not the transport by
-// itself -- an EDNS query with no Padding option must not come back padded.
+// Test 2: an unpadded query over DoT gets an unpadded response.
 func TestServePaddingDoTLeavesUnpaddedQueryUnpadded(t *testing.T) {
 	addr, pool := startDoTServerForPadding(t, echoHandler())
 	c := dotClient(pool)
@@ -96,10 +91,7 @@ func TestServePaddingDoTLeavesUnpaddedQueryUnpadded(t *testing.T) {
 	}
 }
 
-// Test 3: a padded query over plain TCP gets an unpadded response. This is
-// the test a refactor hoisting Pad above the encrypted-transport check would
-// fail -- without it, nothing here distinguishes "pads correctly" from
-// "pads everything".
+// Test 3: a padded query over plain TCP gets an unpadded response.
 func TestServePaddingPlainTCPNeverPads(t *testing.T) {
 	s := NewServer("127.0.0.1:0", echoHandler())
 	if err := s.Start(); err != nil {
@@ -123,16 +115,7 @@ func TestServePaddingPlainTCPNeverPads(t *testing.T) {
 	}
 }
 
-// Test 4: a signed, padded query over DoT still verifies. This does not pin
-// down where padding runs relative to ReplyTSIG -- ReplyTSIG only builds an
-// unsigned stub, and the actual MAC is computed later, inside miekg's
-// WriteMsg, over whatever the message holds at that point, so nothing about
-// ordering relative to ReplyTSIG is load-bearing here. What this does prove
-// is that padding and TSIG signing coexist correctly: the padding option
-// lands in the OPT record without disturbing anything TsigGenerateWithProvider
-// needs, so dns.Client's own MAC check inside Exchange (client.go's
-// Conn.ReadMsg) still accepts the reply. Padding that corrupted the OPT
-// record in a way that broke signing would fail here.
+// Test 4: a signed, padded query over DoT still verifies.
 func TestServePaddingSignedDoTStillVerifies(t *testing.T) {
 	const keyName = "pad.e412.in."
 	keys := newFakeKeys(store.TSIGKey{
@@ -157,17 +140,6 @@ func TestServePaddingSignedDoTStillVerifies(t *testing.T) {
 	}
 }
 
-// Test 5: a padded query over DoH gets a padded response.
-//
-// doh.go's Pad call is a second, independent call site from Server.serve's:
-// the DoH handler is its own type with its own response path, and nothing
-// it does is reached by any of the four tests above. Until this existed the
-// whole of DoH's padding was uncovered — a change that dropped the call, or
-// inverted the hasPadding(m) test, would have gone out green.
-//
-// The length is measured on the response body itself rather than on a
-// repacked dns.Msg: on this transport the body *is* the wire message, so
-// this is the exact number of bytes an observer counts.
 func TestServePaddingDoHPadsPaddedQuery(t *testing.T) {
 	cert, pool := certtest.For(t, "doh.test")
 	srv := startDoHServer(t, echoHandler(), cert)
@@ -191,10 +163,7 @@ func TestServePaddingDoHPadsPaddedQuery(t *testing.T) {
 	}
 }
 
-// Test 6: an unpadded query over DoH gets an unpadded response. Without
-// this, Test 5 alone cannot tell "pads when asked" from "pads everything" —
-// and padding every DoH reply to 468 bytes would inflate every answer on
-// the transport for no benefit.
+// Test 6: an unpadded query over DoH gets an unpadded response.
 func TestServePaddingDoHLeavesUnpaddedQueryUnpadded(t *testing.T) {
 	cert, pool := certtest.For(t, "doh.test")
 	srv := startDoHServer(t, echoHandler(), cert)

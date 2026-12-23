@@ -11,13 +11,6 @@ import (
 )
 
 // exchanger sends one query to one upstream and returns one reply.
-//
-// Implementations own their transport completely: dialing, connection
-// reuse, TLS, and any rewriting the transport requires — 0x20 case
-// randomization on plaintext, RFC 8467 padding on the encrypted ones,
-// DNS-over-HTTPS's zero message ID. Above this line the Forwarder measures
-// latency, counts failures and picks upstreams, and none of that knows or
-// cares which transport it got.
 type exchanger interface {
 	Exchange(ctx context.Context, m *dns.Msg) (*dns.Msg, error)
 	// Close releases any connections held. Called when a Forwarder is
@@ -40,14 +33,7 @@ func newPlainExchanger(addr string, timeout time.Duration) *plainExchanger {
 	}
 }
 
-// Exchange sends m with 0x20 case randomization and a TCP retry on
-// truncation.
-//
-// 0x20 raises the difficulty of off-path cache poisoning, which is a threat
-// specific to unauthenticated plaintext UDP. It is deliberately absent from
-// the encrypted exchangers: inside a verified TLS channel there is no
-// off-path attacker to defend against, and resolvers that normalize case
-// would turn the check into failures against an upstream that is working.
+// Exchange sends m with 0x20 case randomization and a TCP retry on truncation.
 func (e *plainExchanger) Exchange(ctx context.Context, m *dns.Msg) (*dns.Msg, error) {
 	orig := m.Question[0].Name
 	rnd := rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64()))

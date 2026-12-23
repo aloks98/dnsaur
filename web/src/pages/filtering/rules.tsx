@@ -36,26 +36,12 @@ import { StaleDataAlert } from "../../components/stale-data-alert";
 import { DEFAULT_GROUP_ID } from "../../lib/query-rows";
 import { ConfirmDeleteDialog } from "../dialogs";
 
-// The server compiles a regex rule's pattern with Go's regexp package (see
-// internal/api/filters_handlers.go's handleRuleCreate); `new RegExp` isn't a
-// perfect stand-in for RE2 syntax, but it catches the vast majority of
-// typos — unbalanced groups, bad escapes — before a round trip. The 512
-// cap mirrors that same handler's own length check exactly.
+// The browser catches common typos. The server enforces Go regexp syntax and the 512 limit.
 const MAX_REGEX_PATTERN_LENGTH = 512;
 
 /**
- * The pattern rewritten into V8's spelling of the constructs Go's regexp has
- * and V8 does not — used only to let `new RegExp` judge the *syntax*. What
- * gets sent is always the pattern as typed.
- *
- * Two of them, both verified against both engines: inline flag settings
- * (`(?i)ads`, `(?is)^ads.*`), which V8 has no equivalent for at all, and
- * `(?P<name>…)`, which V8 spells `(?<name>…)`. Without this the check
- * rejected patterns the resolver compiles happily — the exact failure
- * lib/schemas.ts warns against, since a false reject silently blocks a
- * legitimate value while a false accept costs one 400 toast.
- *
- * `(?i:…)` needs nothing: V8 has modifier groups.
+ * The pattern rewritten into V8's spelling of the constructs Go's regexp has and V8
+ * does not — used only to let `new RegExp` judge the *syntax*.
  */
 function inV8Spelling(pattern: string): string {
   return pattern
@@ -72,14 +58,7 @@ const ACTION_VARIANT: Record<Rule["action"], NonNullable<BadgeProps["variant"]>>
   allow: "primary-light",
 };
 
-/**
- * Evaluation order, which is the thing people get wrong about this screen.
- *
- * Allow beats block, literal beats regex, and every rule beats every list.
- * The four rule stages are emphasised and the two list stages are not,
- * because the point being made is where *these* rules sit relative to the
- * lists on the neighbouring tab — not that six stages exist.
- */
+/** Evaluation order, which is the thing people get wrong about this screen. */
 const EVAL_ORDER = [
   { label: "literal allow", rule: true },
   { label: "regex allow", rule: true },
@@ -89,14 +68,7 @@ const EVAL_ORDER = [
   { label: "blocklists", rule: false },
 ] as const;
 
-/**
- * The order, on demand.
- *
- * It was a permanent band across the page, which spent a full row of
- * vertical space on something you need once and then know. Behind a
- * control it can also afford to be numbered and to explain itself, which
- * the inline strip could not without becoming a paragraph.
- */
+/** The order, on demand. */
 function MatchOrderPopover() {
   return (
     <Popover>
@@ -134,13 +106,11 @@ function MatchOrderPopover() {
   );
 }
 
-/** The pattern's rules depend on the regex switch beside it, so the check
- * lives at the object level (with an explicit `path`) where the refinement
- * can see both fields at once.
- *
- * Neither the length cap nor the compile check runs against a trimmed
- * pattern, deliberately: leading/trailing whitespace is significant inside
- * a regex, and the server measures and compiles the pattern it was sent. */
+/**
+ * The pattern's rules depend on the regex switch beside it, so the check lives at
+ * the object level (with an explicit `path`) where the refinement can see both
+ * fields at once.
+ */
 const addRuleSchema = z
   .object({
     action: z.enum(["block", "allow"]),
@@ -165,9 +135,7 @@ const addRuleSchema = z
 type AddRuleValues = z.infer<typeof addRuleSchema>;
 const ADD_RULE_DEFAULTS: AddRuleValues = { action: "block", pattern: "", is_regex: false };
 
-/** Header and data rows. The form row below needs a wider third column for
- * its switch and label, so it declares its own — but the other three tracks
- * match, which is what keeps the form visually aligned with the table. */
+/** Header and data rows. */
 const GRID = "grid grid-cols-[104px_1fr_116px_96px] items-center gap-4 px-4";
 const FORM_GRID = "grid grid-cols-[104px_1fr_220px_96px] items-center gap-4 px-4";
 
@@ -319,20 +287,15 @@ function AddRuleRow({ groupId, onClose }: { groupId: number; onClose: () => void
 }
 
 /**
- * Filtering › Rules — per-domain and regex allow/block rules, scoped to one
- * group at a time. A rule belongs to exactly one group; there are no global
- * rules, which is why the group selector is the first control on the page
- * rather than a filter among others.
+ * Filtering › Rules — per-domain and regex allow/block rules, scoped to one group at
+ * a time.
  */
 export function RulesTab() {
   const groups = useGroups();
   const [selectedId, setSelectedId] = useState<number>(DEFAULT_GROUP_ID);
 
-  // Fall back to whatever group actually exists once groups load, in the
-  // unlikely case the seeded default (id 1) isn't among them. Derived here
-  // rather than corrected by an effect: the effect let one render go out
-  // naming a group that isn't there — and useRules fetch its rules — before
-  // putting it right.
+  // Fall back to whatever group actually exists once groups load, in the unlikely
+  // case the seeded default (id 1) isn't among them.
   const known = groups.data;
   const groupId =
     known && known.length > 0 && !known.some((g) => g.id === selectedId) ? known[0].id : selectedId;
@@ -466,10 +429,6 @@ export function RulesTab() {
   }
 
   return (
-    // GRID and FORM_GRID are fixed-pixel column templates, and the shell
-    // around this is h-screen/overflow-hidden (components/app-shell.tsx) —
-    // so a narrow viewport clipped the right-hand columns with nothing to
-    // scroll. On the column, so the header and the rows move together.
     <div data-slot="h-scroll" className="flex h-full min-h-0 flex-col overflow-x-auto">
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border px-4 py-2.5">
         <div className="flex items-center gap-1.5">

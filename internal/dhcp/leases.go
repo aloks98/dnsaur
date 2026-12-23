@@ -10,17 +10,14 @@ import (
 	"github.com/aloks98/dnsaur/internal/store"
 )
 
-// leaseActive is Kea's state 0. Declined (1) and expired-reclaimed (2)
-// addresses are not handed out, so they are not leases anyone can look up
-// (§7.1).
+// leaseActive excludes declined and reclaimed leases.
 const leaseActive = 0
 
 // maxLabel is RFC 1123's limit on one hostname label.
 const maxLabel = 63
 
-// LeaseEntry is one row of the table: an address Kea has handed out, or a
-// reservation that has a hostname and no lease yet — the latter has a zero
-// ExpiresAt, which is what tells the two apart (§7.1).
+// LeaseEntry represents a lease or a named reservation without a lease. Reservations
+// have zero ExpiresAt.
 type LeaseEntry struct {
 	ScopeID   int64
 	IP        netip.Addr
@@ -28,18 +25,15 @@ type LeaseEntry struct {
 	Hostname  string
 	ExpiresAt time.Time
 	Reserved  bool
-	// Suffix is the domain this entry's name sits under: the suffix of the
-	// class whose pool the address came from, else its scope's, else the
-	// dhcp.domain setting. Per entry, because two leases in one scope can
-	// sit under two suffixes.
+	// Suffix is the domain this entry's name sits under: the suffix of the class
+	// whose pool the address came from, else its scope's, else the dhcp.domain
+	// setting.
 	Suffix string
 }
 
-// Table is one poll's leases, indexed the three ways they are asked for: by
-// address (the query log and the reverse stage), by MAC (the client matcher)
-// and by name (the forward stage). It is immutable — a poll builds a new one
-// and the manager swaps it in — so a reader that holds one is looking at a
-// consistent set of leases for as long as it holds it.
+// Table is one poll's leases, indexed the three ways they are asked for: by address
+// (the query log and the reverse stage), by MAC (the client matcher) and by name
+// (the forward stage).
 type Table struct {
 	at      time.Time
 	entries []LeaseEntry
@@ -71,13 +65,8 @@ func (t *Table) ByMAC(mac string) (LeaseEntry, bool) {
 	return t.entries[i], true
 }
 
-// ByName returns the entry a name resolves to: the sanitised hostname label
-// under the suffix its scope hands out. Both are matched case-insensitively,
-// and a scope with no suffix has no names at all.
-//
-// The label is matched, not sanitised: "my_laptop" is a different name from
-// the "my-laptop" a lease was given, and answering one with the other would
-// invent a name nothing hands out.
+// ByName returns the entry a name resolves to: the sanitised hostname label under
+// the suffix its scope hands out.
 func (t *Table) ByName(label, suffix string) (LeaseEntry, bool) {
 	label = strings.ToLower(label)
 	if label != SanitizeLabel(label) {
@@ -97,15 +86,9 @@ func (t *Table) ByName(label, suffix string) (LeaseEntry, bool) {
 // All returns the entries, copied: the table is shared by every reader of it.
 func (t *Table) All() []LeaseEntry { return slices.Clone(t.entries) }
 
-// Age is how long ago the poll that built this table read it. It is what the
-// dashboard shows beside an unreachable engine, because a table nothing has
-// refreshed is still the table being answered from (§7.1).
+// Age reports the time since the last successful lease poll.
 func (t *Table) Age() time.Duration { return time.Since(t.at) }
 
-// tableFrom builds the snapshot one poll produces: every active lease, with
-// the reservations that back them marked, plus the reservations that have a
-// name and nothing leasing it. domain is the dhcp.domain setting, which a
-// scope that names no suffix of its own hands out.
 func tableFrom(leases []Lease, scopes []store.Scope, classes []store.Class, reservations []store.Reservation, domain string) *Table {
 	byScope := make(map[int64]store.Scope, len(scopes))
 	for _, s := range scopes {
@@ -115,11 +98,8 @@ func tableFrom(leases []Lease, scopes []store.Scope, classes []store.Class, rese
 	for _, c := range classes {
 		classDomain[c.ID] = c.Domain
 	}
-	// suffix is where a name sits: under the class of the pool the address
-	// is inside when that class sets a domain, else the scope's own. It goes
-	// by the address alone, reservations included, because Kea picks a
-	// pool's option-data by the assigned address: a device pinned inside the
-	// iot pool is handed the iot domain, so that is the name it answers to.
+	// suffix is where a name sits: under the class of the pool the address is inside
+	// when that class sets a domain, else the scope's own.
 	suffix := func(scopeID int64, ip netip.Addr) string {
 		s, ok := byScope[scopeID]
 		if !ok {
@@ -178,11 +158,6 @@ func tableFrom(leases []Lease, scopes []store.Scope, classes []store.Class, rese
 		}
 		entries = append(entries, e)
 	}
-	// A reservation nothing has leased is still the address that MAC is
-	// pinned to, whether or not it was given a name: the `mac` client
-	// matcher and the leases page both ask the table for it. Only the name
-	// indexes care about the hostname, and newTable skips an entry with
-	// nothing to build a label from.
 	for i, r := range reservations {
 		if leased[i] {
 			continue
@@ -213,15 +188,8 @@ func inPool(p store.Pool, ip netip.Addr) bool {
 	return start.Compare(ip) <= 0 && ip.Compare(end) <= 0
 }
 
-// without is this table with the lease on ip gone: what the engine holds the
-// moment after a lease4-del it accepted (§8.3). A reservation keeps its row
-// with the expiry cleared, because the operator's pin outlives the lease —
-// that is the state the next poll would rebuild it in, and dropping it whole
-// would take the device's `mac` matcher and its name with it for an interval.
-//
-// The read timestamp goes with it: a release is not a poll, and the table is
-// no fresher for one. An address nothing held returns the table unchanged,
-// so a double click on Release does not rebuild anything.
+// without is this table with the lease on ip gone: what the engine holds the moment
+// after a lease4-del it accepted.
 func (t *Table) without(ip netip.Addr) *Table {
 	if _, held := t.byIP[ip]; !held {
 		return t
@@ -280,7 +248,7 @@ func claimed(index map[string]int, key string, e LeaseEntry, entries []LeaseEntr
 	return taken && !outranks(e, entries[held])
 }
 
-// outranks decides which of two entries claiming one key keeps it (§8.1):
+// outranks decides which of two entries claiming one key keeps it:
 // the newer lease, and a reservation over any lease, because a reservation is
 // what the operator typed and has no expiry to compare.
 func outranks(a, b LeaseEntry) bool {
@@ -290,9 +258,7 @@ func outranks(a, b LeaseEntry) bool {
 	return a.ExpiresAt.After(b.ExpiresAt)
 }
 
-// nameKey joins a sanitised label to a scope's suffix. An empty half means
-// there is no name: a lease whose hostname sanitises to nothing, or a scope
-// on no domain at all.
+// nameKey joins a sanitised label to a scope's suffix.
 func nameKey(label, suffix string) string {
 	suffix = strings.ToLower(strings.Trim(strings.TrimSpace(suffix), "."))
 	if label == "" || suffix == "" {
@@ -301,11 +267,8 @@ func nameKey(label, suffix string) string {
 	return label + "." + suffix
 }
 
-// SanitizeLabel turns whatever a client called itself into an RFC 1123
-// hostname label: lowercased, every run of characters a label may not hold
-// collapsed to one hyphen, no hyphen at either end, and 63 bytes at most. A
-// name with nothing usable in it comes back empty, which is how a lease ends
-// up with no name rather than a nonsense one.
+// SanitizeLabel returns a lowercase RFC 1123 label of at most 63 bytes,
+// or an empty string if the client supplied no usable characters.
 func SanitizeLabel(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))

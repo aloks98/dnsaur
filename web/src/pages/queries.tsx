@@ -67,64 +67,16 @@ const ROW_HEIGHT_ESTIMATE = 29;
  * guess, and never a blank cell that reads as a rendering bug. */
 const UNKNOWN = "—";
 
-/**
- * What to show in the Upstream column: the address the query actually went
- * to.
- *
- * Response.Upstream is the canonical entry, which for an encrypted upstream
- * is the whole thing — `tls://1.1.1.1:853#cloudflare-dns.com`, 37 characters
- * into a 128px truncating cell. Rendered whole, every DoT row read as the
- * same `tls://1.1.1.1:85…` prefix, so the two upstreams of a Cloudflare
- * preset were indistinguishable exactly when there was a second one worth
- * telling apart.
- *
- * The address is the part that differs per row (every upstream in a list
- * shares one scheme — see internal/upstream/addr.go's mixed_schemes rule),
- * and it is what this column showed before encrypted transports existed. The
- * full canonical form is on the cell's `title`, and in the inspector rail
- * unabridged.
- *
- * parseUpstreams rather than a local split: it is the grammar this string
- * was produced by. Anything it does not recognise is shown verbatim — a
- * truncated value beats an empty cell.
- */
+/** Show the actual upstream address when the query used one. */
 function upstreamAddr(canonical: string): string {
   const parsed = parseUpstreams(canonical);
   return parsed.ok && parsed.entries.length === 1 ? parsed.entries[0].addr : canonical;
 }
 
-/**
- * Render counters, exported as a test seam rather than as telemetry.
- *
- * The live tail commits a batch up to ten times a second, and everything in
- * this page's subtree re-renders with it unless a `memo` boundary stops it.
- * That is not a theoretical cost: the identical problem on the dashboard ate
- * the timeline chart's first-hover tooltip, because re-applying an ECharts
- * option tears down its hover state. Here the two expensive, tail-irrelevant
- * subtrees are the filter bar (four controls plus a date-picker popover) and
- * the inspector rail.
- *
- * `memo` only pays off if every prop those two receive is referentially
- * stable across a tail commit, which is easy to break by accident — one
- * inline arrow, or a `useCallback` that closes over a react-query result
- * object instead of its stable `mutate`, and the boundary silently stops
- * working with nothing on screen to show for it. Counting renders is the
- * only way to assert on that, so the counters live here and
- * pages/queries.test.tsx watches them stay flat while rows stream.
- */
+/** Render counters, exported as a test seam rather than as telemetry. */
 export const renderCounts = { filterBar: 0, inspector: 0 };
 
-/**
- * Count one commit of `which`.
- *
- * An effect rather than a `renderCounts.x += 1` in the body: writing to a
- * module-level object during render is a side effect in render
- * (react(immutability)), which is the thing the memo boundary below is
- * supposed to be free of. It counts the same events — a component React
- * skips re-rendering commits nothing and runs no effect — and if anything it
- * counts them more honestly, since a render that bails out before committing
- * costs nothing and should not read as a re-render.
- */
+/** Count one commit of `which`. */
 function useRenderCount(which: keyof typeof renderCounts) {
   useEffect(() => {
     renderCounts[which] += 1;
@@ -134,14 +86,8 @@ function useRenderCount(which: keyof typeof renderCounts) {
 // --- group resolution --------------------------------------------------------
 
 /**
- * The group whose rules actually govern this row, resolved through the row's
- * client — NOT a hardcoded group 1.
- *
- * `QueryEntry.client_id` is the *client's* id (internal/qlog/qlog.go), so the
- * group comes from that client's `group_id`. Returns null when the row names
- * a client this instance can't resolve (deleted since, or the client list
- * hasn't loaded yet): writing a rule into a guessed group would be a silent
- * no-op for that client, so callers must refuse rather than claim success.
+ * The group whose rules actually govern this row, resolved through the row's client
+ * — NOT a hardcoded group 1.
  */
 function groupForEntry(entry: QueryEntry, clientGroups: Map<number, number>): number | null {
   if (!entry.client_id) return DEFAULT_GROUP_ID;
@@ -152,32 +98,14 @@ function clientGroupMap(clients: Client[] | undefined): Map<number, number> {
   return new Map((clients ?? []).map((c) => [c.id, c.group_id]));
 }
 
-/**
- * `client_id` → that client's name, for the table's HOSTNAME column.
- *
- * Keyed on the id rather than on the IP: `client_id` is a real foreign key
- * (internal/qlog/qlog.go writes whatever the registry matched), so it
- * resolves a name even for a client whose matcher is a CIDR and therefore
- * never equals any single `client_ip`. Rows whose `client_id` is 0, or names
- * a client deleted since the query was logged, are simply absent from the
- * map — the column renders UNKNOWN for those rather than inventing a name.
- * So is a client whose name is empty: see namesByKey.
- */
+/** `client_id` → that client's name, for the table's HOSTNAME column. */
 function clientNameMap(clients: Client[] | undefined): Map<number, string> {
   return namesByKey(clients, (c) => c.id);
 }
 
 // --- decisions ---------------------------------------------------------------
 
-/**
- * The inspector chip's tone, as an rnui Badge variant.
- *
- * The rail shows one row at a time, so a chip here costs nothing and reads
- * far faster than a word in a tint. The "-light" variants are the ones whose
- * foreground tokens are tuned for a 10% wash of their own colour (see
- * styles/dnsaur-theme.css) — the solid ones hardcode `text-white`, which
- * this theme's dark mode can't carry.
- */
+/** The inspector chip's tone, as an rnui Badge variant. */
 const DECISION_BADGE: Record<string, NonNullable<BadgeProps["variant"]>> = {
   blocked: "destructive-light",
   error: "destructive-light",
@@ -187,25 +115,10 @@ const DECISION_BADGE: Record<string, NonNullable<BadgeProps["variant"]>> = {
   forwarded: "outline",
 };
 
-/**
- * The decisions the resolver actually writes — the filter's whole
- * vocabulary. There is no `allowed` in it, on purpose: there is no such
- * decision in the Go enum (see lib/query-rows.ts's tone map). An allow rule
- * only *skips* blocking, so the row is logged with whatever the downstream
- * stage produced, and offering it advertised a query that always returns
- * zero rows.
- */
+/** The decisions the resolver actually writes — the filter's whole vocabulary. */
 const DECISIONS = ["blocked", "forwarded", "cached", "stale", "authoritative", "error"];
 
-/**
- * The record types worth offering as a fixed list.
- *
- * `q_type` is open-ended in the contract (whatever miekg/dns names), but a
- * free-text box here was a licence to type `a` and get nothing back — the
- * server matches exactly, uppercase as stored. These five are what a home
- * resolver actually answers in bulk; anything rarer is still reachable
- * through the domain search.
- */
+/** The record types worth offering as a fixed list. */
 const QUERY_TYPES = ["A", "AAAA", "HTTPS", "PTR", "TXT"];
 
 function decisionBadge(decision: string): NonNullable<BadgeProps["variant"]> {
@@ -254,20 +167,7 @@ interface FilterState {
   to?: number;
 }
 
-/**
- * The four filters that live in the URL.
- *
- * A filtered view is then a link: the dashboard's panels deep-link into this
- * screen with one already applied, and a search worth showing somebody can
- * be sent to them. They are also the page's only copy of those four values —
- * a `useState` beside them would be a second source of truth that a deep
- * link arriving at a mounted page could not update.
- *
- * The time range is deliberately not among them. It is two epoch-ms bounds
- * from a picker that keeps its own selection, so a URL carrying them would
- * hold a pair of absolute timestamps nobody can read and that age into a
- * window `qlog.retention_days` has already emptied.
- */
+/** The four filters that live in the URL. */
 const URL_FILTERS = ["q", "decision", "type", "client"] as const;
 
 function filtersFromParams(
@@ -300,34 +200,12 @@ function isFiltered(filter: QuerySearchFilter): boolean {
 
 // --- the time range ----------------------------------------------------------
 
-/**
- * Only day and month.
- *
- * `qlog.retention_days` defaults to 90 (docs/ui-contract.md §5), so a
- * quarter is already at the edge of what can still be in the table and a
- * half-year or year selects a window whose rows the pruner deleted. Offering
- * those would be the `allowed`-filter mistake again: a control that looks
- * like it narrows the search and can only ever return nothing.
- */
+/** Only day and month. */
 const RANGE_PERIODS: DateSelectorPeriodType[] = ["day", "month"];
 
-/**
- * And only two years, for the same reason: 90 days of retention can straddle
- * a new year but nothing further back, so a year picker offering 2015 offers
- * a decade of guaranteed-empty results.
- */
 const THIS_YEAR = new Date().getFullYear();
 
-/**
- * ISO, not the component's `MM/dd/yyyy` default.
- *
- * Every other date and number on this page is mono and unambiguous, and
- * `03/04` means two different days either side of the Atlantic — which is a
- * coin flip this screen has no way to resolve for a homelab that could be
- * anywhere. `inputHint` alongside it is what makes the box typeable at all
- * (the component leaves it readonly without one), so a date can be entered
- * rather than clicked to.
- */
+/** ISO, not the component's `MM/dd/yyyy` default. */
 const DAY_FORMAT = "yyyy-MM-dd";
 const DAY_HINT = "YYYY-MM-DD";
 
@@ -343,9 +221,8 @@ function monthBounds(year: number, month: number): [number, number] {
 }
 
 /**
- * The bounds of the single period a DateSelectorValue names — the day it
- * points at, or the month. Null while nothing has been picked yet, which is
- * also the value the component emits on mount.
+ * The bounds of the single period a DateSelectorValue names — the day it points at,
+ * or the month.
  */
 function periodBounds(value: DateSelectorValue): [number, number] | null {
   if (value.period === "month") {
@@ -374,29 +251,7 @@ function rangeStartBounds(value: DateSelectorValue): [number, number] | null {
 }
 
 /**
- * A DateSelectorValue as the two inclusive epoch-ms bounds `GET /queries`
- * takes. The operator is what decides which end of the picked period each
- * bound comes from:
- *
- *   is       whole period          from = period start, to = period end
- *   after    that period onwards   from = period start, to unset
- *   before   up to that period     from unset,          to = period end
- *   between  two periods           from = first start,  to = second end
- *
- * `between` is emitted mid-selection too, with only the first end picked;
- * that reads as "from there onwards" (an open `to`) rather than silently
- * collapsing to a single day the user never asked for.
- *
- * Both keys are ALWAYS present, `undefined` where the operator leaves that
- * end open. That is load-bearing, not tidiness: the caller applies this over
- * the existing filters, and a key that is merely absent cannot clear a bound
- * a previous selection set. Returning `{ from }` for `after` left the `to`
- * from an earlier `is` in place, so "after the 5th" was silently still
- * capped at the end of the 5th — a filter the user could no longer see (the
- * picker clears its own selection when the operator changes, so the trigger
- * had stopped naming the range it was still applying) and could only get out
- * of via Clear filters. Same for `before` and a stale `from`, and for the
- * emitted-on-mount empty value, which used to leave the whole range applied.
+ * Convert the selected dates to inclusive Unix millisecond bounds for GET /queries.
  */
 function toEpochRange(value: DateSelectorValue): {
   from: number | undefined;
@@ -466,13 +321,7 @@ interface ClientOption {
   name: string;
 }
 
-/**
- * The filter row, memoised.
- *
- * Nothing in here has anything to do with arriving rows — it re-renders when
- * a filter changes and at no other time. See `renderCounts` for why that is
- * asserted on rather than assumed.
- */
+/** The filter row, memoised. */
 const FilterBar = memo(function FilterBar({
   value,
   clients,
@@ -495,10 +344,7 @@ const FilterBar = memo(function FilterBar({
 }) {
   useRenderCount("filterBar");
 
-  // The picked value, kept here purely to label the trigger. The page only
-  // ever wants the two epoch bounds, and DateSelector is left uncontrolled:
-  // it syncs from a `value` prop inside an effect, so feeding it back a
-  // freshly-built object every render would loop.
+  // The picked value, kept here purely to label the trigger.
   const [range, setRange] = useState<DateSelectorValue | null>(null);
   const handleRange = useCallback(
     (next: DateSelectorValue) => {
@@ -520,12 +366,8 @@ const FilterBar = memo(function FilterBar({
         onChange={(event) => onChange({ q: event.target.value })}
         className="h-7 min-w-48 flex-1 text-xs md:text-xs"
       />
-      {/* Literally true, not a simplification: internal/store/search.go's
-          escapeLike *strips* % and _ rather than escaping them, because the
-          escape syntax isn't portable between the two dialects. A hint that
-          promised wildcards would be promising a feature the server deletes
-          on the way in. Only shown where there is genuinely room for it; it
-          stays in the DOM as the input's description either way. */}
+      {/* Search strips % and _ because SQL wildcard escaping differs across the
+          supported databases. */}
       <span
         id="query-search-hint"
         className="hidden shrink-0 text-xs text-muted-foreground 2xl:inline"
@@ -533,9 +375,8 @@ const FilterBar = memo(function FilterBar({
         substring of q_name — % and _ are ignored
       </span>
 
-      {/* A fixed list, so a fixed control: the vocabulary is the resolver's
-          six, and "allowed" is not one of them (see DECISION_TONE). A
-          free-text box here let people ask for rows that cannot exist. */}
+      {/* A fixed list, so a fixed control: the vocabulary is the resolver's six, and
+          "allowed" is not one of them (see DECISION_TONE). */}
       <FilterSelect
         label="Decision"
         value={value.decision}
@@ -558,12 +399,7 @@ const FilterBar = memo(function FilterBar({
         ))}
       </FilterSelect>
 
-      {/* `client` is an exact match on the stored `client_ip`
-          (ui-contract §2.7), and `qlog.privacy=anon` masks the last octet on
-          the way in (internal/qlog/qlog.go's anonymize) while `none` records
-          nothing at all. Under either, every option here names an address
-          the log cannot hold — so the control says what is true instead of
-          offering a query that always returns nothing. */}
+      {/* Filter by the exact logged IP even for clients matched by subnet. */}
       <FilterSelect
         label="Client"
         value={value.client}
@@ -585,10 +421,8 @@ const FilterBar = memo(function FilterBar({
         )}
       </FilterSelect>
 
-      {/* The two `datetime-local` boxes this replaced were ~170px each and
-          still couldn't express "everything before Tuesday". Behind a
-          trigger, the whole vocabulary (is / before / after / between, by
-          day or by month) costs one button's worth of row. */}
+      {/* The two `datetime-local` boxes this replaced were ~170px each and still
+          couldn't express "everything before Tuesday". */}
       <Popover>
         <PopoverTrigger render={<Button type="button" size="sm" variant="outline" />}>
           Time range
@@ -619,16 +453,7 @@ const FilterBar = memo(function FilterBar({
 
 type RowStatus = "pending" | "blocked" | "allowed";
 
-/**
- * Everything a cell needs that changes while the table is mounted. It travels
- * through the table's `meta` rather than being closed over by the column
- * defs, because a column def array rebuilt per render is poison here: `cell`
- * functions are used as component *types*, so a fresh arrow function per
- * render makes React unmount and remount every visible row, on top of
- * rebuilding getAllColumns/getHeaderGroups — and this table re-renders on
- * every batch of arrivals. With the defs constant, only the cells' output
- * changes.
- */
+/** Everything a cell needs that changes while the table is mounted. */
 interface QueryTableMeta {
   selectedKey: string | null;
   /** `client_id` → hostname, for the HOSTNAME column. See clientNameMap. */
@@ -677,15 +502,11 @@ const QUERY_COLUMNS: ColumnDef<QueryEntry>[] = [
     meta: { headerClassName: "px-4", cellClassName: "px-4" },
     cell: ({ row, table }) => {
       const entry = row.original;
-      // `q_name` is "" when the query carried no question (ui-contract
-      // §3.1). An empty cell reads as a rendering fault, and an empty
-      // accessible name ("Why was  forwarded?") is worse than none.
+      // A request without a question has no q_name.
       const named = entry.q_name !== "";
       return (
-        // A real button, not just a click handler on the row: selecting a
-        // row is what opens the inspector, and that has to be reachable
-        // without a mouse. The row is clickable too (DataGrid's onRowClick),
-        // as a convenience on top of this rather than instead of it.
+        // A real button, not just a click handler on the row: selecting a row is
+        // what opens the inspector, and that has to be reachable without a mouse.
         <button
           type="button"
           aria-label={
@@ -720,16 +541,6 @@ const QUERY_COLUMNS: ColumnDef<QueryEntry>[] = [
     cell: ({ row }) => row.original.client_ip,
   },
   {
-    // A display column with two sources, in this order: the name the
-    // operator gave this client (looked up from the row's `client_id` in
-    // GET /clients), and failing that the name the *device* gave itself,
-    // which the server joins on from the DHCP lease table as the row is
-    // read (spec §8.2, absent rather than empty when there is none).
-    //
-    // The registered name wins because it is a decision and the lease name
-    // is a report: an operator who has called a box "Kitchen display" does
-    // not want the column to start saying "esp32-7f2a" the moment DHCP is
-    // turned on.
     id: "hostname",
     header: "Hostname",
     size: 128,
@@ -838,36 +649,8 @@ function QueryTable({
             ))}
           </div>
         ) : (
-          // Virtualized per the brief: an SSE batch can replace the whole
-          // 500-row array, and a plain table would re-render every mounted
-          // row on every batch. DataGridTableVirtual only mounts the rows
-          // in (or near) the scroll window, so a full-buffer replacement
-          // stays cheap however many rows are logically in the array.
-          //
-          // The same onFetchMore/hasMore props are what makes a filtered
-          // view page past its first 100 matches instead of stopping dead
-          // there, and a short final page swaps the loader for "All
-          // matching queries loaded" so the end is stated, not implied.
-          //
-          // The scroll area fills the split rather than carrying a fixed
-          // height — but "fills" has to be spelled out at both ends,
-          // because DataGridScrollArea puts our className on base-ui's
-          // ScrollArea.Root and wraps *that* in its own bare
-          // `<div class="relative">`. A `flex-1` handed to the component
-          // therefore lands on the child of a plain block div and does
-          // nothing: the Root sizes to its content, its `size-full`
-          // viewport resolves 100% of an auto height to that same content
-          // height, and clientHeight ends up equal to scrollHeight. That
-          // one fact is three bugs at once — nothing scrolls (the box grew
-          // instead), every row mounts (the virtualizer's window is the
-          // whole list), and DataGridTableVirtual sees its last row
-          // mounted and calls onFetchMore forever, which is where OFFSET
-          // 2300 came from with nobody touching the page.
-          //
-          // So: a row-flex box we own takes the height (flex-1 against a
-          // column parent that has one), which stretches rnui's wrapper
-          // div to match, and `h-full` gives the Root a percentage of a
-          // now-definite height.
+          // Virtualize the 500-row live tail so each SSE batch only rerenders
+          // visible rows.
           <div className="flex min-h-0 flex-1">
             <DataGridScrollArea className="h-full min-w-0 flex-1">
               <DataGridTableVirtual
@@ -950,11 +733,7 @@ function matchTitle(entry: QueryEntry, groupName?: string, list?: List): string 
   return "No rule or list matched";
 }
 
-/** The pattern that actually fired. A list is a hundred thousand names, so
- * naming the list says which file matched and not which line of it — and the
- * line is what says the list is over-matching on a parent domain. Rendered
- * only where the prose isn't already showing it: a resolved rule's own
- * pattern *is* the entry. */
+/** The pattern that actually fired. */
 function MatchedEntry({ matched }: { matched: string }) {
   if (matched === "") return null;
   return (
@@ -1064,10 +843,8 @@ function ActionStrip({
           {action === "allow" ? "Allow domain" : "Block domain"}
         </Button>
       )}
-      {/* Offered only when the entry differs from the queried name: an entry
-          equal to it is already what the button beside this one writes.
-          Allowing the entry allows every name under it, which is the point
-          when a list matched a parent domain. */}
+      {/* Offered only when the entry differs from the queried name: an entry equal to
+          it is already what the button beside this one writes. */}
       {!done && action === "allow" && entry.matched !== "" && entry.matched !== entry.q_name && (
         <Button
           type="button"
@@ -1088,19 +865,8 @@ function ActionStrip({
 }
 
 /**
- * The right-hand rail: why this row got the decision it did, and the raw
- * record behind it.
- *
- * Memoised for the same reason the filter bar is — none of it is a function
- * of arriving rows, and it is the most expensive subtree on the page.
- * Replaced the slide-over drawer the log used to have: a drawer over a log
- * hides the rows you are comparing against, and every "why?" needed a click
- * to open and an Escape to get back. The rail is always there, so selecting
- * a row *is* opening it.
- *
- * Note `groupName` is a plain string, not the group object: a react-query
- * result (or anything derived per render from one) as a prop here would give
- * this a fresh identity ten times a second and quietly defeat the memo.
+ * The right-hand rail: why this row got the decision it did, and the raw record
+ * behind it.
  */
 const Inspector = memo(function Inspector({
   entry,
@@ -1283,21 +1049,7 @@ export function QueryLog() {
   // The other four are discrete selections, so they apply immediately.
   const [debouncedQ, setDebouncedQ] = useState("");
   const [selected, setSelected] = useState<QueryEntry | null>(null);
-  /**
-   * Is the inspector rail showing?
-   *
-   * Separate from `selected` because the two answer different questions:
-   * closing the rail should give the table the full width even though a row
-   * is still highlighted, and picking a row should bring the rail back
-   * without the user hunting for a re-open control. Defaults open so the
-   * screen explains itself on arrival.
-   *
-   * Tracks only whether the user dismissed it. Visibility is
-   * `selected !== null && !railDismissed`: the rail is the detail view of a
-   * row, so with nothing picked there is nothing for it to say, and on
-   * arrival — nothing selected — the table gets the full width. Closing
-   * hides it; picking another row brings it back.
-   */
+  /** Is the inspector rail showing? */
   const [railDismissed, setRailDismissed] = useState(false);
   const [resetToken, setResetToken] = useState(0);
   // The flag is shared with the chrome's own cell (components/top-nav.tsx),
@@ -1312,41 +1064,23 @@ export function QueryLog() {
   const searchFilter = useMemo(() => toSearchFilter(filters, debouncedQ), [filters, debouncedQ]);
   const filtered = isFiltered(searchFilter);
 
-  // Live tail and paged search share one `enabled` each: the tail stops
-  // consuming the stream (see use-queries.ts) the moment either a filter is
-  // applied or the user pauses; the paged search only runs while filters are
-  // active. Neither ever clears what's already rendered.
   const live = useLiveTail(!filtered && !paused);
   const paged = useQuerySearch(searchFilter, { enabled: filtered });
 
-  // The tail's mode and health are rendered by the chrome, not here. Row 2
-  // of the top bar owns that cell in the design, and having the page render
-  // its own copy beneath produced four readouts of one fact side by side
-  // (LIVE · PAUSE, LIVE TAIL, RECONNECTING…, PAUSE TAIL). `paused` flows
-  // down from the chrome; these three flow up, because only the routed page
-  // knows whether a filter is active or how the subscription is faring.
+  // The tail's mode and health are rendered by the chrome, not here.
   usePublishLiveTailStatus({
     filtered,
     streamState: live.state,
     reconnect: live.reconnect,
   });
 
-  // Every quick rule and the inspector's rule lookup are scoped to the group
-  // that actually governs the row's client (see groupForEntry) — a rule
-  // written into group 1 for a client that lives in group 3 is a no-op the
-  // UI would otherwise report as a success. The same request feeds the
-  // CLIENT filter's options and the table's HOSTNAME column.
+  // Use the client's actual group for rule creation and lookup so the rule applies to this query.
   const clients = useClients();
   const clientGroups = useMemo(() => clientGroupMap(clients.data), [clients.data]);
   const hostnames = useMemo(() => clientNameMap(clients.data), [clients.data]);
   const selectedGroupId = selected ? groupForEntry(selected, clientGroups) : null;
 
-  // Only exact-IP matchers become options. `client` is an exact match on
-  // `client_ip` (docs/ui-contract.md §2.7), so a client matched by CIDR —
-  // which the API accepts — can never equal any single logged address:
-  // offering it would be advertising a filter that always returns nothing,
-  // the same mistake the `allowed` decision used to be. Those clients still
-  // resolve a HOSTNAME, which goes through `client_id`, not the matcher.
+  // Only exact-IP matchers become options.
   const clientOptions = useMemo<ClientOption[]>(
     () =>
       (clients.data ?? [])
@@ -1355,9 +1089,7 @@ export function QueryLog() {
     [clients.data],
   );
 
-  // Only an explicit non-`full` value closes the filter. An unread or failed
-  // settings request leaves it open: a filter that returns nothing is a
-  // smaller harm than a control taken away for a reason that wasn't checked.
+  // Only an explicit non-`full` value closes the filter.
   const privacy = useSettings().data?.["qlog.privacy"];
   const clientIpsMasked = privacy !== undefined && privacy !== "full";
 
@@ -1377,17 +1109,11 @@ export function QueryLog() {
   const rulesById = useMemo(() => new Map((rules.data ?? []).map((r) => [r.id, r])), [rules.data]);
   const listsById = useMemo(() => new Map((lists.data ?? []).map((l) => [l.id, l])), [lists.data]);
 
-  // `mutate`, not the mutation object: useMutation hands back a fresh result
-  // object on every render, so closing over it would give `quickRule` a new
-  // identity ten times a second and quietly defeat the inspector's memo.
-  // `mutate` itself is stable for the life of the component.
   const { mutate: addRule } = useAddRule();
   const [rowStatus, setRowStatus] = useState<Record<string, RowStatus>>({});
 
-  // `pattern` defaults to the queried name; the rail passes the row's matched
-  // entry instead when the pattern that actually fired is the one to write.
-  // Either way the row is finished afterwards — an allow on the entry covers
-  // the name under it, so a second write from the same row changes nothing.
+  // `pattern` defaults to the queried name; the rail passes the row's matched entry
+  // instead when the pattern that actually fired is the one to write.
   const quickRule = useCallback(
     (action: "allow" | "block", entry: QueryEntry, pattern: string = entry.q_name) => {
       const verb = action === "block" ? "block" : "allow";
@@ -1462,15 +1188,7 @@ export function QueryLog() {
     [setParams],
   );
 
-  /**
-   * The DateSelector's value, as the API's two bounds.
-   *
-   * Stable identity (no deps) because it is a prop of the memoised filter
-   * bar — and it bails out when the bounds haven't actually moved, because
-   * the component emits its value once on mount and again on every internal
-   * state change, and a new `filters` object per emission would restart the
-   * debounce and rebuild the search filter for nothing.
-   */
+  /** The DateSelector's value, as the API's two bounds. */
   const applyTimeRange = useCallback((value: DateSelectorValue) => {
     const next = toEpochRange(value);
     // Replacing both bounds, never merging: `next` carries an explicit
@@ -1499,11 +1217,6 @@ export function QueryLog() {
   // control has to appear the moment there is something to clear.
   const anyFilterSet = filtered || filters.q.trim() !== "";
 
-  // Without the client list, groupForEntry can only answer null for any row
-  // that names a client — which the quick rule reports as "this client's
-  // group is unknown", a message about a *deleted* client. When the real
-  // cause is a /clients request still in flight or failed, that's both wrong
-  // and unactionable, so the action is held closed and says why instead.
   const clientsUnavailable = clients.isPending || clients.isError;
   const actionsDisabledReason = clients.isError
     ? "Couldn't load clients — reload to write rules from here"
@@ -1515,16 +1228,8 @@ export function QueryLog() {
     [selectedKey, hostnames, onSelect],
   );
 
-  // Deduplicated by id, not a bare flat(): the search endpoint pages by
-  // `ORDER BY id DESC LIMIT ? OFFSET ?` (internal/store/search.go) with the
-  // running row count as the next offset, so any query logged between the
-  // page-1 and page-2 fetches shifts every row down one and page 2
-  // re-returns the tail of page 1. Those duplicates reach react-table and
-  // the virtualizer as duplicate keys: React logs a duplicate-key warning
-  // and the same domain renders twice around the boundary. Deduping here
-  // rather than in the pageParam keeps hasNextPage correct — termination
-  // still reads the *raw* page length, so a page that is short only because
-  // it overlapped isn't mistaken for the end of the results.
+  // Deduplicate by ID because new rows can shift offset-based pages between
+  // requests.
   const pages = paged.data?.pages;
   const pagedEntries = useMemo(
     () => Array.from(new Map((pages?.flat() ?? []).map((e) => [e.id, e])).values()),
@@ -1537,23 +1242,8 @@ export function QueryLog() {
   const offset = (pages ?? []).slice(0, -1).reduce((n, page) => n + page.length, 0);
 
   /**
-   * The next-page fetch, guarded and referentially stable.
-   *
-   * rnui's DataGridTableVirtual asks for more from an effect whose deps
-   * include both the virtual-item array (a fresh array every render) and
-   * this callback, so an inline arrow here re-armed it on every commit. Its
-   * own `isFetchingMore`/`hasMore` guards are the react-query flags, which
-   * are a render behind the call — several requests could be issued before
-   * the first one flipped `isFetchingNextPage`. A ref closes that window
-   * synchronously, and the same ref means the page can never out-run the
-   * end of the results even if the grid asks again.
-   *
-   * `pagedRef` is written from an effect and read only from callbacks, never
-   * during render: a ref touched while rendering is a value React Compiler
-   * has to assume render depends on (react(refs)). Writing it after the
-   * commit can leave `fetchMore` one render behind, which is what
-   * `fetchMoreInFlight` was already there for — react-query's own flags were
-   * a render behind to begin with, per the paragraph above.
+   * Keep the pagination callback stable and guard against duplicate requests when
+   * virtual rows change.
    */
   const pagedRef = useRef(paged);
   useEffect(() => {
@@ -1587,10 +1277,6 @@ export function QueryLog() {
   }
 
   return (
-    // A column that claims the whole content area (the shell drops its
-    // padding for this route — see components/app-shell.tsx), so the split
-    // below can take every pixel left over and its vertical rule can run to
-    // the bottom of the window.
     <div className="flex min-h-0 flex-1 flex-col font-mono">
       {/* The chrome's own tab already says Query Log, and the design gives
           the page no visible title — but a page still needs one heading. */}

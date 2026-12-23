@@ -22,10 +22,8 @@ func TestForwarderUsesDoT(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 	t.Cleanup(func() { _ = f.Close() })
-	// The self-signed certificate is not in the system roots, so the
-	// exchanger New built has to be told about it. This reaches inside on
-	// purpose: everything else about the path — parsing, newUp's dispatch,
-	// the strategy, markResult — is the production one.
+	// The self-signed certificate is not in the system roots, so the exchanger New
+	// built has to be told about it.
 	f.def[0].ex = newDoTExchanger(dotUpstream(addr), encryptedTimeout, pool)
 
 	resp, err := f.Handler().ServeDNS(context.Background(), req("example.com"))
@@ -64,17 +62,6 @@ func TestNewUpDispatchesOnScheme(t *testing.T) {
 	}
 }
 
-// **The guarantee.** An encrypted upstream that cannot be verified fails.
-// It does not quietly try again in plaintext — which would make the whole
-// feature a lie at exactly the moment it matters, with nothing on screen
-// saying so.
-//
-// The plain listener is bound to the same host and the same port number on
-// UDP. UDP and TCP are separate namespaces, so it sits beside the DoT
-// listener rather than fighting it, and plainExchanger tries UDP first — so
-// this is precisely where a downgrade would land. Asserting only that the
-// query failed would pass even if a plaintext attempt had succeeded first
-// and then been discarded; the counter is what makes the test discriminate.
 func TestEncryptedUpstreamNeverFallsBackToPlaintext(t *testing.T) {
 	cert, _ := certtest.For(t, "right.test")
 	addr, _ := startDoT(t, cert, answerA("10.0.0.1"))
@@ -97,9 +84,6 @@ func TestEncryptedUpstreamNeverFallsBackToPlaintext(t *testing.T) {
 	go func() { _ = plain.ActivateAndServe() }()
 	t.Cleanup(func() { _ = plain.Shutdown() })
 
-	// #wrong.test against a certificate for right.test, and the certificate
-	// is self-signed so it is not in the system roots either: verification
-	// fails for two independent reasons.
 	f, err := New(Config{
 		Upstreams: []string{"tls://" + addr + "#wrong.test"},
 		Strategy:  "failover",

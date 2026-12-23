@@ -1,7 +1,6 @@
 import { useId } from "react";
 import { type Theme, useTheme } from "../lib/theme";
 
-// Palette + geometry are locked by docs/superpowers/specs/2026-08-05-logo-design.md.
 // Keep in sync with web/public/favicon.svg and docs/assets/logo*.svg.
 const PALETTES = {
   light: {
@@ -51,11 +50,7 @@ export function DnsaurLogo({
       viewBox="0 0 64 64"
       width={size}
       height={size}
-      // prefer-tag-over-role wants an <img> here, which this cannot be: the
-      // mark is inline SVG so it can read the live theme palette and scope a
-      // clipPath to a useId. role="img" + aria-label is the pattern that
-      // makes an inline SVG announce as a single graphic; dropping the role
-      // would leave the aria-label unreliably exposed, so suppress instead.
+      // The inline SVG follows the theme and needs a single accessible name.
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
       role="img"
       aria-label="dnsaur logo"

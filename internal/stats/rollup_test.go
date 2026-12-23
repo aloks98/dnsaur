@@ -98,9 +98,6 @@ func (f *fakeSettingsStore) All(ctx context.Context) (map[string]string, error) 
 }
 
 func TestRunnerHappyPath(t *testing.T) {
-	// No watermark stored → Rollup(0). The watermark itself is written by
-	// the store, inside the rollup transaction — see
-	// TestRunnerLeavesTheWatermarkToTheStore.
 	ctx := context.Background()
 	ss := &fakeStatsStore{lastID: 42}
 	settings := newFakeSettingsStore()
@@ -143,13 +140,6 @@ func TestRunnerCorruptWatermark(t *testing.T) {
 	}
 }
 
-// TestRunnerLeavesTheWatermarkToTheStore: the counts and the record of how
-// far they got are one fact and must be written once. When the runner wrote
-// the watermark itself, a failed write after a committed rollup left the
-// batch counted and the progress unrecorded, and the next tick added the
-// same rows on top — permanently, since the hourly counters are additive.
-// The store now writes it inside the rollup transaction, so there is no
-// second write left to fail: a SetInternal that would error is never called.
 func TestRunnerLeavesTheWatermarkToTheStore(t *testing.T) {
 	ctx := context.Background()
 	ss := &fakeStatsStore{lastID: 100}
@@ -167,13 +157,6 @@ func TestRunnerLeavesTheWatermarkToTheStore(t *testing.T) {
 	}
 }
 
-// TestRunnerWatermarkReadFailure: a watermark the store cannot read is not a
-// watermark of 0. Rolling up from 0 re-adds every query_log row still in
-// retention onto the hourly counters, which are additive, so one failed read
-// doubles every dashboard number for as long as those rows are kept — and
-// the same tick would then record the new watermark, so nothing ever
-// corrects it. The tick has to be skipped, exactly as a corrupt watermark
-// skips it.
 func TestRunnerWatermarkReadFailure(t *testing.T) {
 	ctx := context.Background()
 	settings := newFakeSettingsStore()
@@ -192,9 +175,6 @@ func TestRunnerWatermarkReadFailure(t *testing.T) {
 	}
 }
 
-// TestRunnerRollupFailureKeepsWatermark: a rollup that failed counted
-// nothing, so the watermark must stay where it was — advancing it would skip
-// the rows the failed tick was supposed to count.
 func TestRunnerRollupFailureKeepsWatermark(t *testing.T) {
 	ctx := context.Background()
 	settings := newFakeSettingsStore()

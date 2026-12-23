@@ -18,23 +18,12 @@ import (
 	"github.com/aloks98/dnsaur/internal/store"
 )
 
-// fakeReloader counts reload calls. filters needs mutex protection: since
-// Task/Fix 4 handleListCreate fires its refresh in a background goroutine,
-// its RefreshFilters call can run concurrently with a later, synchronous
-// handler in the same test (e.g. PATCH/DELETE) touching the same field.
-// clients/records stay purely synchronous, but they're guarded too for
-// uniformity and because a future async reload there would silently start
-// racing otherwise.
 type fakeReloader struct {
 	mu                                              sync.Mutex
 	clients, records, filters, recompiles, notifies int
 	settings                                        int
-	// refreshed is the ids passed to RefreshList, in order, so a test can
-	// tell a per-list download from the all-lists one. nextRefreshAt is
-	// what NextFilterRefresh reports; set it before the request, since
-	// nothing here runs a ticker.
-	refreshed     []int64
-	nextRefreshAt int64
+	refreshed                                       []int64
+	nextRefreshAt                                   int64
 }
 
 func (f *fakeReloader) ReloadClients(ctx context.Context) error {
@@ -113,12 +102,6 @@ func (f *fakeReloader) notifyCount() int {
 	return f.notifies
 }
 
-// testServer builds a Server on a real sqlite store; helpers reused by all
-// later handler-task tests in this package.
-// opts adjust Deps before the Server is built, for the few tests that need a
-// dependency the default harness deliberately leaves nil (see
-// Deps.ZoneRefresher). Variadic so every existing testServer(t) call site
-// keeps meaning "the default server".
 func testServer(t *testing.T, opts ...func(*Deps)) (*Server, store.Store, *fakeReloader) {
 	t.Helper()
 	s, err := store.Open(context.Background(), "sqlite", t.TempDir()+"/t.db")
@@ -164,16 +147,8 @@ func doReq(t *testing.T, h http.Handler, method, path, body string, cookie *http
 	return w
 }
 
-// tailStream opens a live SSE tail, calls publish, and returns the response
-// together with the first line the handler wrote to it.
-//
-// A real server rather than a recorder, and two waits go away with it.
-// handleQueriesTail subscribes *before* it writes the response head, so a
-// client holding the headers is a client the next Publish reaches — no
-// sleeping to "let the handler subscribe" — and reading the body blocks
-// until the event lands rather than guessing at how long that takes. The
-// client timeout is what bounds that read, so a handler that never writes
-// fails here instead of hanging the package.
+// tailStream opens a live SSE tail, calls publish, and returns the response together
+// with the first line the handler wrote to it.
 func tailStream(t *testing.T, h http.Handler, cookie *http.Cookie, reqHeader http.Header, publish func()) (*http.Response, string) {
 	t.Helper()
 	ts := httptest.NewServer(h)
@@ -200,10 +175,6 @@ func tailStream(t *testing.T, h http.Handler, cookie *http.Cookie, reqHeader htt
 		t.Fatalf("tail: %d", resp.StatusCode)
 	}
 
-	// The stream greets before anything else: a comment frame written
-	// straight after the headers, so a proxy that buffers headers until the
-	// first body byte (Node's http-proxy, which Vite's dev server uses)
-	// delivers them at once instead of leaving the browser connecting.
 	rd := bufio.NewReader(resp.Body)
 	greeting, err := rd.ReadString('\n')
 	if err != nil {
@@ -246,18 +217,6 @@ func TestUnknownRouteIs404JSON(t *testing.T) {
 	}
 }
 
-// TestWrongMethodIs405WithAllow pins the answer to a request that names a
-// real endpoint with a method it does not have. 404 "not found" is wrong
-// twice over: the path is found, and the client is told to go looking for a
-// URL it already has.
-//
-// http.ServeMux answers this itself — 405 with an Allow header — but only
-// when nothing else matches, and the "/api/" catch-all matches everything
-// under /api/, so it shadowed the mux's own answer. The catch-all now asks
-// which methods the path does serve before falling back to 404.
-//
-// Both cases are here because they exercise different matching: a literal
-// path, and one with a path parameter in it.
 func TestWrongMethodIs405WithAllow(t *testing.T) {
 	srv, _, _ := testServer(t)
 	h := srv.Handler()
@@ -283,19 +242,6 @@ func TestWrongMethodIs405WithAllow(t *testing.T) {
 	}
 }
 
-// TestStaticMountDoesNotShadowAPI closes a gap left by Task 1 (flagged in
-// Task 14's brief): every other test in this package builds its Server via
-// testServer, which always leaves Deps.Static nil — so no committed test
-// ever exercised the SPA mount and the API routes together on the same
-// Server. That matters because Server.buildMux() registers the SPA's "/"
-// catch-all last, after the "/api/" JSON-404 catch-all; Go's ServeMux picks
-// the most specific pattern regardless of registration order, but a future
-// refactor that changed pattern specificity (e.g. widening an API pattern,
-// or narrowing the root mount) could silently let the SPA shadow /api
-// without any test noticing. This builds a Server with a real (fake)
-// embedded index and asserts both halves still work side by side: the API
-// still answers JSON, and a client-side route still falls back to the SPA's
-// index.html instead of hitting the SPA's own 404 or the API's JSON 404.
 func TestStaticMountDoesNotShadowAPI(t *testing.T) {
 	s, err := store.Open(context.Background(), "sqlite", t.TempDir()+"/t.db")
 	if err != nil {
@@ -343,10 +289,6 @@ func TestStaticMountDoesNotShadowAPI(t *testing.T) {
 
 func TestAuthRequired(t *testing.T) {
 	srv, s, _ := testServer(t)
-	// /api/v1/auth/me is registered in Task 6; use a probe route registered
-	// behind requireAuth for this test. route(), not srv.mux.HandleFunc: mux
-	// doesn't exist until Handler() is first called (see server.go), and
-	// route() is the only supported way to add one before then.
 	srv.route("GET /api/v1/_probe", srv.requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]string{"user": userFrom(r).Username})
 	}))
@@ -368,9 +310,7 @@ func TestAuthRequired(t *testing.T) {
 	}
 }
 
-// RFC 9110 §11.1: an authentication scheme name is case-insensitive. A
-// client sending "bearer <token>" was answered 401 "authentication
-// required", which reads as a bad token rather than as a rejected spelling.
+// RFC 9110 §11.1: an authentication scheme name is case-insensitive.
 func TestBearerSchemeIsCaseInsensitive(t *testing.T) {
 	srv, s, _ := testServer(t)
 	srv.route("GET /api/v1/_probe", srv.requireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -392,11 +332,8 @@ func TestBearerSchemeIsCaseInsensitive(t *testing.T) {
 	}
 }
 
-// http.ErrAbortHandler is the one panic value net/http defines as *not* an
-// error: it means "stop this response silently", and the server itself
-// recovers it. Swallowing it here logged a bogus "api panic" and then tried
-// to write a 500 onto a connection the handler had deliberately abandoned,
-// so it has to be re-panicked for net/http to see.
+// http.ErrAbortHandler is the one panic value net/http defines as *not* an error: it
+// means "stop this response silently", and the server itself recovers it.
 func TestRecoverPanicRepanicsAbortHandler(t *testing.T) {
 	srv, _, _ := testServer(t)
 	srv.route("GET /api/v1/_abort", func(w http.ResponseWriter, r *http.Request) {
@@ -468,9 +405,6 @@ func TestStoreErr(t *testing.T) {
 		{"not found", store.ErrNotFound, http.StatusNotFound, "not found"},
 		{"in use", store.ErrInUse, http.StatusConflict, "resource in use"},
 		{"duplicate", store.ErrDuplicate, http.StatusConflict, "already exists"},
-		// A uniqueness violation arrives joined with the driver error, so
-		// the mapping has to survive wrapping — matching on the sentinel,
-		// not on the error string.
 		{"duplicate wrapped", errors.Join(store.ErrDuplicate, errors.New("UNIQUE constraint failed: groups.name")), http.StatusConflict, "already exists"},
 		{"other", errors.New("boom"), http.StatusServiceUnavailable, "storage unavailable"},
 	}
@@ -526,18 +460,6 @@ func TestDecode(t *testing.T) {
 
 func stringsReader(s string) *strings.Reader { return strings.NewReader(s) }
 
-// TestCrossSiteCookieWriteRefused is CSRF defence in depth. SameSite=Strict
-// is the only thing standing between the session cookie and a form posted
-// from another origin, and it is one browser-configuration or
-// cookie-policy quirk away from not being there. Sec-Fetch-Site is sent by
-// every browser that implements fetch metadata and cannot be set by page
-// script, so a cookie-authenticated write that announces itself as
-// cross-site is refused outright.
-//
-// Bearer requests are deliberately untouched: a token is not attached
-// automatically by the browser, so a cross-site script that has one has
-// already won, and scripts and CLI clients legitimately send no
-// Sec-Fetch-Site at all.
 func TestCrossSiteCookieWriteRefused(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)

@@ -91,14 +91,6 @@ func TestSetInternalDoesNotBumpVersion(t *testing.T) {
 	})
 }
 
-// TestConfigVersionTracksSyncedWrites pins what config_version counts. It is
-// the number a replica polls to decide whether the main's configuration
-// moved (the config-sync design, §3), so every write to a table that travels
-// in a bundle has to advance it — a groups or zones write that left it alone
-// was a change no replica would ever pull. Records and transfer bookkeeping
-// are the other half of the rule: they are not in a bundle, so moving the
-// counter for them would make every secondary's refresh look like a config
-// change to the whole fleet.
 func TestConfigVersionTracksSyncedWrites(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()

@@ -69,11 +69,6 @@ afterEach(() => {
   setLiveTailPaused(false);
 });
 
-// The seed request and the subscription start together, so a query answered
-// in between goes out on the stream with id 0 and comes back in the seed page
-// with a real one. Only the fields both copies share can tell they are the
-// same row — lib/query-rows.ts's rowKey deliberately cannot, since it keys
-// the two sources into separate namespaces.
 test("a row the stream already delivered is not re-added by the seed", async () => {
   const shared = entry({ q_name: "seeded-and-streamed.example" });
   seedWith([{ ...shared, id: 41 }, entry({ id: 40, q_name: "history-only.example" })], 400);
@@ -105,10 +100,8 @@ test("the ring buffer keeps the newest LIVE_TAIL_CAP rows and drops the rest", a
   expect(result.current.entries.at(-1)?.q_name).toBe(`q${total - LIVE_TAIL_CAP}.example`);
 });
 
-// EventSource.onerror carries no status, so an expired session looks exactly
-// like a blip until the stream gives up. At that point the likeliest cause is
-// a session that no longer exists — so ask, and let the auth gate decide,
-// instead of leaving a dead "Disconnected · Reconnect" on screen.
+// EventSource.onerror carries no status, so an expired session looks exactly like a
+// blip until the stream gives up.
 test("a stream that gives up revalidates me", async () => {
   seedWith([]);
   const client = makeQueryClient();
@@ -149,11 +142,8 @@ function TailHarness() {
   return null;
 }
 
-// `paused` is module state (the chrome's toggle and the page are siblings),
-// while the ring buffer is per-mount and the seed only runs while enabled.
-// Leaving the flag set across a route change therefore gave the query log an
-// empty table labelled "Paused", with no history and no stream — a screen
-// that looks broken and whose only cue is a toggle in the row above.
+// `paused` is module state (the chrome's toggle and the page are siblings), while
+// the ring buffer is per-mount and the seed only runs while enabled.
 test("pausing the tail does not survive leaving the query log", async () => {
   seedWith([entry({ id: 40, q_name: "history.example" })]);
   const client = makeQueryClient();

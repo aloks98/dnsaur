@@ -11,12 +11,7 @@ import (
 	"sync"
 )
 
-// contentSecurityPolicy for the dashboard. Vite emits external <script
-// type="module"> / <link rel="stylesheet"> (no inline script), so script-src
-// stays strict. style-src needs 'unsafe-inline' because runtime style
-// injection is unavoidable in the bundle (sonner and the rnui components
-// insert <style> elements / set element style attributes). data: images cover
-// the TOTP QR code, which qrcode renders to a data URL.
+// contentSecurityPolicy for the dashboard.
 const contentSecurityPolicy = "default-src 'self'; " +
 	"script-src 'self'; " +
 	"style-src 'self' 'unsafe-inline'; " +
@@ -28,15 +23,8 @@ const contentSecurityPolicy = "default-src 'self'; " +
 	"form-action 'self'; " +
 	"frame-ancestors 'none'"
 
-// StaticHandler serves an embedded SPA: real files by path, otherwise the
-// index.html fallback so client-side routes reload correctly. An empty or
-// index-less FS yields 404 (backend-only build) rather than panicking.
-//
-// Responses are gzip-compressed when the client asks for it (the production
-// bundle is ~2 MB of JS+CSS uncompressed) and carry conservative browser
-// hardening headers. Both apply to the static mount ONLY — the API mux is
-// untouched, which matters for GET /api/v1/queries/tail (SSE, must stay
-// unbuffered).
+// StaticHandler serves an embedded SPA: real files by path, otherwise the index.html
+// fallback so client-side routes reload correctly.
 func StaticHandler(fsys fs.FS) http.Handler {
 	fileServer := http.FileServer(http.FS(fsys))
 	return gzipStatic(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -63,10 +51,7 @@ func StaticHandler(fsys fs.FS) http.Handler {
 			http.Error(w, "static error", http.StatusInternalServerError)
 			return
 		}
-		// Only client-side routes get the index.html fallback. A missing
-		// asset must 404 rather than return HTML: once Vite code-splits, a
-		// missing chunk served as text/html is a module MIME error instead
-		// of an honest 404, and missing fonts/images would silently 200.
+		// Only client-side routes get the index.html fallback.
 		if !isSPARoute(clean) {
 			http.NotFound(w, r)
 			return
@@ -78,22 +63,15 @@ func StaticHandler(fsys fs.FS) http.Handler {
 		}
 		_ = index.Close()
 		w.Header().Set("Cache-Control", "no-cache")
-		// net/http's FileServer unconditionally 301-redirects any request
-		// whose URL.Path ends in "/index.html" (its own directory
-		// canonicalization). Point at "/" instead: FileServer resolves that
-		// to the root directory and serves its index.html internally,
-		// without re-triggering that redirect.
+		// net/http's FileServer unconditionally 301-redirects any request whose
+		// URL.Path ends in "/index.html" (its own directory canonicalization).
 		r2 := r.Clone(r.Context())
 		r2.URL.Path = "/"
 		fileServer.ServeHTTP(w, r2)
 	}))
 }
 
-// isSPARoute reports whether a miss should fall back to index.html. Anything
-// under assets/ is build output, and anything with a non-.html extension is
-// asking for a file, not a route. Safe for this app: every dashboard route
-// (/, /queries, /filtering, /dns, /settings, /account — see web/src/app.tsx)
-// is extensionless, and none take a dotted path param.
+// isSPARoute reports whether a miss should fall back to index.html.
 func isSPARoute(clean string) bool {
 	if clean == "assets" || strings.HasPrefix(clean, "assets/") {
 		return false
@@ -127,19 +105,13 @@ var gzipPool = sync.Pool{
 }
 
 // gzipStatic compresses next's responses when the client advertises gzip.
-// Deliberately scoped to the static mount: never wrap the API mux, whose
-// /api/v1/queries/tail endpoint streams SSE and must not be buffered.
 func gzipStatic(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Unconditional: the response body depends on Accept-Encoding either
 		// way, so shared caches must key on it even for identity responses.
 		w.Header().Add("Vary", "Accept-Encoding")
-		// Range requests are byte offsets into the *identity* encoding;
-		// compressing them would return the wrong bytes. HEAD is excluded
-		// because ServeContent writes no body for it, so the only thing the
-		// gzip writer would emit is its own empty header+trailer — which
-		// net/http then reports as Content-Length: 23, instead of the size
-		// the equivalent GET would return (RFC 9110 §9.3.2).
+		// Range requests are byte offsets into the *identity* encoding; compressing
+		// them would return the wrong bytes.
 		if !acceptsGzip(r) || r.Method == http.MethodHead || r.Header.Get("Range") != "" {
 			next.ServeHTTP(w, r)
 			return

@@ -7,11 +7,6 @@ import { server } from "../test/msw-server";
 import { dhcpHandlers } from "../test/msw-handlers";
 import { CommandPalette } from "./command-palette";
 
-// The palette shipped broken: rnui's CommandDialog is only the Dialog shell
-// and does not wrap its children in the cmdk root, so every Command* part
-// read cmdk's store off a context defaulting to undefined and opening the
-// palette threw "Cannot read properties of undefined (reading 'subscribe')".
-// Nothing caught it because nothing ever rendered this component open.
 function Harness({ open }: { open: boolean }) {
   const location = useLocation();
   return (
@@ -41,10 +36,8 @@ test("opening the palette lists every page, grouped by nav section", async () =>
   ]) {
     expect(screen.getByRole("option", { name: label })).toBeInTheDocument();
   }
-  // ...under the same four headings the top bar's first row shows, in the
-  // same order. Read off cmdk's own heading elements rather than by text:
-  // the Zones group and its single page are deliberately named the same
-  // thing, so a plain text query can't tell a heading from an option.
+  // ...under the same four headings the top bar's first row shows, in the same
+  // order.
   expect([...document.querySelectorAll("[cmdk-group-heading]")].map((h) => h.textContent)).toEqual([
     "Monitor",
     "Filtering",

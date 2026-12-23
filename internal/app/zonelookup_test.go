@@ -13,10 +13,6 @@ import (
 	"github.com/miekg/dns"
 )
 
-// answerAddrs answers A and AAAA for name and NXDOMAIN for every other name,
-// which is what makes "the lookup went through the forwarder" and "the lookup
-// went somewhere else" distinguishable: nothing on the machine running the
-// test answers for a name under `.test` (RFC 6761).
 func answerAddrs(name, v4, v6 string) dns.HandlerFunc {
 	return func(w dns.ResponseWriter, m *dns.Msg) {
 		r := new(dns.Msg)
@@ -49,10 +45,8 @@ func addrStrings(addrs []netip.Addr) []string {
 	return out
 }
 
-// The adapter is a *net.Resolver replacement, so it owes the same answers:
-// every address a name has for "ip", and only the family asked for otherwise.
-// The upstream here is the only thing in the process that can answer, so an
-// answer at all proves the query went through the forwarder.
+// The adapter is a *net.Resolver replacement, so it owes the same answers: every
+// address a name has for "ip", and only the family asked for otherwise.
 func TestZoneLookupResolvesThroughTheForwarder(t *testing.T) {
 	up := mockDNS(t, answerAddrs("ns1.primary.test", "10.0.0.1", "2001:db8::1"))
 	a := newTestApp(t, withUpstreams(up))
@@ -80,11 +74,6 @@ func TestZoneLookupResolvesThroughTheForwarder(t *testing.T) {
 	}
 }
 
-// A name that does not resolve has to fail the way the four call sites
-// already handle: an error, which ParsePrimaries turns into "no primary
-// resolved" while naming the entry that failed. Anything else — an empty
-// slice with a nil error above all — would report a list of primaries that
-// nothing tried to dial as a list that was tried and refused.
 func TestZoneLookupFailureReadsLikeAResolverFailure(t *testing.T) {
 	up := mockDNS(t, answerAddrs("ns1.primary.test", "10.0.0.1", "2001:db8::1"))
 	a := newTestApp(t, withUpstreams(up))
@@ -106,18 +95,8 @@ func TestZoneLookupFailureReadsLikeAResolverFailure(t *testing.T) {
 	}
 }
 
-// The bootstrap case the OS resolver can never serve: a secondary whose only
-// primary is named *inside the zone it has not transferred yet*. Resolved
-// through the host's resolver — which on a machine running dnsaur is usually
-// dnsaur — the name lands on this very server's zones stage, where a
-// secondary that has never transferred SERVFAILs, so the transfer that would
-// fix that is the one thing that cannot happen. Entered below the zones
-// stage, the same name resolves from the configured upstreams and the zone
-// bootstraps.
-//
-// Both ends are real: a dnsaur primary serving the AXFR to a dnsaur
-// secondary pulling it, the loopback pairing internal/zones uses, with the
-// name resolution in between the thing under test.
+// The bootstrap case the OS resolver can never serve: a secondary whose only primary
+// is named *inside the zone it has not transferred yet*.
 func TestASecondaryBootstrapsFromAPrimaryNamedInsideItsOwnZone(t *testing.T) {
 	const apex = "xfer.test"
 	ctx := context.Background()
@@ -145,9 +124,7 @@ func TestASecondaryBootstrapsFromAPrimaryNamedInsideItsOwnZone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The upstream the secondary forwards to knows ns1.xfer.test. Its own
-	// zones stage does not — the zone is there, claiming the suffix, with
-	// nothing transferred into it.
+	// The upstream the secondary forwards to knows ns1.xfer.test.
 	up := mockDNS(t, answerAddrs("ns1."+apex, "127.0.0.1", "2001:db8::1"))
 	sec := newTestApp(t, withUpstreams(up))
 	sid := mustAddZone(t, sec, store.Zone{

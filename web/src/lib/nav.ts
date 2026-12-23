@@ -22,21 +22,13 @@ import {
  */
 export const DASHBOARD_PATH = "/";
 
-/**
- * The query log. Recognised for the same reason the dashboard is: the chrome
- * hangs that screen's own cells off it (components/top-nav.tsx) — the tail's
- * readout and its LIVE/PAUSE toggle.
- */
 export const QUERY_LOG_PATH = "/queries";
 
 /** The Filtering section's base. `/filtering` itself only redirects to
  * Lists; the chrome uses this to recognise the section and its tabs. */
 export const FILTERING_BASE = "/filtering";
 
-/** The DHCP section's base, which is also its first screen (Scopes). The
- * chrome hangs each of the four screens' own right-hand readout off these
- * — how full the pools are, how fresh the lease table is, how many
- * reservations and classes exist. */
+/** The DHCP section's base, which is also its first screen (Scopes). */
 export const DHCP_BASE = "/dhcp";
 export const DHCP_LEASES_PATH = "/dhcp/leases";
 export const DHCP_RESERVATIONS_PATH = "/dhcp/reservations";
@@ -53,11 +45,7 @@ interface NavItem {
 export interface NavGroup {
   /** Stable handle for keys, `data-*` hooks and tests. */
   id: string;
-  /**
-   * Title case in the source, uppercased by CSS in the chrome. Keeping the
-   * cased string here is what stops screen readers spelling out "M-O-N-I-T-O-R"
-   * and keeps the accessible name of each menu button readable.
-   */
+  /** Title case in the source, uppercased by CSS in the chrome. */
   label: string;
   /**
    * Routes under this prefix belong to the group even when no leaf item
@@ -68,18 +56,7 @@ export interface NavGroup {
   items: NavItem[];
 }
 
-/**
- * The shell's two-level nav. Row 1 of the top bar renders the groups; row 2
- * renders the active group's items as tabs. Grouping is fixed by the locked
- * design; the *contents* are only ever routes that actually exist — there is
- * no entry for encrypted DNS or anything else unbuilt, and a group with a
- * single child (Zones) still gets its row-2 tab.
- *
- * DHCP is the one group that is not always on: an instance whose
- * `kea_socket` is empty has no engine and every DHCP route but the status
- * 404s, so the section is dropped whole rather than offered and broken. Read
- * this list through `navGroups` rather than directly — see there.
- */
+/** The shell's two-level nav. */
 const ALL_NAV_GROUPS: NavGroup[] = [
   {
     id: "monitor",
@@ -101,13 +78,7 @@ const ALL_NAV_GROUPS: NavGroup[] = [
   },
   {
     id: "network",
-    // The group is named for what it actually holds. "Network" promised
-    // DHCP, interfaces and encrypted DNS — none of which exist — so the
-    // one thing behind it is what the chrome says: Zones replaced the old
-    // flat Local DNS override table with real authoritative zones (see
-    // api/types.ts's Zone doc). The id stays `network` because it's a
-    // stable handle for keys and tests, not a user-facing string, and the
-    // group is still where those routes will land when they're built.
+    // The group is named for what it actually holds.
     label: "Zones",
     items: [{ to: "/zones", label: "Zones", icon: Globe }],
   },
@@ -139,14 +110,8 @@ const ALL_NAV_GROUPS: NavGroup[] = [
 ];
 
 /**
- * The groups this instance actually has, which is every group except DHCP
- * on a box with no engine.
- *
- * A function rather than a second constant because the answer arrives with
- * `GET /resolver/status` and can change under a running app (a restart with
- * `kea_socket` set). Both readers of the nav — the top bar and the command
- * palette — go through this, so the palette cannot offer a jump to a
- * section the bar has hidden.
+ * The groups this instance actually has, which is every group except DHCP on a box
+ * with no engine.
  */
 export function navGroups(dhcpEnabled: boolean): NavGroup[] {
   return dhcpEnabled ? ALL_NAV_GROUPS : ALL_NAV_GROUPS.filter((group) => group.id !== "dhcp");
@@ -158,20 +123,7 @@ export function isNavItemActive(pathname: string, item: NavItem): boolean {
 }
 
 /**
- * Which group's tabs row 2 shows, or `null` when the path is in no group at
- * all — which now means exactly one thing: the not-found screen.
- *
- * This used to fall back to the first group, because an unknown path was
- * only ever a transient on its way to `/` via the catch-all redirect, and an
- * empty second row for that one frame read as a broken shell. The redirect
- * is gone (pages/not-found.tsx renders instead), so the fallback would now
- * be a lie that persists: MONITOR marked, and a row of Dashboard/Query Log
- * tabs, on a page that is neither.
- *
- * Searched over *every* group, DHCP included, whatever the engine is doing:
- * an operator who reaches `/dhcp` on a box that has since lost its engine
- * gets the section's own tabs above the screen telling them so, rather than
- * the not-found chrome.
+ * Select the navigation group by route, returning null outside the grouped screens.
  */
 export function findActiveGroup(pathname: string): NavGroup | null {
   return (

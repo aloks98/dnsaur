@@ -96,10 +96,6 @@ test("reconnects with capped backoff after an error", () => {
   unsubscribe();
 });
 
-// A dead session answers the tail endpoint with a 401, which EventSource
-// reports as an ordinary error — so the stream opens and immediately fails,
-// over and over. Resetting the backoff on `onopen` alone made that loop
-// reconnect at a flat 1s forever and never reach the terminal state.
 test("a stream that opens and then fails at once keeps backing off", () => {
   const onState = vi.fn<(state: SseState) => void>();
   const unsubscribe = subscribeQueries(() => {}, onState);

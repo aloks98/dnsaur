@@ -41,10 +41,6 @@ func TestParsePrimaries(t *testing.T) {
 	}
 }
 
-// An IPv6 primary is written bare when it carries no port and bracketed when
-// it does — the same rule every other host:port field in DNS follows, and the
-// reason net.SplitHostPort's "too many colons" has to be treated as the
-// no-port form rather than as a parse failure.
 func TestParsePrimariesAcceptsIPv6(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{"2001:db8::1", "[2001:db8::1]:53"},
@@ -61,9 +57,7 @@ func TestParsePrimariesAcceptsIPv6(t *testing.T) {
 }
 
 // The requirement the whole format exists for: a primary named by hostname is
-// accepted and *stored* without being resolved, so it survives its address
-// changing. ValidatePrimaries is what the API calls at write time, and it must
-// not touch the network to say yes.
+// accepted and *stored* without being resolved, so it survives its address changing.
 func TestValidatePrimariesAcceptsAHostnameWithoutResolvingIt(t *testing.T) {
 	// .invalid is reserved by RFC 6761 and resolves nowhere, so a validator
 	// that quietly resolved would have to reject this.
@@ -97,10 +91,8 @@ func TestFormatPrimariesRoundTrips(t *testing.T) {
 	}
 }
 
-// mockNameserver runs a real DNS server on 127.0.0.1:0 and returns its
-// address — the same shape internal/upstream's tests use. It is what makes
-// the resolution half of ParsePrimaries testable without depending on the
-// machine's own resolver or on anything outside the process.
+// mockNameserver runs a real DNS server on 127.0.0.1:0 and returns its address — the
+// same shape internal/upstream's tests use.
 func mockNameserver(t *testing.T, handler dns.HandlerFunc) string {
 	t.Helper()
 	pc, ln := listenBothProtocols(t)
@@ -112,9 +104,6 @@ func mockNameserver(t *testing.T, handler dns.HandlerFunc) string {
 	return pc.LocalAddr().String()
 }
 
-// resolverAt is a net.Resolver that asks addr and nothing else: PreferGo
-// takes Go's own resolver rather than cgo, and Dial ignores the system's
-// nameserver list entirely.
 func resolverAt(addr string) *net.Resolver {
 	return &net.Resolver{
 		PreferGo: true,
@@ -148,11 +137,6 @@ func oneHost(name, v4, v6 string) dns.HandlerFunc {
 	}
 }
 
-// The half of the format that only exists at transfer time: a hostname is
-// resolved on every call, which is what lets a primary follow its address
-// rather than the one it had when the zone was created. Every address the
-// name has is returned — a list of primaries exists so one being down is
-// survivable, and that does not stop applying inside a single name.
 func TestParsePrimariesResolvesAHostname(t *testing.T) {
 	res := resolverAt(mockNameserver(t, oneHost("primary.test.", "10.0.0.1", "2001:db8::1")))
 
@@ -165,9 +149,6 @@ func TestParsePrimariesResolvesAHostname(t *testing.T) {
 		gotStr = append(gotStr, ap.String())
 	}
 	sort.Strings(gotStr)
-	// "10.0.0.1:5353", not "[::ffff:10.0.0.1]:5353": LookupNetIP hands back
-	// a v4 address in its 4-in-6 form, and an unmapped one is what dials and
-	// what prints in a log line an operator has to read.
 	want := []string{"10.0.0.1:5353", "[2001:db8::1]:5353"}
 	if !slices.Equal(gotStr, want) {
 		t.Fatalf("ParsePrimaries = %v, want %v", gotStr, want)
@@ -186,9 +167,6 @@ func TestParsePrimariesResolvesAHostname(t *testing.T) {
 	}
 }
 
-// A list with nothing resolvable in it is a transfer-time failure, and the
-// error has to name every primary that failed — the whole point of the list is
-// that some of them can.
 func TestParsePrimariesReportsWhichHostFailedToResolve(t *testing.T) {
 	res := resolverAt(mockNameserver(t, oneHost("primary.test.", "10.0.0.1", "2001:db8::1")))
 	_, err := zones.ParsePrimaries(t.Context(), res, "gone.test., also-gone.test.")
@@ -202,11 +180,6 @@ func TestParsePrimariesReportsWhichHostFailedToResolve(t *testing.T) {
 	}
 }
 
-// One entry that will not resolve must not take the rest of the list with it.
-// A list is written with more than one entry precisely so one of them being
-// unusable is survivable, and an all-or-nothing resolution turned a resolver
-// outage into "the literal beside it is never dialled and every NOTIFY for the
-// zone is REFUSED".
 func TestParsePrimariesSkipsAnEntryThatWillNotResolve(t *testing.T) {
 	res := resolverAt(mockNameserver(t, oneHost("primary.test.", "10.0.0.1", "2001:db8::1")))
 
@@ -223,9 +196,8 @@ func TestParsePrimariesSkipsAnEntryThatWillNotResolve(t *testing.T) {
 	}
 }
 
-// An IP literal must never reach the resolver: a transfer to an address must
-// not depend on DNS working. The resolver here fails every dial, so the only
-// way this passes is by not consulting it.
+// An IP literal must never reach the resolver: a transfer to an address must not
+// depend on DNS working.
 func TestParsePrimariesDoesNotResolveALiteral(t *testing.T) {
 	dead := &net.Resolver{
 		PreferGo: true,
@@ -242,15 +214,7 @@ func TestParsePrimariesDoesNotResolveALiteral(t *testing.T) {
 	}
 }
 
-// Unmap is not decoration. LookupNetIP hands back whatever form the answer
-// carried: an A comes back as a 4-byte address, but an AAAA holding
-// ::ffff:10.0.0.2 comes back mapped, and netip keeps it that way. Dialling
-// and logging both want the dotted quad — an operator reading
-// "[::ffff:10.0.0.2]:53" in a transfer failure has to decode it before they
-// can compare it to what they configured.
-//
-// Deliberately an AAAA: with only A records in the fixture this test passes
-// with .Unmap() deleted, which is exactly the hole it was written to close.
+// Unmap is not decoration.
 func TestParsePrimariesUnmapsA4in6Address(t *testing.T) {
 	res := resolverAt(mockNameserver(t, oneHost("mapped.test.", "10.0.0.1", "::ffff:10.0.0.2")))
 	got, err := zones.ParsePrimaries(t.Context(), res, "mapped.test.")

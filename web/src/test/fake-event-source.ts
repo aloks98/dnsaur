@@ -1,15 +1,3 @@
-/**
- * A minimal EventSource test double.
- *
- * jsdom does not implement EventSource at all, and there's no realistic way
- * to drive a genuine server-sent-events stream through MSW either — so
- * sse.ts's own tests, and any page test exercising the live query tail,
- * drive this directly instead of a real network stream.
- *
- * Behaves like the real thing in the one way that matters for correctness:
- * once closed, it stops delivering anything, mirroring a real EventSource
- * whose readyState has moved to CLOSED.
- */
 export class FakeEventSource {
   static instances: FakeEventSource[] = [];
 

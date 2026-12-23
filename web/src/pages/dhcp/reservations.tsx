@@ -56,15 +56,8 @@ const reservationSchema = z.object({
 type ReservationValues = z.infer<typeof reservationSchema>;
 
 /**
- * Create and edit as one highlighted row in the table's own grid, as the
- * board draws it — not a dialog. A reservation is five short values and the
- * row it will become is on screen behind it; a modal would hide the list
- * that answers "is this address already taken?".
- *
- * `target` null is the create case. The scope select is offered only then:
- * `scope_id` is fixed once created (the server refuses a PATCH that moves
- * one, since an address validated against one subnet must not be carried
- * into another), so on an edit the scope is text.
+ * Create and edit as one highlighted row in the table's own grid, as the board draws
+ * it — not a dialog.
  */
 function ReservationForm({
   target,
@@ -275,15 +268,7 @@ function ReservationRow({
   );
 }
 
-/**
- * DHCP › Reservations. Every fixed address on the box, across every scope.
- *
- * The scope filter is in the URL rather than in local state because the
- * Scopes page links here with it already set — its reservations column is
- * how most visits to this screen start — so the filter has to survive being
- * arrived at, bookmarked and reloaded. `replace` keeps a filter change out
- * of the back stack: it narrows a listing, it does not navigate.
- */
+/** DHCP › Reservations. */
 export function DHCPReservations() {
   const reservations = useReservations();
   const scopes = useScopes();

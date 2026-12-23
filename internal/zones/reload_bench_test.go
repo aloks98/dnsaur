@@ -10,31 +10,9 @@ import (
 	"github.com/aloks98/dnsaur/internal/zones"
 )
 
-// Task 5 (see docs/superpowers/specs/2026-08-08-zones-design.md §9.4) is a
-// measurement: does Reload's whole-store rebuild stay cheap now that a
-// fleet of secondaries triggers it on every successful transfer, or does it
-// need a per-zone path? These benchmarks are what the decision recorded on
-// Reload's doc comment is based on, and they are committed so the decision
-// is revisitable rather than taken on trust.
+// Measure the cost of rebuilding the whole index after each successful
+// zone transfer. See Reload for the results.
 
-// reloadFixture opens a fresh sqlite-backed store and installs nZones
-// primary zones of nRecords A records apiece, returning the store ready for
-// Reload to read.
-//
-// sqlite, not postgres: it is dnsaur's documented default (README's example
-// config uses it), and Open pins it to a single physical connection
-// (store.go, SetMaxOpenConns(1)). That single connection is exactly the
-// resource a Reload's reads and a transfer's install compete for, so
-// benchmarking against it — rather than against postgres's pool, or against
-// an in-memory fake with no connection to contend for at all — is what lets
-// these numbers speak to "does a rebuild degrade anything else" instead of
-// begging the question.
-//
-// Records install through ReplaceRecords, one transaction per zone, the
-// same call a real transfer's install makes (transfer.go) — not one
-// autocommitted INSERT per row, which on a single connection would turn
-// seeding the largest fixture here into minutes spent on setup that has
-// nothing to do with what Reload costs.
 func reloadFixture(b *testing.B, nZones, nRecords int) store.Store {
 	b.Helper()
 	st, err := store.Open(context.Background(), "sqlite", filepath.Join(b.TempDir(), "bench.db"))
@@ -71,21 +49,6 @@ func reloadFixture(b *testing.B, nZones, nRecords int) store.Store {
 	return st
 }
 
-// reloadSizes is the fixture matrix, chosen to answer three separate
-// questions rather than just "is 20x500 fast":
-//
-//   - zones=20,records=500 is the spec's homelab sizing (§9.4) and the
-//     figure a reader will actually compare this benchmark's headline
-//     number against.
-//   - zones=1,records=10000 and zones=200,records=50 both hold the total
-//     record count at that homelab figure's 10,000 and swing zone count
-//     from one extreme to the other. The gap between them (or the lack of
-//     one) says whether zone count is a cost driver independent of total
-//     records, which "20 zones of 500" alone cannot say — it varies both
-//     at once.
-//   - zones=50,records=1000 is 50,000 records, five homelabs' worth of
-//     zone data on one server: the worst case worth costing, not the
-//     median one.
 var reloadSizes = []struct {
 	name    string
 	zones   int
@@ -97,9 +60,6 @@ var reloadSizes = []struct {
 	{"zones=50,records=1000", 50, 1000},
 }
 
-// BenchmarkReload is Reload exactly as production runs it: a real
-// sqlite-backed store, read the way Reload reads it (Zones then
-// AllRecords), rebuilt into a fresh Index every call.
 func BenchmarkReload(b *testing.B) {
 	for _, sz := range reloadSizes {
 		b.Run(sz.name, func(b *testing.B) {
@@ -117,10 +77,6 @@ func BenchmarkReload(b *testing.B) {
 	}
 }
 
-// BenchmarkReloadStoreRead isolates the half of Reload that is a database
-// round trip — Zones and AllRecords, nothing built from what they return —
-// so it can be weighed against BenchmarkReloadIndexBuild to say which half
-// of Reload's cost is the store and which is Go rebuilding the index.
 func BenchmarkReloadStoreRead(b *testing.B) {
 	for _, sz := range reloadSizes {
 		b.Run(sz.name, func(b *testing.B) {
@@ -141,9 +97,6 @@ func BenchmarkReloadStoreRead(b *testing.B) {
 	}
 }
 
-// BenchmarkReloadIndexBuild isolates the other half: NewZone and NewIndex
-// over data already in memory, with the store read paid once, outside the
-// timed loop, instead of on every iteration. See BenchmarkReloadStoreRead.
 func BenchmarkReloadIndexBuild(b *testing.B) {
 	for _, sz := range reloadSizes {
 		b.Run(sz.name, func(b *testing.B) {
@@ -170,17 +123,6 @@ func BenchmarkReloadIndexBuild(b *testing.B) {
 	}
 }
 
-// BenchmarkReloadConcurrent is the worst realistic case named in the task
-// brief: several secondaries finishing their transfers within the same
-// scheduler tick — plausible once the startup spread (refresh.go,
-// startupSpread) has expired and every zone is back on its own SOA-refresh
-// clock — each calling Reload, the whole-store rebuild, at once.
-//
-// sqlite's single connection (reloadFixture) means these calls cannot
-// actually run concurrently against the database; what this measures is
-// whether queuing behind that one connection turns a fleet-wide refresh
-// into a pile-up worse than the same calls made one after another, or
-// whether it costs about the same.
 func BenchmarkReloadConcurrent(b *testing.B) {
 	st := reloadFixture(b, 20, 500)
 	r := zones.NewResolver(st.Zones())

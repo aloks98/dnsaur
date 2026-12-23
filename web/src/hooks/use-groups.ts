@@ -3,12 +3,8 @@ import { api } from "../api/client";
 import type { Group, List } from "../api/types";
 import { filterKeys, useAssignGroupLists } from "./use-filters";
 
-// Groups-domain hooks — group CRUD (name, enabled) and reading each group's
-// assigned lists. Rules and the list catalog itself stay in use-filters.ts
-// (Task 9); this file consumes that file's useAssignGroupLists rather than
-// redefining the PUT /groups/{id}/lists mutation, and reuses its
-// filterKeys.groupLists cache key so useGroupLists' reads and that
-// mutation's invalidation always target the same cache entry.
+// Groups-domain hooks — group CRUD (name, enabled) and reading each group's assigned
+// lists.
 export const groupKeys = {
   all: ["groups"] as const,
 };
@@ -20,12 +16,6 @@ export function useGroups() {
   });
 }
 
-/**
- * `enabled` and `list_ids` are both optional, and omitting them is not the
- * same as sending their falsy values: the server reads a missing
- * `list_ids` as "inherit every list" and a missing `enabled` as true. An
- * empty array therefore has to be sent deliberately to mean "no lists".
- */
 export function useAddGroup() {
   const qc = useQueryClient();
   return useMutation({
@@ -58,10 +48,6 @@ export function useToggleGroup() {
   });
 }
 
-// The default group (id 1) is structural — the server 409s deleting it
-// (internal/store/crud.go's DeleteGroup) — so the Groups & Clients tab
-// disables the delete control for it up front rather than relying solely on
-// this round-trip to say no.
 export function useDeleteGroup() {
   const qc = useQueryClient();
   return useMutation({
@@ -80,7 +66,4 @@ export function useGroupLists(groupId: number) {
   });
 }
 
-// Re-exported under the name the Groups & Clients tab reaches for — the
-// mutation itself already lives in use-filters.ts (Task 9) and is consumed,
-// not duplicated, here.
 export { useAssignGroupLists as useSetGroupLists };

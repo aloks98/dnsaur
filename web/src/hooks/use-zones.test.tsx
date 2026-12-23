@@ -25,12 +25,7 @@ const ptr: ZoneRecord = {
   comment: "",
 };
 
-/**
- * Zone 1 is the forward zone, zone 2 the reverse one. The reverse zone's
- * record list is empty until the forward zone takes an A record, at which
- * point the server has written the PTR into it — auto-PTR, entirely
- * server-side, in the same request (internal/api/autoptr.go).
- */
+/** Zone 1 is the forward zone, zone 2 the reverse one. */
 function autoPTRHandlers() {
   let ptrWritten = false;
   return [
@@ -48,12 +43,6 @@ function autoPTRHandlers() {
   ];
 }
 
-/**
- * The whole point of auto-PTR is that one write changes two zones, so
- * invalidating only the zone the request named leaves anyone looking at the
- * reverse zone staring at a list that is missing the PTR their write just
- * created — until some unrelated refetch happens by.
- */
 test("a record write invalidates another zone's record list", async () => {
   server.use(...autoPTRHandlers());
   const { result } = renderHook(

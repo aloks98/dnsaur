@@ -14,13 +14,8 @@ import (
 	"github.com/aloks98/dnsaur/internal/store"
 )
 
-// recordingNotifies captures what the intercept handed over and answers
-// NOERROR, so a test can assert on the routing rather than on any policy.
-//
-// It mirrors fakeTransfers' shape, snapshot method included, rather than
-// inventing a second convention in the same package — and the snapshot is
-// what lets a test assert the TSIG verdict actually arrived, instead of
-// merely recording it and never looking.
+// recordingNotifies captures what the intercept handed over and answers NOERROR, so
+// a test can assert on the routing rather than on any policy.
 type recordingNotifies struct {
 	mu      sync.Mutex
 	calls   int
@@ -48,12 +43,7 @@ func (r *recordingNotifies) snapshot() (calls int, key string, opcode int, tsigE
 	return r.calls, r.key, r.opcode, r.tsigErr
 }
 
-// notifyPipelineHandler is the pipeline. A NOTIFY reaching it is the defect.
-//
-// Named distinctly from transfers_test.go's countingHandler: that identifier
-// is already a top-level function in this package (dnssrv_test), and a type
-// of the same name here would not compile as a second declaration of one
-// identifier in one package.
+// notifyPipelineHandler is the pipeline.
 type notifyPipelineHandler struct{ calls atomic.Int64 }
 
 func (c *notifyPipelineHandler) ServeDNS(_ context.Context, req *dnssrv.Request) (*dnssrv.Response, error) {
@@ -63,10 +53,6 @@ func (c *notifyPipelineHandler) ServeDNS(_ context.Context, req *dnssrv.Request)
 	return &dnssrv.Response{Msg: m, Decision: dnssrv.DecisionForwarded}, nil
 }
 
-// THE REGRESSION. On the commit before this task, a NOTIFY falls through to
-// the pipeline and — for an apex this server does not hold — is forwarded
-// upstream. The assertion is on the pipeline never being entered, because
-// that is the property, not on any particular downstream behaviour.
 func TestNotifyNeverReachesThePipeline(t *testing.T) {
 	h := &notifyPipelineHandler{}
 	n := &recordingNotifies{}
@@ -93,10 +79,6 @@ func TestNotifyNeverReachesThePipeline(t *testing.T) {
 	}
 }
 
-// Without the option the branch is not taken at all, which is what every
-// server built before D4 did. A NOTIFY then falls through as it always has —
-// pinned so that removing the option is a known behaviour change rather than
-// a silent one.
 func TestNotifyFallsThroughWithoutTheOption(t *testing.T) {
 	h := &notifyPipelineHandler{}
 	srv := dnssrv.NewServer("127.0.0.1:0", h)
@@ -115,9 +97,7 @@ func TestNotifyFallsThroughWithoutTheOption(t *testing.T) {
 	}
 }
 
-// An ordinary SOA query is not a NOTIFY, and must keep reaching the
-// pipeline. The two differ only in the opcode, so a branch that keyed on
-// qtype would swallow every SOA query in the server.
+// An ordinary SOA query is not a NOTIFY, and must keep reaching the pipeline.
 func TestOrdinarySOAQueryStillReachesThePipeline(t *testing.T) {
 	h := &notifyPipelineHandler{}
 	n := &recordingNotifies{}
@@ -140,9 +120,6 @@ func TestOrdinarySOAQueryStillReachesThePipeline(t *testing.T) {
 	}
 }
 
-// A NOTIFY arrives over TCP as readily as UDP, and both listeners share one
-// handler, so the branch has to be on the shared path rather than on either
-// socket's.
 func TestNotifyIsInterceptedOverTCP(t *testing.T) {
 	h := &notifyPipelineHandler{}
 	n := &recordingNotifies{}
@@ -183,9 +160,6 @@ func TestTransferStillRoutesToTransfers(t *testing.T) {
 	c := &dns.Client{Net: "tcp"}
 	_, _, _ = c.Exchange(m, srv.Addr())
 
-	// Both halves. Asserting only that Notifies did not claim it would pass
-	// just as well if the AXFR reached *neither* handler — which is the bug
-	// a future change to isTransferQuery would actually cause.
 	if calls, _, _, _ := n.snapshot(); calls != 0 {
 		t.Errorf("ServeNotify claimed an AXFR %d times, want 0", calls)
 	}
@@ -194,13 +168,6 @@ func TestTransferStillRoutesToTransfers(t *testing.T) {
 	}
 }
 
-// The one invariant the Notifies doc comment names: key and tsigErr are what
-// Server.RequireTSIG concluded, passed rather than recomputed, because a
-// disagreement between two computations would be a NOTIFY acted on without
-// the signature the zone requires.
-//
-// Mirrors D3's TestTheTSIGVerdictIsPassedToTheHandler for the transfer path.
-// Without it the interface's central promise is documented and untested.
 func TestTheTSIGVerdictIsPassedToTheNotifyHandler(t *testing.T) {
 	const keyName = "notify.e412.in."
 	const secret = "c2VjcmV0LXNlY3JldC1zZWNyZXQ="
@@ -230,11 +197,6 @@ func TestTheTSIGVerdictIsPassedToTheNotifyHandler(t *testing.T) {
 	}
 }
 
-// The deadline is the transfer branch's reasoning applied to a smaller job:
-// the pipeline's 5s context is cancelled when serve returns, and the SOA
-// probe and any transfer the notify triggers outlive the reply. NotifyTimeout
-// bounds the reply itself; the work behind it takes its own background
-// context (Task 7).
 func TestNotifyTimeoutIsItsOwn(t *testing.T) {
 	if dnssrv.NotifyTimeout <= 0 || dnssrv.NotifyTimeout >= dnssrv.TransferTimeout {
 		t.Fatalf("NotifyTimeout = %v, want a positive bound below TransferTimeout (%v)",
@@ -242,20 +204,6 @@ func TestNotifyTimeoutIsItsOwn(t *testing.T) {
 	}
 }
 
-// Two branches deep in serve, and the first one used to win on a message
-// that belongs to the second: isTransferQuery read only the qtype, so
-// `Opcode == NOTIFY, Qtype == AXFR` — a shape nothing legitimate sends, and
-// one anybody can — went to Transfers.
-//
-// **Not a security hole.** Both handlers apply their own ACL and their own
-// TSIG rules, and TransferServer's decide would have refused this exactly as
-// it refuses any other unauthorised transfer. It is a routing bug: the
-// message says NOTIFY in the one field the DNS header has for saying what a
-// message is, and dispatch read a different field. With a third branch one
-// day, deriving that from serve alone is work nobody should have to repeat.
-//
-// The assertion is on which handler ran, not on the rcode, because the
-// dispatch is the property.
 func TestANotifyAskingForAXFRGoesToTheNotifyHandler(t *testing.T) {
 	h := &notifyPipelineHandler{}
 	n := &recordingNotifies{}

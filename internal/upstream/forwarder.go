@@ -33,12 +33,6 @@ type up struct {
 }
 
 // encryptedTimeout is the floor for a DoT or DoH exchange.
-//
-// A warm pooled connection answers in one round trip, well inside the 2s
-// default. A cold one pays a TCP handshake and a TLS handshake first, and
-// 2s is tight enough that the first query to a distant resolver fails on a
-// configuration that is working. Only raised, never lowered: a caller
-// asking for more still gets it.
 const encryptedTimeout = 5 * time.Second
 
 func newUp(u Upstream, timeout time.Duration) *up {
@@ -54,18 +48,7 @@ func newUp(u Upstream, timeout time.Duration) *up {
 
 func (u *up) healthy(now time.Time) bool { return now.UnixNano() >= u.downUntil.Load() }
 
-// markResult records the outcome of one exchange. On failure it also
-// clamps ewmaMicro up to at least timeoutMicro so a currently-failing
-// upstream can't keep winning "fastest" sorts on a stale/cold-start ewma
-// of 0. Genuinely-new upstreams (ewma 0, zero failures so far) still sort
-// first and get probed once — that's intended, not a bug.
-//
-// Both edges of the backoff are logged, because until they were, fifteen
-// seconds of every query going to the second-choice resolver looked from
-// outside like "DNS was weird for a moment" with nothing anywhere saying
-// what happened. A success clears downUntil rather than waiting the window
-// out: it can only be reached through Handler's all-down fallback, and an
-// upstream that has just answered is not down.
+// markResult records the outcome of one exchange.
 func (u *up) markResult(ok bool, latency time.Duration, now time.Time, timeoutMicro int64) {
 	if ok {
 		u.fails.Store(0)
@@ -91,10 +74,7 @@ type failKey struct {
 }
 
 // condTable is the conditional routing table: immutable once built, replaced
-// wholesale by SetConditional. A reader on the query path loads the pointer
-// and never takes a lock, so the table it is reading can never be mutated
-// underneath it -- the shape zones.Resolver uses for its snapshot, for the
-// same reason.
+// wholesale by SetConditional.
 type condTable struct {
 	set    *filter.DomainSet
 	routes map[string][]*up
@@ -107,21 +87,15 @@ type Forwarder struct {
 	timeout  time.Duration
 	now      func() time.Time
 
-	// cmu serialises writers of cond against each other. Readers never take
-	// it — pick does a bare cond.Load() — so the query path stays lock-free;
-	// see SetConditional for why the writers cannot do the same.
+	// cmu serialises writers of cond against each other.
 	cmu sync.Mutex
 
 	fmu       sync.Mutex
 	failCache map[failKey]time.Time
 
-	// closed records that Close has run, so a second call is a real no-op
-	// rather than a second walk over every exchanger, and so an owner's
-	// lifecycle handling can be asserted on. App.applySettings closes the
-	// Forwarder it displaces on every settings write; without something to
-	// read here, the only evidence a future call site had not silently
-	// dropped one would be a descriptor count. See App's swap and
-	// TestApplySettingsClosesTheForwarderItDisplaces.
+	// closed records that Close has run, so a second call is a real no-op rather
+	// than a second walk over every exchanger, and so an owner's lifecycle handling
+	// can be asserted on.
 	closed atomic.Bool
 }
 
@@ -144,10 +118,8 @@ func New(cfg Config) (*Forwarder, error) {
 	default:
 		return nil, fmt.Errorf("unknown strategy %q: must be one of failover, fastest, race", cfg.Strategy)
 	}
-	// Parsed here rather than by the caller so a Forwarder built directly in
-	// a test takes exactly the grammar a stored setting does. Config.Upstreams
-	// stays []string: a bare "127.0.0.1:5353" is a plain upstream, which is
-	// what every existing caller means by it.
+	// Parsed here rather than by the caller so a Forwarder built directly in a test
+	// takes exactly the grammar a stored setting does.
 	ups, err := parseEntries(cfg.Upstreams)
 	if err != nil {
 		return nil, err
@@ -166,29 +138,15 @@ func New(cfg Config) (*Forwarder, error) {
 }
 
 // exchange sends m to u and records the outcome.
-//
-// The copy is made here because the exchanger is free to mutate what it is
-// given — plainExchanger scrambles the question's case, the encrypted ones
-// add padding and rewrite the ID — and m is shared by every upstream this
-// query is raced or failed over across.
 func (f *Forwarder) exchange(ctx context.Context, m *dns.Msg, u *up) (*dns.Msg, error) {
 	// An upstream that was never asked has said nothing about its health.
-	// The pipeline deadline is a single budget shared by every attempt, so
-	// one slow upstream can hand the next a context that is already done:
-	// that attempt fails before the dial, and charging it to the upstream
-	// marks a healthy resolver down after three such queries.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	start := f.now()
 	r, err := u.ex.Exchange(ctx, m.Copy())
 	ok := err == nil && r != nil
-	// Only the transport outcome. A well-formed SERVFAIL is the upstream
-	// working — it reached an answer, and the answer was that it could not
-	// resolve the name — so counting it here marks a correct resolver down
-	// for names (a DNSSEC-invalid delegation, say) that will not resolve
-	// anywhere, and the next resolver down after it. The failure cache in
-	// Handler is what keeps a SERVFAIL from being re-asked (RFC 9520).
+	// Only the transport outcome.
 	f.markLatency(u, ok, start)
 	if !ok {
 		return nil, err
@@ -196,27 +154,7 @@ func (f *Forwarder) exchange(ctx context.Context, m *dns.Msg, u *up) (*dns.Msg, 
 	return r, nil
 }
 
-// upstreamQuery is the message that actually leaves dnsaur: the client's
-// question, and nothing else the client sent.
-//
-// Forwarding a copy of the client's message was the root of three separate
-// failures. A TSIG-signed ordinary query — what a BIND secondary sends to
-// refresh an apex this server does not hold — carried its TSIG RR upstream,
-// where miekg's client refuses to send a signed message it has no secret
-// for and fails before a byte goes out; three of those and an upstream that
-// was never reached is marked down for every client. A client's EDNS
-// options went with it, so an ECS-tailored or cookie-bearing answer was
-// cached under (qname, qtype) and served to the whole LAN. And whatever
-// shape the header happened to have became something every exchanger had to
-// survive.
-//
-// The OPT is dnsaur's own: 1232 octets, the size the response path
-// advertises everywhere else, carrying the DO bit and nothing more. DO is
-// copied rather than asserted — a client that asked for DNSSEC records
-// still gets its RRSIGs, and one that did not is not made to pay for them.
-//
-// The ID is fresh because the client's is not a secret; Handler puts the
-// client's back on the reply, which is the ID every layer above matches on.
+// upstreamQuery builds a fresh request so client-specific options stay local.
 func upstreamQuery(q dns.Question, do bool) *dns.Msg {
 	m := new(dns.Msg)
 	m.Id = dns.Id()
@@ -227,12 +165,6 @@ func upstreamQuery(q dns.Question, do bool) *dns.Msg {
 }
 
 // formerr answers a message dnsaur cannot make sense of.
-//
-// FORMERR rather than dnssrv.Servfail because the fault is in the message,
-// not in the resolution: it is the rcode miekg's own accept function
-// answers for a bad QDCOUNT one layer down (see dnssrv/transfers_test.go's
-// two-question AXFR), and SERVFAIL would invite a retry that can only
-// produce the same answer.
 func formerr(req *dnssrv.Request) *dnssrv.Response {
 	m := new(dns.Msg)
 	m.SetRcode(req.Msg, dns.RcodeFormatError)
@@ -253,53 +185,14 @@ func (f *Forwarder) pick(qname string) []*up {
 	return f.def
 }
 
-// SetConditional replaces the suffix routing table.
-//
-// The default upstreams, their health state and the failure cache are all
-// untouched: this exists precisely so a zone reload -- which happens on every
-// record edit -- does not discard them by rebuilding the whole Forwarder.
-//
-// Upstreams are reused across swaps by address, so a conditional upstream
-// that survives a reload keeps its latency history and its down-marking too.
-// Rebuilding them would fix the problem for the defaults and leave it for the
-// conditional routes, which are the ones a zone edit is about.
-//
-// A nil or empty map releases every suffix back to the defaults.
-//
-// Writers serialise on cmu, held across the whole load-build-store below.
-// This is a read-modify-write on live state -- the outgoing table is read to
-// adopt its upstreams -- so two overlapping calls would both adopt from the
-// same outgoing table and the first to store would have its newly minted
-// upstreams discarded by the second, taking their EWMA, failure count and
-// backoff window with them. That is a lost update rather than a data race, so
-// it is invisible to -race and cannot be left to the caller: a zone reload
-// arrives here from api.Server.reloadZones on every zone write with nothing
-// on the path serialising it.
-//
-// Readers are deliberately not part of this. pick loads the atomic pointer
-// and takes no lock, so a query never waits on a swap; the lock is between
-// writers only, and writers are as frequent as zone edits.
+// SetConditional atomically replaces suffix routes without disturbing default
+// upstreams. Serialize writers so concurrent updates cannot overwrite newer routes.
 func (f *Forwarder) SetConditional(routes map[string][]string) error {
 	f.cmu.Lock()
 	defer f.cmu.Unlock()
 
-	// Upstreams the outgoing table had and the new one does not are orphans:
-	// nothing will route to them again, and each may be holding pooled TLS
-	// connections. Reuse-by-address above means the ones that survive keep
-	// their pool along with their EWMA and backoff, which is the point —
-	// a zone edit must not cost every upstream its connections.
-	//
-	// **This closes without draining, and that is only safe because every
-	// conditional upstream is plaintext.** A reader that loaded the previous
-	// table can still be exchanging on an orphan when this runs; readers take
-	// no lock, by design (see the note above). Today every *up built below is
-	// constructed SchemePlain, and plainExchanger.Close is a no-op, so there
-	// is nothing to take away mid-query. If per-zone encrypted forwarding
-	// ever lands (deferred, spec §12) that stops being true and this needs
-	// revisiting — App.applySettings' swap has the same shape and gets away
-	// with it for a different reason (only idle pooled connections are
-	// touched), which does not transfer here, because closing an orphan can
-	// race a query that is still choosing a connection.
+	// Upstreams the outgoing table had and the new one does not are orphans: nothing
+	// will route to them again, and each may be holding pooled TLS connections.
 	closeOrphans := func(old *condTable, kept map[*up]bool) {
 		if old == nil {
 			return
@@ -319,13 +212,7 @@ func (f *Forwarder) SetConditional(routes map[string][]string) error {
 		return nil
 	}
 
-	// Every *up this table will use, keyed by address. Seeded from the
-	// outgoing table so a swap adopts rather than rebuilds, and added to as
-	// new ones are minted so one address named under two suffixes shares a
-	// single *up -- and with it a single failure count and backoff window.
-	//
-	// old is captured once, here, rather than re-loaded below: re-loading
-	// after f.cond.Store(t) would return the table this call just installed.
+	// Every *up this table will use, keyed by address.
 	byAddr := map[string]*up{}
 	old := f.cond.Load()
 	if old != nil {
@@ -373,13 +260,7 @@ func (f *Forwarder) SetConditional(routes map[string][]string) error {
 	return nil
 }
 
-// Close releases every upstream's transport. A Forwarder is not usable
-// afterwards.
-//
-// This exists because App.applySettings replaces the Forwarder on every
-// settings write and drops the old one. That was free while every transport
-// was a dns.Client holding nothing; with pooled TLS connections it is a
-// file-descriptor leak per save.
+// Close releases every upstream's transport.
 func (f *Forwarder) Close() error {
 	f.cmu.Lock()
 	defer f.cmu.Unlock()
@@ -412,12 +293,7 @@ func (f *Forwarder) condTableLoad() *condTable { return f.cond.Load() }
 
 func (f *Forwarder) Handler() dnssrv.Handler {
 	return dnssrv.HandlerFunc(func(ctx context.Context, req *dnssrv.Request) (*dnssrv.Response, error) {
-		// Exactly one question, or nothing leaves this server. A header
-		// claiming QDCOUNT 1 with no body after it unpacks to a message with
-		// no Question at all and arrives here with every stage above having
-		// fallen through on an empty name, and the DoH entry point has no
-		// equivalent of miekg's accept function, so QDCOUNT 0 or 2 reaches
-		// here that way too. Everything below assumes Question[0] exists.
+		// Exactly one question, or nothing leaves this server.
 		if len(req.Msg.Question) != 1 {
 			return formerr(req), nil
 		}
@@ -486,23 +362,13 @@ func (f *Forwarder) Handler() dnssrv.Handler {
 			}
 			return nil, lastErr
 		}
-		// The reply came back wearing the ID upstreamQuery minted. Every
-		// layer above — the cache's rewrite, the server's TSIG and UDP
-		// shaping, the client itself — matches on the client's.
+		// The reply came back wearing the ID upstreamQuery minted.
 		r.Id = req.Msg.Id
 		return &dnssrv.Response{Msg: r, Decision: dnssrv.DecisionForwarded, Upstream: winner.addr}, nil
 	})
 }
 
-// race queries all ups concurrently and returns the first success. The
-// cancel below is best-effort: it stops queued/not-yet-dialed attempts and
-// unblocks anything selecting on ctx.Done, but miekg/dns's ExchangeContext
-// only reads ctx at the start (for the dial) and does not select on
-// ctx.Done() while blocked in a read — so losing goroutines that are
-// already waiting on a response run to completion, bounded by the
-// client's Timeout, not by cancellation. At our scale (a handful of
-// upstreams) that's an acceptable resource cost, not a correctness issue:
-// callers only ever see the winning result.
+// race queries all ups concurrently and returns the first success.
 func (f *Forwarder) race(ctx context.Context, m *dns.Msg, ups []*up) (*dns.Msg, *up, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

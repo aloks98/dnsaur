@@ -5,12 +5,7 @@ interface ApiUnreachableBannerProps {
   onRetry?: () => void;
 }
 
-/**
- * Shown when the dnsaur API cannot be reached at all (as opposed to a normal
- * 401 "please log in" response) — e.g. the backend is down or the reverse
- * proxy is misconfigured. Distinct from the auth gate's Login/Setup branches,
- * which assume the API answered.
- */
+/** Show this only when the API is unreachable. */
 export function ApiUnreachableBanner({ onRetry }: ApiUnreachableBannerProps) {
   return (
     <Alert variant="destructive">

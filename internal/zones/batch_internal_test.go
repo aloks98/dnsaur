@@ -1,13 +1,5 @@
 package zones
 
-// A direct, white-box test of batch, unlike every other test in this
-// package (package zones_test — see transferserver_test.go's header
-// comment). batch is unexported and has no seam a black-box test could
-// drive it through independent of envelope size math, so this one file
-// tests it in place instead. It stays internal on purpose: batch is a
-// private helper, not a package seam, and exporting it to reach it from
-// outside would widen the API for a test's convenience alone.
-
 import (
 	"reflect"
 	"testing"
@@ -39,9 +31,6 @@ func TestBatch(t *testing.T) {
 			want:   nil,
 		},
 		{
-			// The len(current) > 0 guard is what this pins: without it, an
-			// oversized first record would close an empty envelope ahead of
-			// itself rather than simply going out alone.
 			name:   "a record larger than budget goes out alone rather than being dropped",
 			rrs:    []dns.RR{r1},
 			budget: n1 - 1,

@@ -123,13 +123,6 @@ func TestNegativeCaching(t *testing.T) {
 	}
 }
 
-// TestConcurrentMissCollapsesAndPreservesPerCallerId reproduces the collapsed
-// singleflight failure path: N concurrent cold-cache queries for the same key
-// hit an upstream that returns a real SERVFAIL response (Decision forwarded,
-// err nil, no stale entry available). Every collapsed caller must get back its
-// own copy of the response with ITS OWN request Id rewritten in — otherwise
-// clients whose Id doesn't match their query drop the reply and time out
-// instead of failing fast.
 func TestConcurrentMissCollapsesAndPreservesPerCallerId(t *testing.T) {
 	clk := &fakeClock{t: time.Unix(1000, 0)}
 	var calls atomic.Int64
@@ -175,11 +168,6 @@ func TestConcurrentMissCollapsesAndPreservesPerCallerId(t *testing.T) {
 	}
 }
 
-// TestCachedResponseUsesRequesterQuestionCasing reproduces the cross-client
-// casing leak: a cache entry populated by one client's question casing must
-// not be echoed back verbatim to a later client that queries the same name
-// in different casing. Both the Question section and any Answer RR owner
-// names must be rewritten to match the current requester's exact casing.
 func TestCachedResponseUsesRequesterQuestionCasing(t *testing.T) {
 	clk := &fakeClock{t: time.Unix(1000, 0)}
 	c := New(Options{Now: clk.Now})
@@ -215,9 +203,8 @@ func TestEviction(t *testing.T) {
 	}
 }
 
-// Purge is what a routing change uses to invalidate the entries a route it no
-// longer has produced. It is scoped: only the suffix given, and only on a
-// label boundary.
+// Purge is what a routing change uses to invalidate the entries a route it no longer
+// has produced.
 func TestPurgeDropsASuffixAndNothingElse(t *testing.T) {
 	clk := &fakeClock{t: time.Unix(1000, 0)}
 	c := New(Options{Now: clk.Now})
@@ -231,9 +218,6 @@ func TestPurgeDropsASuffixAndNothingElse(t *testing.T) {
 		t.Fatalf("precondition: %d entries cached, want 6", c.Len())
 	}
 
-	// "CORP.example." rather than "corp.example": a caller passes a zone
-	// name in whatever spelling the store holds, and entries are keyed by
-	// QName's lower-cased, dot-trimmed form.
 	if n := c.Purge("CORP.example."); n != 3 {
 		t.Errorf("purged %d entries, want the 3 at or under corp.example", n)
 	}
@@ -253,18 +237,6 @@ func TestPurgeDropsASuffixAndNothingElse(t *testing.T) {
 }
 
 // The half a sweep of the map alone would miss.
-//
-// A query that reached the upstreams *before* a zone claimed the suffix comes
-// back with a pre-claim answer and puts it in the cache — and it lands after
-// the purge has already swept past. Left in, that entry is served for its
-// whole TTL and then stale for serve_stale_for beyond it, which is the same
-// day-long wrong answer the purge exists to prevent, reached through a window
-// one upstream round trip wide. And the window is not unlikely: the queries
-// that motivated claiming the suffix are the ones in flight while you claim
-// it.
-//
-// The purge lands here mid-lookup, which is what makes this deterministic
-// rather than a race the test hopes to lose.
 func TestPurgeDropsALookupThatWasAlreadyInFlight(t *testing.T) {
 	clk := &fakeClock{t: time.Unix(1000, 0)}
 	c := New(Options{Now: clk.Now})

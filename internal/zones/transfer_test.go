@@ -17,17 +17,6 @@ import (
 	"github.com/miekg/dns"
 )
 
-// The AXFR client's tests transfer from a *real* primary — a dns.Server on
-// 127.0.0.1:0 answering AXFR through dns.Transfer.Out — into a *real* store,
-// and then query the zone back through the ordinary resolver.
-//
-// Nothing here mocks the transfer. A fake that hands the installer a slice of
-// dns.RR would exercise every line of transfer.go and prove nothing about the
-// one thing that is actually new in this task: that this process can speak
-// the client half of RFC 5936 to a server that is not it. The framing, the
-// SOA-first-and-last envelope sequence and the TSIG round trip only exist on
-// the wire.
-
 // testPrimary is a DNS server standing in for the zone's primary.
 type testPrimary struct {
 	addr string
@@ -40,21 +29,14 @@ type testPrimary struct {
 type primaryOption func(*primaryConfig)
 
 type primaryConfig struct {
-	keys dnssrv.TSIGKeys
-	// requireTSIG makes the primary answer REFUSED to anything that did not
-	// arrive correctly signed — the posture a primary that hands out an
-	// internal zone actually runs with.
+	keys        dnssrv.TSIGKeys
 	requireTSIG bool
 	// rcode, when non-zero, is answered instead of the zone. Used to make a
 	// primary refuse without making it unreachable.
 	rcode int
-	// rcodeFn, when set, is consulted per request and overrides rcode. It is
-	// what lets a scheduling test make a primary fail for a while and then
-	// recover, which is the sequence the retry schedule exists for.
+	// rcodeFn, when set, is consulted per request and overrides rcode.
 	rcodeFn func() int
-	// hold, when set, runs at the top of the handler before anything is
-	// answered. A test uses it to keep two transfers of one zone genuinely
-	// overlapping rather than hoping they do.
+	// hold, when set, runs at the top of the handler before anything is answered.
 	hold func()
 	// unsignedReplies makes the primary verify a signed request and then
 	// answer *without* signing — RFC 8945 §5.4's requirement, violated.
@@ -69,27 +51,14 @@ func withRcode(rcode int) primaryOption {
 	return func(c *primaryConfig) { c.rcode = rcode }
 }
 
-// withRcodeFn makes the answered rcode a decision taken per request: 0 serves
-// the zone, anything else refuses it. A primary that fails and then recovers
-// is the only way to watch a retry schedule do its job.
+// withRcodeFn makes the answered rcode a decision taken per request: 0 serves the
+// zone, anything else refuses it.
 func withRcodeFn(fn func() int) primaryOption {
 	return func(c *primaryConfig) { c.rcodeFn = fn }
 }
 
-// withUnsignedReplies makes the primary accept and verify a correctly signed
-// AXFR request and then answer it unsigned.
-//
-// It exists to pin a property this code depends on and does not own. A
-// signed request's response must be signed (RFC 8945 §5.4), and for the AXFR
-// path that rule is enforced inside miekg rather than by us: Transfer.ReadMsg
-// calls TsigVerifyWithProvider *unconditionally* whenever a provider is set
-// (xfr.go), unlike dns.Client.ReadMsg, which only verifies a TSIG that is
-// already present (client.go). An unsigned reply therefore reaches
-// stripTsig, which returns ErrNoSig on Arcount == 0.
-//
-// That asymmetry between two functions in one library is exactly the kind of
-// thing a dependency bump can change silently, so it is pinned here rather
-// than assumed.
+// withUnsignedReplies makes the primary accept and verify a correctly signed AXFR
+// request and then answer it unsigned.
 func withUnsignedReplies() primaryOption {
 	return func(c *primaryConfig) { c.unsignedReplies = true }
 }
@@ -100,10 +69,8 @@ func withHold(fn func()) primaryOption {
 	return func(c *primaryConfig) { c.hold = fn }
 }
 
-// startTestPrimary serves rrs as zone over AXFR on a loopback TCP port,
-// shutting down when the test ends. AXFR is TCP-only (RFC 5936 §2.2), so
-// there is no UDP listener at all — a client that tried UDP would find
-// nothing, which is the correct thing for it to find.
+// startTestPrimary serves rrs as zone over AXFR on a loopback TCP port, shutting
+// down when the test ends.
 func startTestPrimary(t *testing.T, zone string, rrs []dns.RR, opts ...primaryOption) *testPrimary {
 	t.Helper()
 
@@ -154,10 +121,8 @@ func startTestPrimary(t *testing.T, zone string, rrs []dns.RR, opts ...primaryOp
 			return
 		}
 
-		// Transfer.Out signs each envelope only when the request it is given
-		// carries a TSIG (xfr.go). Handing it a copy with the TSIG stripped
-		// is therefore how a primary answers unsigned without reimplementing
-		// the envelope loop.
+		// Transfer.Out signs each envelope only when the request it is given carries
+		// a TSIG (xfr.go).
 		out := r
 		if cfg.unsignedReplies {
 			stripped := r.Copy()
@@ -179,10 +144,6 @@ func startTestPrimary(t *testing.T, zone string, rrs []dns.RR, opts ...primaryOp
 			defer wg.Done()
 			_ = tr.Out(w, out, ch)
 		}()
-		// One envelope carrying the whole zone, SOA first and last (RFC 5936
-		// §2.2). Splitting it across envelopes is the primary's choice and
-		// the client must cope with either; TestTransferReadsAMultiEnvelope
-		// covers the other shape.
 		ch <- &dns.Envelope{RR: rrs}
 		close(ch)
 		wg.Wait()
@@ -203,10 +164,8 @@ func startTestPrimary(t *testing.T, zone string, rrs []dns.RR, opts ...primaryOp
 	}
 }
 
-// deadPort returns a loopback address nothing is listening on, by binding one
-// and letting it go. Nothing can guarantee the port stays free, but a
-// connection to it is refused rather than hanging, which is the state the
-// fall-back test needs.
+// deadPort returns a loopback address nothing is listening on, by binding one and
+// letting it go.
 func deadPort(t *testing.T) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -255,10 +214,8 @@ func primaryZoneRRs(t *testing.T) []dns.RR {
 	}
 }
 
-// transferFixture is a real store holding one secondary zone, plus the
-// resolver that answers from it. Which store depends on how it was built:
-// sqlite by default, or whichever driver forEachDriver named for the cases
-// that run on both (main_test.go).
+// transferFixture is a real store holding one secondary zone, plus the resolver that
+// answers from it.
 type transferFixture struct {
 	st       store.Store
 	resolver *zones.Resolver
@@ -266,10 +223,7 @@ type transferFixture struct {
 	now      time.Time
 }
 
-// fixtureOption adjusts the zone newTransferFixture creates before it is
-// written. It exists so the stub fetcher's tests (stub_test.go) can have the
-// same store, resolver and clock around a zone of type "stub" rather than a
-// second fixture that would drift from this one.
+// fixtureOption adjusts the zone newTransferFixture creates before it is written.
 type fixtureOption func(*store.Zone)
 
 // asZoneType makes the fixture's zone typ instead of "secondary".
@@ -284,19 +238,14 @@ func newTransferFixture(t *testing.T, primaries string, tsigKeyID int64, opts ..
 	return newTransferFixtureOn(t, "sqlite", primaries, tsigKeyID, opts...)
 }
 
-// newTransferFixtureOn is newTransferFixture with the driver named, for the
-// cases forEachDriver runs on both. Everything below this line is identical
-// between the two, so a postgres half exercises the same fixture as its
-// sqlite twin and not a second one that could drift.
+// newTransferFixtureOn is newTransferFixture with the driver named, for the cases
+// forEachDriver runs on both.
 func newTransferFixtureOn(t *testing.T, driver, primaries string, tsigKeyID int64, opts ...fixtureOption) *transferFixture {
 	t.Helper()
 	ctx := context.Background()
 
 	st := openTestStoreOn(t, driver)
 
-	// A secondary as Task 1's API creates one: enabled, no records, and no
-	// transfer behind it — refreshed_at and expires_at both zero, which is
-	// what Zone.Serving reads as "must not answer yet".
 	z := store.Zone{
 		Name: transferApex, Type: "secondary", Enabled: true,
 		SOANS: "ns1." + transferApex, SOAMbox: "hostadmin." + transferApex,
@@ -342,11 +291,8 @@ func (f *transferFixture) ask(t *testing.T, qname string, qtype uint16) *dns.Msg
 	return askResolver(t, f.resolver, qname, qtype)
 }
 
-// askResolver is ask without a fixture around it, for the tests that build
-// their resolver themselves. Falling through to the forwarder fails the test:
-// every caller is asking about a name the server is supposed to be
-// authoritative for, and a fall-through is silent — the query would simply be
-// answered by somebody else.
+// askResolver is ask without a fixture around it, for the tests that build their
+// resolver themselves.
 func askResolver(t *testing.T, r *zones.Resolver, qname string, qtype uint16) *dns.Msg {
 	t.Helper()
 	next := dnssrv.HandlerFunc(func(context.Context, *dnssrv.Request) (*dnssrv.Response, error) {
@@ -365,8 +311,6 @@ func TestTransferInstallsTheZone(t *testing.T) {
 		primary := startTestPrimary(t, transferApex, primaryZoneRRs(t))
 		f := newTransferFixtureOn(t, driver, primary.addr, 0)
 
-		// Before the transfer the zone holds nothing and must say so by saying
-		// nothing (Zone.Serving) — the state Task 1 established.
 		if got := f.ask(t, "bifrost."+transferApex, dns.TypeA).Rcode; got != dns.RcodeServerFailure {
 			t.Fatalf("before the transfer: rcode = %s, want SERVFAIL", dns.RcodeToString[got])
 		}
@@ -386,10 +330,7 @@ func TestTransferInstallsTheZone(t *testing.T) {
 			t.Errorf("installed %d records, want 5 (the zone's RRs, less its SOA)", res.Records)
 		}
 
-		// A transfer adopts the primary's SOA whole, serial included. A secondary
-		// that invented its own serial would advertise a zone version nobody
-		// else has, and its own next comparison against the primary would be
-		// against a number of its own making.
+		// A transfer adopts the primary's SOA whole, serial included.
 		z := f.zone(t)
 		if z.SOASerial != primarySerial {
 			t.Errorf("stored serial = %d, want %d — a transfer must not bump", z.SOASerial, primarySerial)
@@ -437,9 +378,6 @@ func TestTransferInstallsTheZone(t *testing.T) {
 	})
 }
 
-// The primary's SOA must not become a zone_records row: the zone's SOA lives
-// on the zones row, and a second copy in the records table would be served
-// beside it.
 func TestTransferDoesNotStoreTheSOAAsARecord(t *testing.T) {
 	primary := startTestPrimary(t, transferApex, primaryZoneRRs(t))
 	f := newTransferFixture(t, primary.addr, 0)
@@ -506,9 +444,8 @@ func TestTransferRejectsARecordTheAPIWouldRefuse(t *testing.T) {
 	}
 }
 
-// An RR the primary sends for a name outside the zone it was asked for is not
-// ours to hold. Accepted, it would be stored under a name relative to our
-// apex and served as though the primary had said so.
+// An RR the primary sends for a name outside the zone it was asked for is not ours
+// to hold.
 func TestTransferRejectsAnOutOfZoneRecord(t *testing.T) {
 	soa := mustRR(t, fmt.Sprintf("%s. 900 IN SOA ns1.%s. hostadmin.%s. %d 900 300 %d 900",
 		transferApex, transferApex, transferApex, primarySerial, primaryExpire))
@@ -546,9 +483,6 @@ func TestTransferFallsBackToTheSecondPrimary(t *testing.T) {
 	}
 }
 
-// A primary that is reachable and refuses is the other half of "try the list
-// in order" — an ACL that has not been updated yet looks like this, not like
-// a closed port.
 func TestTransferFallsBackPastARefusingPrimary(t *testing.T) {
 	refuser := startTestPrimary(t, transferApex, nil, withRcode(dns.RcodeRefused))
 	good := startTestPrimary(t, transferApex, primaryZoneRRs(t))
@@ -600,9 +534,6 @@ func storeTSIGKey(t *testing.T, st store.Store, name string) int64 {
 }
 
 func TestTransferSignsWithTSIGWhenTheZoneNamesAKey(t *testing.T) {
-	// The store is built first so the primary can verify against the same
-	// key the secondary signs with — one key, two ends, as a real pair is
-	// configured.
 	f := newTransferFixture(t, "127.0.0.1:0", 0)
 	keyID := storeTSIGKey(t, f.st, "xfer-key."+transferApex)
 
@@ -628,20 +559,7 @@ func TestTransferSignsWithTSIGWhenTheZoneNamesAKey(t *testing.T) {
 	}
 }
 
-// A primary that verifies our signature and then answers unsigned must be
-// refused. RFC 8945 §5.4: a signed request's response has to be signed too.
-//
-// Without this, TSIG would authenticate the *request* and contribute nothing
-// to the *reply* — an attacker who can answer before the real primary hands
-// us a whole zone we then install. That is the identical shape as the defect
-// found in the SOA probe and the NOTIFY sender during D4, both of which use
-// dns.Client, whose ReadMsg verifies only a TSIG that is already present.
-//
-// The AXFR path is safe for a reason we do not control: Transfer.ReadMsg
-// verifies unconditionally once a provider is set, so an unsigned envelope
-// fails in stripTsig with ErrNoSig. This test is the pin on that, so a
-// dependency bump that aligned the two ReadMsg implementations would fail
-// here rather than silently open the hole.
+// A primary that verifies our signature and then answers unsigned must be refused.
 func TestTransferRejectsAnUnsignedReplyToASignedRequest(t *testing.T) {
 	f := newTransferFixture(t, "127.0.0.1:0", 0)
 	keyID := storeTSIGKey(t, f.st, "xfer-key."+transferApex)
@@ -659,9 +577,6 @@ func TestTransferRejectsAnUnsignedReplyToASignedRequest(t *testing.T) {
 	if err == nil {
 		t.Fatal("transfer succeeded against a primary that answered unsigned")
 	}
-	// The request has to have reached the primary and been accepted by it —
-	// otherwise this passes for the wrong reason, on a primary that refused
-	// us outright or was never contacted at all.
 	if primary.requests() == 0 {
 		t.Fatal("the primary was never asked, so nothing about signing was tested")
 	}
@@ -680,9 +595,6 @@ func TestTransferRejectsAnUnsignedReplyToASignedRequest(t *testing.T) {
 	}
 }
 
-// The same primary, unsigned. This is what makes the test above mean
-// something: without it, a transfer that silently sent no TSIG would pass it
-// if the primary happened not to care.
 func TestTransferAgainstATSIGPrimaryFailsUnsigned(t *testing.T) {
 	f := newTransferFixture(t, "127.0.0.1:0", 0)
 	primary := startTestPrimary(t, transferApex, primaryZoneRRs(t), withTSIG(f.st.TSIGKeys()))
@@ -752,9 +664,6 @@ func TestTransferReplacesRatherThanMerges(t *testing.T) {
 	})
 }
 
-// An unchanged zone re-transferred writes no record statements at all — the
-// reason the install diffs rather than deleting and re-adding every row on
-// every refresh.
 func TestTransferOfAnUnchangedZoneTouchesNoRecords(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, driver string) {
 		primary := startTestPrimary(t, transferApex, primaryZoneRRs(t))
@@ -847,11 +756,7 @@ func TestTransferRejectsAnSOAThatExpiresImmediately(t *testing.T) {
 	}
 }
 
-// The closing SOA delimits the zone and says which version of it just
-// arrived. A primary that edited the zone mid-stream sends a different serial
-// on the way out — BIND aborts such a transfer — and installing it anyway
-// files a half-old, half-new zone under the opening serial, which every
-// downstream comparison then reads as "already have that one".
+// The closing SOA delimits the zone and says which version of it just arrived.
 func TestTransferRejectsAClosingSOAWithADifferentSerial(t *testing.T) {
 	soaAt := func(serial uint32) dns.RR {
 		return mustRR(t, fmt.Sprintf("%s. 900 IN SOA ns1.%s. hostadmin.%s. %d %d 300 %d 900",
@@ -888,9 +793,6 @@ func TestTransferRejectsAnAnswerThatDoesNotStartWithTheSOA(t *testing.T) {
 	}
 }
 
-// A primary that is not a secondary's is not transferred from at all: the
-// call is a programming error, and installing a primary zone's own contents
-// from somewhere else would destroy data this server owns.
 func TestTransferRefusesANonSecondaryZone(t *testing.T) {
 	primary := startTestPrimary(t, transferApex, primaryZoneRRs(t))
 	f := newTransferFixture(t, primary.addr, 0)
@@ -942,9 +844,8 @@ func TestTransferHonoursContextCancellation(t *testing.T) {
 	}
 }
 
-// emptyPrimary serves a correctly delimited transfer that carries no zone:
-// the apex SOA and nothing else. It is well-formed on the wire, so nothing
-// in dns.Transfer.In objects to it.
+// emptyPrimary serves a correctly delimited transfer that carries no zone: the apex
+// SOA and nothing else.
 func emptyPrimary(t *testing.T) *testPrimary {
 	t.Helper()
 	soa := mustRR(t, fmt.Sprintf("%s. 900 IN SOA ns1.%s. hostadmin.%s. %d 900 300 %d 900",
@@ -952,18 +853,8 @@ func emptyPrimary(t *testing.T) *testPrimary {
 	return startTestPrimary(t, transferApex, []dns.RR{soa, soa})
 }
 
-// A zone's apex has NS records by definition (RFC 1034 §4.2.1), so a
-// transfer that carries none did not carry a zone. BIND and NSD both refuse
-// to load one, and dnsaur must too — for a reason sharper than conformance.
-//
-// Installed, an empty transfer stamps refreshed_at and leaves the zone
-// holding nothing, and a zone that holds nothing and is entitled to answer
-// gives an AUTHORITATIVE NXDOMAIN with its SOA for every name beneath the
-// apex. RFC 8020 makes that a claim about the whole subtree, and the SOA
-// tells every resolver to cache it. That is precisely the black hole
-// Zone.Serving's doc comment says must never happen, reached through the
-// front door instead: a misconfigured or hostile primary gets to erase a
-// zone and have this server assert the erasure as fact.
+// A zone's apex has NS records by definition (RFC 1034 §4.2.1), so a transfer that
+// carries none did not carry a zone.
 func TestTransferRejectsATransferCarryingNoApexNS(t *testing.T) {
 	primary := emptyPrimary(t)
 	f := newTransferFixture(t, primary.addr, 0)
@@ -988,10 +879,6 @@ func TestTransferRejectsATransferCarryingNoApexNS(t *testing.T) {
 	}
 }
 
-// The guard is "an apex NS", not "any record at all", and this is what makes
-// the difference observable: a stream of A records with no NS is just as much
-// not-a-zone as an empty one, and the weaker check would install it. Without
-// this test, replacing the condition with `len(recs) > 0` passes everything.
 func TestTransferRejectsRecordsWithNoApexNS(t *testing.T) {
 	soa := mustRR(t, fmt.Sprintf("%s. 900 IN SOA ns1.%s. hostadmin.%s. %d 900 300 %d 900",
 		transferApex, transferApex, transferApex, primarySerial, primaryExpire))
@@ -1032,10 +919,6 @@ func TestTransferRejectsADelegationOnlyZone(t *testing.T) {
 	}
 }
 
-// The same refusal from the other starting state, which is the one that
-// costs something: a zone that is already serving must keep serving exactly
-// what it had. An empty transfer that got through would delete every record
-// and then deny the names it had been answering a moment earlier.
 func TestAnEmptyTransferLeavesAServingZoneIntact(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, driver string) {
 		good := startTestPrimary(t, transferApex, primaryZoneRRs(t))
@@ -1074,10 +957,6 @@ func TestAnEmptyTransferLeavesAServingZoneIntact(t *testing.T) {
 	})
 }
 
-// refreshed_at is "we checked" and moves every cycle; modified_at is "the
-// contents changed" and must not, or every zone looks edited on every
-// refresh and the no-op diff above is undone in the one column an operator
-// reads to find out what actually happened.
 func TestAnUnchangedTransferDoesNotTouchModifiedAt(t *testing.T) {
 	primary := startTestPrimary(t, transferApex, primaryZoneRRs(t))
 	f := newTransferFixture(t, primary.addr, 0)
@@ -1150,11 +1029,6 @@ func (u *unusableKeys) ByName(_ context.Context, name string) (store.TSIGKey, bo
 	return store.TSIGKey{}, false, nil
 }
 
-// A nil *T stored in a TSIGKeys interface is not nil, so `keys != nil` lets
-// it through and every call on it panics — at the first signed transfer, a
-// long way from the wiring mistake that caused it. Both halves are asserted
-// because "reject the key store" and "still transfer zones that need no key"
-// are different claims.
 func TestTransferSurvivesATypedNilKeyStore(t *testing.T) {
 	primary := startTestPrimary(t, transferApex, primaryZoneRRs(t))
 	f := newTransferFixture(t, primary.addr, 0)

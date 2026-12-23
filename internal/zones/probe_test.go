@@ -17,9 +17,6 @@ import (
 	"github.com/aloks98/dnsaur/internal/zones"
 )
 
-// soaServer answers one SOA question with the serial it was built with, and
-// counts how many queries it saw. refuse makes it answer REFUSED instead,
-// standing in for a primary that is up but unwilling.
 type soaServer struct {
 	addr    string
 	queries atomic.Int64
@@ -79,9 +76,6 @@ func TestProbeSerialReadsThePrimarysSerial(t *testing.T) {
 	}
 }
 
-// The primaries are tried in order and any failure moves to the next one,
-// exactly as Transfer does — a primary that is up but refusing is a reason
-// to ask another rather than to give up.
 func TestProbeSerialFallsThroughToTheNextPrimary(t *testing.T) {
 	refusing := newSOAServer(t, notifyApex, 0, true)
 	good := newSOAServer(t, notifyApex, 47, false)
@@ -124,13 +118,6 @@ func TestProbeSerialReportsEveryFailure(t *testing.T) {
 	}
 }
 
-// A primary can answer with a valid, well-formed SOA that simply does not
-// name the zone being probed -- a misconfigured multi-tenant primary, or an
-// off-path forgery for a keyless zone's single unsigned UDP exchange. Trusting
-// it would let SerialNewer compare against the wrong number and, when that
-// number happens to be higher, silently decline a transfer that should have
-// happened. probeOne must treat this exactly like any other failure and move
-// on to the next primary.
 func TestProbeSerialRejectsTheWrongZonesSOA(t *testing.T) {
 	wrongZone := newSOAServer(t, "other.example", 99, false)
 	good := newSOAServer(t, notifyApex, 47, false)
@@ -155,20 +142,6 @@ func TestProbeSerialRejectsTheWrongZonesSOA(t *testing.T) {
 
 // ── Signing: the probe reuses fetch's exact mechanism ─────────────────────
 
-// tsigSOAServer is newSOAServer with a key store attached: it verifies TSIG
-// on every query and refuses anything that does not verify, mirroring the
-// posture startTestPrimary's withTSIG gives the AXFR primary
-// (transfer_test.go) -- the same proof, for the probe's UDP query instead of
-// the transfer's TCP stream. signReply controls whether a request that
-// verified gets a signed reply back -- RFC 8945 §5.4 requires it, mirroring
-// notifysend_test.go's newTSIGNotifyResponder -- so the tests that pass true
-// and false for it are what prove probeOne checks this on the way in, not
-// merely produces it on the way out. (Before this parameter existed, every
-// caller got an unsigned reply regardless -- reply.SetReply(m) does not
-// carry the request's TSIG forward, so WriteMsg's "t := m.IsTsig(); t !=
-// nil" signing branch never fired. That silently made
-// TestProbeSerialSignsWithTSIGWhenTheZoneNamesAKey prove nothing about the
-// response being signed.)
 func newTSIGSOAServer(t *testing.T, apex string, serial uint32, keys dnssrv.TSIGKeys, signReply bool) *soaServer {
 	t.Helper()
 	s := &soaServer{serial: serial}
@@ -199,9 +172,6 @@ func newTSIGSOAServer(t *testing.T, apex string, serial uint32, keys dnssrv.TSIG
 				Refresh: 3600, Retry: 600, Expire: 604800, Minttl: 300,
 			}}
 			if signReply {
-				// The stub carries no MAC yet -- WriteMsg computes it via
-				// the server's own TsigProvider, set above, exactly as
-				// transferserver.go's signIfVerified relies on.
 				reply.Extra = append(reply.Extra, dnssrv.ReplyTSIG(reply, req.Hdr.Name, req))
 			}
 			_ = w.WriteMsg(reply)
@@ -213,9 +183,8 @@ func newTSIGSOAServer(t *testing.T, apex string, serial uint32, keys dnssrv.TSIG
 	return s
 }
 
-// The store is built first so the primary can verify against the same key
-// the probe signs with -- one key, two ends, as a real pair is configured.
-// Mirrors TestTransferSignsWithTSIGWhenTheZoneNamesAKey.
+// The store is built first so the primary can verify against the same key the probe
+// signs with -- one key, two ends, as a real pair is configured.
 func TestProbeSerialSignsWithTSIGWhenTheZoneNamesAKey(t *testing.T) {
 	st := openTestStore(t)
 	keyID := storeTSIGKey(t, st, "probe-key."+notifyApex)
@@ -234,10 +203,6 @@ func TestProbeSerialSignsWithTSIGWhenTheZoneNamesAKey(t *testing.T) {
 	}
 }
 
-// The same primary, unsigned. This is what makes the test above mean
-// something: without it, a probe that silently sent no TSIG would pass it if
-// the primary happened not to care. Mirrors
-// TestTransferAgainstATSIGPrimaryFailsUnsigned.
 func TestProbeSerialAgainstATSIGPrimaryFailsUnsigned(t *testing.T) {
 	st := openTestStore(t)
 	primary := newTSIGSOAServer(t, notifyApex, 47, st.TSIGKeys(), true)
@@ -251,14 +216,6 @@ func TestProbeSerialAgainstATSIGPrimaryFailsUnsigned(t *testing.T) {
 	}
 }
 
-// RFC 8945 §5.4: a signed request's response must be signed too. miekg's
-// ExchangeContext only verifies a TSIG that is present (client.go:267, "if
-// t := m.IsTsig(); t != nil") -- a reply carrying none skips verification
-// entirely. So without a check in probeOne, a spoofed *unsigned* reply that
-// merely guesses the query ID, source port and owner name -- and names a
-// serial <= ours -- would end the round exactly as an authentic signed one
-// would, and the transfer that should have happened would silently not
-// happen. Mirrors TestSendRejectsAnUnsignedResponseToASignedNotify.
 func TestProbeSerialRejectsAnUnsignedResponseToASignedProbe(t *testing.T) {
 	st := openTestStore(t)
 	keyID := storeTSIGKey(t, st, "probe-key."+notifyApex)
@@ -319,10 +276,6 @@ func TestNotifyTransfersOnlyWhenTheSerialAdvanced(t *testing.T) {
 			refreshedAt: 1, wantProbe: true, wantTransfer: true,
 		},
 		{
-			// THE TRAP. A secondary created through the API starts at
-			// soa_serial 1, so a primary also at 1 would make every
-			// comparison say "not newer" and the zone would stay
-			// permanently empty while reporting nothing wrong.
 			name: "never transferred, identical serials", localSerial: 1, remoteSerial: 1,
 			refreshedAt: 0, wantProbe: false, wantTransfer: true,
 		},
@@ -357,11 +310,6 @@ func TestNotifyTransfersOnlyWhenTheSerialAdvanced(t *testing.T) {
 	}
 }
 
-// RFC 1996 §3.7–3.8: the answer-section SOA is "an unsecure hint", and "In no
-// case shall the answer section of a NOTIFY request be used to update a
-// slave's local data, or to indicate that a zone transfer needs to be
-// undertaken, or to change the slave's zone refresh timers." Using it to skip
-// the probe would be exactly the second of those three.
 func TestNotifyIgnoresTheAnswerSectionSOA(t *testing.T) {
 	z := notifyZone()
 	z.SOASerial = 10
@@ -394,11 +342,6 @@ func TestNotifyIgnoresTheAnswerSectionSOA(t *testing.T) {
 	}
 }
 
-// A probe that fails outright -- every primary unreachable or refusing --
-// must not be treated as "the primary is ahead". act's error branch returns
-// before ever calling Refresh; this is the level-above pin for that, since
-// TestProbeSerialReportsEveryFailure only proves ProbeSerial's own error, not
-// what act does with it.
 func TestNotifyDoesNotTransferWhenTheProbeFails(t *testing.T) {
 	z := notifyZone()
 	z.SOASerial = 10

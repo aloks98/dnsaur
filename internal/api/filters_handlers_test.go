@@ -11,11 +11,8 @@ import (
 	"github.com/aloks98/dnsaur/internal/store"
 )
 
-// touchingReloader is fakeReloader with a RefreshList that actually records
-// the list's new state, the way filter.Refresher does. Counting the call
-// alone would let the handler read the row *before* the refresh and never
-// be caught: the response is supposed to be the list as the refresh left
-// it.
+// touchingReloader is fakeReloader with a RefreshList that actually records the
+// list's new state, the way filter.Refresher does.
 type touchingReloader struct {
 	*fakeReloader
 	fs store.FilterStore
@@ -30,10 +27,6 @@ func (t *touchingReloader) RefreshList(ctx context.Context, id int64) error {
 	return t.fs.TouchList(ctx, id, t.at, t.n)
 }
 
-// TestListRefreshRefreshesOneListAndReturnsItsRow is the row's own "Refresh
-// now": one list is downloaded and the updated row comes straight back, so
-// the dashboard does not have to poll the table to find out what happened
-// the way it does after the all-lists 202.
 func TestListRefreshRefreshesOneListAndReturnsItsRow(t *testing.T) {
 	srv, s, rl := testServer(t)
 	cookie := login(t, srv, s)
@@ -84,9 +77,6 @@ func TestListRefreshRefreshesOneListAndReturnsItsRow(t *testing.T) {
 	}
 }
 
-// TestListRefreshRejectsUnknownAndDisabledLists: an id naming nothing is a
-// 404, and a disabled list is a 409 — the request is well-formed and the
-// caller is allowed, and what forbids it is the state of this list.
 func TestListRefreshRejectsUnknownAndDisabledLists(t *testing.T) {
 	srv, s, rl := testServer(t)
 	cookie := login(t, srv, s)
@@ -114,9 +104,6 @@ func TestListRefreshRejectsUnknownAndDisabledLists(t *testing.T) {
 	}
 }
 
-// TestListsCarryTheNextRefreshTime: every row reports when the periodic
-// download runs next, which is a property of the server-wide cadence rather
-// than of any one list — there are no per-list intervals.
 func TestListsCarryTheNextRefreshTime(t *testing.T) {
 	srv, s, rl := testServer(t)
 	cookie := login(t, srv, s)
@@ -185,17 +172,11 @@ func TestListsCRUDAndAssignment(t *testing.T) {
 	if w := doReq(t, h, "DELETE", fmt.Sprintf("/api/v1/filters/lists/%d", lid), "", cookie); w.Code != 204 {
 		t.Fatalf("delete: %d", w.Code)
 	}
-	// DELETE above refreshes synchronously, so the count is already >0 by
-	// now regardless of whether the list-create's background refresh (Fix
-	// 4: handleListCreate refreshes asynchronously) has finished yet.
 	if _, _, filters := rl.counts(); filters == 0 {
 		t.Fatal("filter mutations did not refresh")
 	}
 }
 
-// TestListCreateRefreshesAsynchronously asserts POST /filters/lists returns
-// 201 without waiting for the (potentially slow, full-network) filter
-// refresh, and that the refresh still eventually happens in the background.
 func TestListCreateRefreshesAsynchronously(t *testing.T) {
 	srv, s, rl := testServer(t)
 	cookie := login(t, srv, s)
@@ -252,11 +233,6 @@ func TestRules(t *testing.T) {
 	}
 }
 
-// TestRulePatternValidation: a literal rule stored verbatim can be a pattern
-// no query will ever carry — `*.doubleclick.net` becomes a label `*`, `||x^`
-// a label with punctuation in it — and nothing anywhere said so. Accepted
-// shapes are normalised to what the trie matches; the rest are 400s that
-// name what a pattern may be.
 func TestRulePatternValidation(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)
@@ -306,10 +282,6 @@ func TestRulePatternValidation(t *testing.T) {
 	}
 }
 
-// TestRuleWritesRecompileWithoutDownloading is the split: a rule save
-// rebuilds the ruleset from what is already on disk. Fused with the
-// download, one unreachable list URL made this request wait out the fetch
-// timeout while every other write queued behind it.
 func TestRuleWritesRecompileWithoutDownloading(t *testing.T) {
 	srv, s, rl := testServer(t)
 	cookie := login(t, srv, s)
@@ -337,12 +309,8 @@ func TestRuleWritesRecompileWithoutDownloading(t *testing.T) {
 	}
 }
 
-// A list assigned to no group filters nothing: a group's ruleset is compiled
-// only from its assigned lists (internal/filter/refresh.go's ListsForGroup).
-// Subscribing to a blocklist and having it block zero queries — while the UI
-// reports it enabled with a six-figure entry count — is the failure this
-// guards, in both directions: a list added after a group, and a group added
-// after a list.
+// A list assigned to no group filters nothing: a group's ruleset is compiled only
+// from its assigned lists (internal/filter/refresh.go's ListsForGroup).
 func TestNewListsAndGroupsInheritEachOther(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)
@@ -382,12 +350,6 @@ func TestNewListsAndGroupsInheritEachOther(t *testing.T) {
 	}
 }
 
-// TestListEndpointsSerializeFetchStatus: the dashboard can only report a
-// failed fetch if the API actually ships the state. Both list endpoints —
-// Filtering › Lists reads one, Groups & Clients reads the other — must carry
-// last_status/last_error/last_attempt, and a brand-new subscription must
-// arrive as "pending" rather than as a bare `0 / 0` that the UI would have
-// to guess about.
 func TestListEndpointsSerializeFetchStatus(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)
@@ -440,10 +402,6 @@ func TestListEndpointsSerializeFetchStatus(t *testing.T) {
 	}
 }
 
-// TestListNamingOverTheAPI: the name is what the UI shows instead of a raw
-// URL, so it has to be settable at create, renameable afterwards, and never
-// absent. The enabled-only PATCH — what the row's toggle sends, and what the
-// contract documents — must keep working untouched.
 func TestListNamingOverTheAPI(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)
@@ -528,9 +486,6 @@ func TestListNamingOverTheAPI(t *testing.T) {
 }
 
 // rules.group_id is a foreign key, and the group here comes from the path.
-// The violation used to fall through to storeErr's default branch, so
-// POST /groups/999/rules answered 503 "storage unavailable" — an
-// infrastructure failure reported for a group that simply does not exist.
 func TestRuleCreateOnAMissingGroupIs404(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)
@@ -540,10 +495,8 @@ func TestRuleCreateOnAMissingGroupIs404(t *testing.T) {
 	}
 }
 
-// A sub-resource of a group that does not exist is a missing resource, the
-// same answer /zones/{id}/records already gave. Answering 200 [] instead
-// said the group existed and had nothing assigned, which a dashboard cannot
-// tell from the truth.
+// A sub-resource of a group that does not exist is a missing resource, the same
+// answer /zones/{id}/records already gave.
 func TestGroupSubresourceGetsOnAMissingGroupAre404(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)
@@ -555,11 +508,6 @@ func TestGroupSubresourceGetsOnAMissingGroupAre404(t *testing.T) {
 	}
 }
 
-// PUT /groups/{id}/lists replaced the set by unassigning row by row and then
-// assigning, so a bad id failed after the unassigns had committed: the
-// request answered an error and the group was left with nothing. The replace
-// is one transaction now, and a bad id has to leave the group exactly as it
-// was.
 func TestGroupListsPutIsAllOrNothing(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)

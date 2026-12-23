@@ -16,21 +16,12 @@ const (
 	argonThreads = 2
 	argonKeyLen  = 32
 	argonSaltLen = 16
-	// argonSlots is how many argon2id computations may run at once across
-	// the whole process. Each one allocates argonMemory (64 MiB) for the
-	// duration of the pass, and the two endpoints that trigger one —
-	// POST /setup and POST /auth/login — are unauthenticated, so without a
-	// ceiling a burst of N concurrent requests allocates N × 64 MiB before
-	// any of them finish. Four is deliberately small: the per-IP limiter in
-	// front of those endpoints keeps the queue behind this gate short, and
-	// argon2id is meant to be slow, so queueing is the correct response to
-	// a flood rather than a symptom.
+	// argonSlots is how many argon2id computations may run at once across the whole
+	// process.
 	argonSlots = 4
 )
 
-// gate bounds how many goroutines run f at the same time. Its own type
-// rather than a bare channel so the bound has a name and a test, and so
-// every argon2 call site acquires and releases it the same way.
+// gate bounds how many goroutines run f at the same time.
 type gate chan struct{}
 
 func (g gate) do(f func()) {
@@ -39,9 +30,7 @@ func (g gate) do(f func()) {
 	f()
 }
 
-// argon2Gate is the process-wide bound described on argonSlots. It fronts
-// every argon2id computation in this package; nothing else calls
-// argon2.IDKey.
+// argon2Gate is the process-wide bound described on argonSlots.
 var argon2Gate = make(gate, argonSlots)
 
 func argon2Key(pw string, salt []byte, t, m uint32, p uint8, keyLen uint32) []byte {

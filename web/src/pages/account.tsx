@@ -65,12 +65,8 @@ import { ConfirmDeleteDialog } from "./dialogs";
 // --- shared: copyable secret/token block ------------------------------
 
 /**
- * A monospace, break-anywhere block for a value the admin needs to copy
- * verbatim (a TOTP setup key or a freshly minted API token) — paired with
- * rnui's CopyButton. `select-all` (CSS `user-select: all`) means a
- * click-drag or triple-click grabs the whole value in one go rather than a
- * partial selection, a small assist for anyone copying by hand instead of
- * the button, without needing a custom click handler.
+ * A monospace, break-anywhere block for a value the admin needs to copy verbatim (a
+ * TOTP setup key or a freshly minted API token) — paired with rnui's CopyButton.
  */
 function CopyableCode({ value, label }: { value: string; label: string }) {
   return (
@@ -129,27 +125,8 @@ function CodeField({
 }
 
 /**
- * Enrollment — opened only once useTotpStart has already returned a fresh
- * secret (see TotpCard.onStartEnroll), so this never has to render a
- * mid-flight loading state of its own — the server draws the QR and returns
- * it alongside the secret. `enrollment.secret` is the "must live only in
- * component state" value the brief calls out, and it has *three* holders,
- * all of which TotpCard.onEnableOpenChange clears together the moment this
- * dialog closes for any reason:
- *
- *   1. `enrollment` — the local copy this component renders from.
- *   2. `totpStart.data` — the mutation result the secret arrived in.
- *   3. `totpConfirm.variables` — the `{ secret, code }` passed to mutate(),
- *      which query-core carries through the "success" action untouched.
- *
- * All three matter, and none of them clears itself: a useMutation's `.data`
- * and `.variables` are retained by the hook instance until a new mutate()
- * or an explicit reset(), regardless of what local state stopped rendering
- * them, and this dialog is mounted unconditionally by TotpCard so it never
- * unmounts either. That's why both mutations are owned by TotpCard and
- * passed down rather than being called here — a second useTotpConfirm()
- * call site would be an unrelated instance that resetting wouldn't touch
- * (the same reasoning as TokensCard's createToken; see NewTokenDialog).
+ * Open enrollment only after receiving a fresh TOTP secret. Clear it when the dialog
+ * closes.
  */
 function TotpEnrollRow({
   enrollment,
@@ -177,10 +154,8 @@ function TotpEnrollRow({
           form.setError("code", {
             message: err instanceof ApiError ? err.message : "Invalid code — try again",
           });
-          // `keepError` matters here — resetField clears a field's error by
-          // default, which would silently wipe the message just set above in
-          // the same tick. This only clears the entered digits so the admin
-          // can retype, without erasing the reason it failed.
+          // `keepError` matters here — resetField clears a field's error by default,
+          // which would silently wipe the message just set above in the same tick.
           form.resetField("code", { keepError: true });
         },
       },
@@ -274,10 +249,8 @@ function TotpDisableDialog({
           form.setError("code", {
             message: err instanceof ApiError ? err.message : "Invalid code — try again",
           });
-          // `keepError` matters here — resetField clears a field's error by
-          // default, which would silently wipe the message just set above
-          // in the same tick. This only clears the entered digits so the
-          // admin can retype, without erasing the reason it failed.
+          // `keepError` matters here — resetField clears a field's error by default,
+          // which would silently wipe the message just set above in the same tick.
           form.resetField("code", { keepError: true });
         },
       },
@@ -303,13 +276,7 @@ function TotpDisableDialog({
             <CodeField control={form.control} />
             <DialogFooter>
               <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
-              {/* Solid, not rnui's `destructive` Button variant — that one
-                  is *tinted* (bg-destructive/10 with destructive-colored
-                  text), which would make removing a second factor read
-                  softer than the six AlertDialogAction confirms elsewhere
-                  on this page and in filtering/dns. Same class list they
-                  use, so every destructive confirm in the app carries the
-                  same weight. */}
+              {/* Use a solid background for this destructive action. */}
               <Button
                 type="submit"
                 className="bg-destructive text-destructive-solid-foreground hover:bg-destructive/90"
@@ -388,18 +355,9 @@ function TotpCard({ enabled }: { enabled: boolean }) {
   function onEnableOpenChange(next: boolean) {
     setEnableOpen(next);
     if (!next) {
-      // The secret lives only for the flow's duration — dropped the moment
-      // the dialog closes, whether that's a successful confirm, Cancel,
-      // Escape, or a click outside. Three things hold it, so all three are
-      // cleared: `enrollment` (the local copy this component reads to
-      // render the dialog), totpStart's mutation result (`totpStart.data`
-      // — the response the secret arrived in), and totpConfirm's mutation
-      // *variables* (`{ secret, code }`, which query-core keeps verbatim
-      // after a successful mutate). useMutation retains both `.data` and
-      // `.variables` until a new mutate() or an explicit reset(),
-      // regardless of what local state stops rendering them, and
-      // TotpEnableDialog is mounted unconditionally so it never unmounts
-      // either — see its doc comment.
+      // The secret lives only for the flow's duration — dropped the moment the
+      // dialog closes, whether that's a successful confirm, Cancel, Escape, or a
+      // click outside.
       setEnrollment(null);
       totpStart.reset();
       totpConfirm.reset();
@@ -470,10 +428,6 @@ function TotpCard({ enabled }: { enabled: boolean }) {
 
 // --- API tokens ----------------------------------------------------------
 
-// Read/write badge styling mirrors settings.tsx's RestartBadge idiom: the
-// more consequential option (write — can mutate config, records, etc., not
-// just read them) gets the same warning-toned badge used there for
-// "this needs your attention," while read-only gets a plain neutral tag.
 const SCOPE_META: Record<
   ApiToken["scope"],
   { label: string; icon: LucideIcon; badge: "secondary" | "warning-light" }
@@ -498,9 +452,7 @@ function TokenScopeBadge({ scope }: { scope: ApiToken["scope"] }) {
   );
 }
 
-// The expiry options, as day counts. A small fixed set rather than a date
-// picker: the question a token is created with an answer to is "how long
-// should this live", and every honest answer to it is one of these.
+// The expiry options, as day counts.
 const EXPIRY_OPTIONS: { value: string; label: string; days: number }[] = [
   { value: "never", label: "never", days: 0 },
   { value: "30", label: "30 days", days: 30 },
@@ -533,12 +485,7 @@ const tokenFormSchema = z.object({
 
 type TokenFormValues = z.infer<typeof tokenFormSchema>;
 
-// Defaults to "read" — the server itself defaults an omitted scope to
-// "write" (see internal/api/tokens_handlers.go's handleTokenCreate), but
-// this form always sends an explicit scope, so that server-side fallback
-// never actually fires from here. Least-privilege is the safer default for
-// a *new* credential the admin hasn't reasoned about yet; upgrading to
-// read & write is one deliberate Select change away.
+// Default to read access explicitly because omitting the scope grants write access.
 function tokenFormDefaults(): TokenFormValues {
   return { name: "", scope: "read", expiresIn: "never" };
 }
@@ -548,14 +495,8 @@ function tokenFormDefaults(): TokenFormValues {
 const TOKEN_GRID = "grid grid-cols-[1fr_104px_108px_116px_112px_84px] items-center gap-3.5 px-5";
 
 /**
- * The create row: a band under the header rather than a dialog, so a token
- * is written on the line the existing ones are read on.
- *
- * `createToken` is lifted from here up to TokensCard and passed down, so
- * that component can reset() this exact mutation instance once the reveal
- * is dismissed — a useMutation() call site owns its own `.data`, and a
- * second useCreateToken() there would be an unrelated instance clearing
- * nothing.
+ * The create row: a band under the header rather than a dialog, so a token is
+ * written on the line the existing ones are read on.
  */
 function NewTokenRow({
   createToken,
@@ -668,9 +609,7 @@ function NewTokenRow({
             </Button>
           </div>
         </div>
-        {/* Validation only. The hints that were here described a name
-            field, a two-option select and a fact the reveal banner states
-            far more loudly a second later. */}
+        {/* Validation only. */}
         {form.formState.errors.name && (
           <div className={cn(TOKEN_GRID, "pb-2.5 text-xs")}>
             <FormField control={form.control} name="name" render={() => <FormMessage />} />
@@ -691,14 +630,8 @@ function TokensCard() {
   const [revealResult, setRevealResult] = useState<{ id: number; token: string } | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<ApiToken | null>(null);
 
-  // TanStack Query's useMutation keeps its `.data` (here, the plaintext
-  // token) alive in memory for the lifetime of the component that called
-  // it — it is cleared only by a new mutate() or an explicit reset(),
-  // never automatically just because the UI that *displayed* it went away.
-  // Clearing `revealResult` alone (the local render state) leaves the
-  // plaintext still sitting in createToken.data, inspectable via React
-  // DevTools. Both are cleared together here, whenever the reveal dialog
-  // closes for any reason (the footer button, Escape, or a backdrop click).
+  // Reset the mutation when the dialog closes to clear the plaintext token from
+  // component state.
   function onDismissReveal(open: boolean) {
     if (open) return;
     setRevealResult(null);
@@ -729,9 +662,8 @@ function TokensCard() {
       </div>
     );
   } else if (tokens.data === undefined) {
-    // isError with no data — the first load itself failed, so there's
-    // nothing to fall back to. A background failure with data still in
-    // hand takes the StaleDataAlert path below instead.
+    // isError with no data — the first load itself failed, so there's nothing to
+    // fall back to.
     body = (
       <Alert variant="destructive">
         <TriangleAlert />
@@ -740,10 +672,8 @@ function TokensCard() {
       </Alert>
     );
   } else if (isEmpty && addOpen) {
-    // The create row above is already the answer to both halves of the
-    // empty state — there's something here now, and the way to start is
-    // open. Offering "New token" under a form that opened for that click
-    // just makes the button look broken.
+    // The create row above is already the answer to both halves of the empty state —
+    // there's something here now, and the way to start is open.
     body = null;
   } else if (isEmpty) {
     body = (
@@ -824,10 +754,7 @@ function TokensCard() {
       description="Scoped credentials for scripts and tools."
       grow
     >
-      {/* A banner, not a dialog. This is the only time the plaintext will
-          ever exist on screen, and a modal invites the two gestures that
-          lose it — Escape, and a click on the backdrop. This one goes away
-          only when its own button says the token has been saved. */}
+      {/* A banner, not a dialog. */}
       {revealResult && (
         <div className="shrink-0 border-b border-border bg-invert p-5 text-invert-foreground">
           <div className="flex items-center gap-2.5">
@@ -845,13 +772,6 @@ function TokensCard() {
             <Button
               type="button"
               size="sm"
-              // The same guard the query log's Copy row JSON uses. Optional
-              // chaining alone would `await undefined` and then toast a
-              // success for a copy that never happened — and the clipboard
-              // API is absent outside a secure context, which is exactly
-              // where a homelab instance reached over plain HTTP lives. A
-              // false "Token copied" here costs the token: the next press is
-              // "I've saved it".
               onClick={() => {
                 if (!navigator.clipboard) {
                   toast.error("Couldn't copy — this browser won't allow clipboard access here");
@@ -954,11 +874,8 @@ function TokensCard() {
 
 // --- password ------------------------------------------------------------
 
-// Mirrors the server: an 8-character minimum (auth.minPasswordLen), checked
-// here only so a too-short password fails before the round trip. The
-// confirmation field has no server counterpart at all and is kept for the
-// reason first-run setup keeps one — there is no recovery flow, so a typo
-// in a new password is unrecoverable without shell access.
+// Mirrors the server: an 8-character minimum (auth.minPasswordLen), checked here
+// only so a too-short password fails before the round trip.
 const passwordFormSchema = z
   .object({
     current: z.string().min(1, "Enter your current password"),
@@ -988,10 +905,8 @@ function PasswordCard() {
         onSuccess: () => {
           toast.success("Password changed. Other sessions signed out.");
           form.reset({ current: "", next: "", confirm: "" });
-          // The typed passwords survive in the mutation's `variables` until
-          // a new mutate() or an explicit reset(), regardless of the form
-          // being cleared above — the same retention the TOTP secret gets
-          // careful treatment for further up this page.
+          // Reset mutation variables too, since clearing the form leaves
+          // passwords in memory.
           changePassword.reset();
         },
         onError: (err) => {
@@ -1121,10 +1036,6 @@ export function Account() {
   const me = useMe();
 
   return (
-    // The Section band and TOKEN_GRID are both fixed-pixel column templates,
-    // and the shell around this is h-screen/overflow-hidden
-    // (components/app-shell.tsx) — so a narrow viewport clipped the Revoke
-    // column with nothing to scroll.
     <div data-slot="h-scroll" className="flex h-full min-h-0 flex-col overflow-x-auto">
       {me.isPending && <AccountSkeleton />}
 

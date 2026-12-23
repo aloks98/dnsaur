@@ -38,18 +38,12 @@ test("servingState reads off intent and reality, not just one bool", () => {
 
 test("formatCertDate matches the artboard's exact shape, in UTC, regardless of locale month spelling", () => {
   expect(formatCertDate(new Date("2026-11-14T00:00:00Z"))).toBe("14 Nov 2026");
-  // September's short form is the one month whose locale-formatted
-  // spelling varies ("Sep" vs "Sept") — the reason formatCertDate doesn't
-  // use toLocaleDateString at all. Pinned specifically.
   expect(formatCertDate(new Date("2026-09-17T00:00:00Z"))).toBe("17 Sep 2026");
   // A single-digit day gets no leading zero — "3 Jan 2027", not "03".
   expect(formatCertDate(new Date("2027-01-03T00:00:00Z"))).toBe("3 Jan 2027");
 });
 
 test("formatCertDate reads the UTC calendar day, not the host's local one", () => {
-  // 23:30 UTC on the 13th is still the 14th in timezones ahead of UTC, and
-  // still the 13th in timezones behind it — using local getters would make
-  // this test's answer depend on the machine running it.
   expect(formatCertDate(new Date("2026-11-13T23:30:00Z"))).toBe("13 Nov 2026");
 });
 
@@ -60,10 +54,6 @@ test("daysUntil floors at 0 for a certificate that has already lapsed", () => {
 });
 
 test("expiringSoonDetail pairs the day count with the formatted date, from one not_after", () => {
-  // `now` is passed rather than left to the real clock: daysUntil floors,
-  // so an expiry built as "exactly 5 days from Date.now()" lands on 4 the
-  // moment any wall-clock time passes between the two calls. Callers in
-  // the app still let it default, which is what they want.
   const now = new Date("2026-09-08T00:00:00Z");
   const notAfter = new Date("2026-09-13T00:00:00Z");
   const detail = expiringSoonDetail(
@@ -85,9 +75,6 @@ test("daysUntil floors rather than rounds, so a part-day is not a whole one", ()
 
 test("expiringSoonDetail says whether the certificate has already lapsed", () => {
   const now = new Date("2026-09-08T00:00:00Z");
-  // The server reports a lapsed certificate as ok=true, expiring_soon=true
-  // (internal/app/serve.go's CertExpiry), so the caller cannot tell "about
-  // to expire" from "expired" without this.
   expect(
     expiringSoonDetail({ not_after: "2026-09-01T00:00:00Z", expiring_soon: true }, now),
   ).toEqual({ days: 0, date: "1 Sep 2026", expired: true });
@@ -96,10 +83,8 @@ test("expiringSoonDetail says whether the certificate has already lapsed", () =>
   ).toEqual({ days: 9, date: "17 Sep 2026", expired: false });
 });
 
-// somethingIsWrong is what the status poll reads, defined as "statusFacts
-// found something".
-// It was `encryption_downgraded` alone, which was every fact the endpoint
-// carried when the poll was written and is now one of three.
+// somethingIsWrong is what the status poll reads, defined as "statusFacts found
+// something".
 test("somethingIsWrong covers every fact the status endpoint reports", () => {
   const clean: ResolverStatus = {
     encryption_downgraded: false,
@@ -134,8 +119,6 @@ test("somethingIsWrong covers every fact the status endpoint reports", () => {
     }),
   ).toBe(true);
   // Sync's two *watchable* facts: a failed pull, and a replica gone quiet.
-  // Both end by themselves — the next successful pull, the next check-in —
-  // so the poll is what clears them.
   expect(somethingIsWrong({ ...clean, sync: { role: "replica", last_error: "boom" } })).toBe(true);
   expect(
     somethingIsWrong({
@@ -144,11 +127,7 @@ test("somethingIsWrong covers every fact the status endpoint reports", () => {
     }),
   ).toBe(true);
 
-  // `plain_http` is not one of them. It is a fact about the peer URL the
-  // operator typed, and nothing but editing that URL will change it — so
-  // polling for it every five seconds asks a question whose answer cannot
-  // move. It is not a panel row either — it is stated once, in the Sync
-  // band beside the peer it describes.
+  // `plain_http` is not one of them.
   expect(somethingIsWrong({ ...clean, sync: { role: "replica", plain_http: true } })).toBe(false);
 
   // DHCP's three, on the same terms: all of them end without anyone doing
@@ -218,11 +197,6 @@ function replica(overrides: Partial<SyncReplica> = {}): SyncReplica {
   };
 }
 
-// The exact rows the status panel renders, pinned here rather than only
-// through the panel, because the durations are arithmetic and a row test
-// that matched loosely would not have caught "56 years", and because the
-// ids are what decide whether a row keeps its place between polls.
-
 const NOW = Date.UTC(2026, 8, 16, 12, 0, 0);
 
 /** Everything the endpoint can report going wrong at once, so one call
@@ -284,9 +258,6 @@ test("statusFacts states each fact once, in the server's own words", () => {
   ]);
 });
 
-// The listener's error is the row's muted second line, not part of the
-// sentence: the fact is one line an operator recognises, and three lines of
-// Go under it is detail.
 test("a bind error is the row's second line, and a listener with none still gets a row", () => {
   const status = allWrong({
     serving: {
@@ -299,9 +270,8 @@ test("a bind error is the row's second line, and a listener with none still gets
   expect(dot?.sub).toBeUndefined();
 });
 
-// The one red fact, and the only one that is not amber: every query is
-// going out in the clear. With no reason from the server the sentence keeps
-// the tail the banner carried before the endpoint reported one.
+// The one red fact, and the only one that is not amber: every query is going out in
+// the clear.
 test("encryption is the red fact and carries the server's reason, or the old tail without one", () => {
   const facts = statusFacts(allWrong(), NOW);
   expect(facts.filter((f) => f.tone === "red").map((f) => f.id)).toEqual(["encryption"]);
@@ -328,10 +298,8 @@ test("every fact links to the band that fixes it", () => {
   }
 });
 
-// The middle of the panel's three bands: a fact that stands until somebody
-// edits something outranks one that will end on its own. It is a claim
-// about the fact, not about its tone — which is why a refused DHCP
-// configuration and an unreachable engine part company here.
+// The middle of the panel's three bands: a fact that stands until somebody edits
+// something outranks one that will end on its own.
 test("waitsOnOperator splits the facts nobody can wait out from the ones that clear", () => {
   const waits = (status: ResolverStatus) =>
     Object.fromEntries(statusFacts(status, NOW).map((f) => [f.id, f.waitsOnOperator]));
@@ -346,9 +314,6 @@ test("waitsOnOperator splits the facts nobody can wait out from the ones that cl
     "dhcp-config": true,
     "dhcp-partner": false,
   });
-  // The same `last_error` field, two facts: a main's registry row waits for
-  // somebody to repair it, a replica's failed pull ends at the next one
-  // that succeeds.
   const asReplica = allWrong({ sync: { role: "replica", last_error: "dial tcp: refused" } });
   expect(statusFacts(asReplica, NOW).find((f) => f.id === "sync-error")).toEqual({
     id: "sync-error",
@@ -362,9 +327,6 @@ test("waitsOnOperator splits the facts nobody can wait out from the ones that cl
   expect(waits(allWrong({ dhcp: dhcp({ engine: "unreachable" }) }))["dhcp-engine"]).toBe(false);
 });
 
-// Emission order is not what the panel shows — it groups by tone and
-// waitsOnOperator first — but it is the tie-breaker inside a group, so on a
-// fresh load it is what makes the rows come out in the boards' order.
 test("emission order is by subject, and the panel's grouping turns it into the boards' order", () => {
   const facts = statusFacts(allWrong({ dhcp: dhcp({ engine: "unreachable" }) }), NOW);
   // The panel's own band function, not a copy of it: a copy would keep this
@@ -384,11 +346,6 @@ test("emission order is by subject, and the panel's grouping turns it into the b
   ]);
 });
 
-// The strip used to take a flag saying "the Scopes page is showing the
-// engine's own line, so drop the two facts that line repeats". The panel is
-// one list on every screen — nothing stacks above the page any more — so
-// the flag is gone and the row for a refused configuration links to that
-// line instead of hiding for it.
 test("the facts do not depend on which page is open", () => {
   const rejected = allWrong({
     dhcp: dhcp({ engine: "config rejected", message: "no local address is inside 10.0.0.0/16" }),
@@ -396,9 +353,6 @@ test("the facts do not depend on which page is open", () => {
   expect(statusFacts(rejected, NOW).map((f) => f.id)).toContain("dhcp-config");
 });
 
-// Only failures. DHCP being off is what most instances are, a healthy pair
-// is the configuration working, and being a replica is a state — a panel
-// that also carried the normal case is a panel an operator learns to skip.
 test("nothing that is merely the normal case becomes a fact", () => {
   const clean: ResolverStatus = {
     encryption_downgraded: false,

@@ -20,20 +20,6 @@ import (
 	"github.com/aloks98/dnsaur/internal/store"
 )
 
-// TestRealEngine drives a real kea-dhcp4 over its control socket, which is
-// the one thing keatest's stand-in cannot answer: whether Kea accepts what
-// Render produces, and whether what it hands back decodes. Everything here
-// is a command the manager sends on a normal run — version-get, config-get,
-// config-set, lease4-get-page, status-get — plus the lease4-add that puts a
-// lease in the database for the page to find.
-//
-// Gated on DNSAUR_TEST_KEA_SOCKET, the path of a control socket this process
-// can read and write. CI starts one from the Debian package in a container
-// (.forgejo/workflows/ci.yml, job test-kea); docs/development.md has the
-// same container as a local one-liner.
-//
-// It replaces the engine's whole configuration, so point it at a throwaway
-// engine and not at one serving a segment.
 func TestRealEngine(t *testing.T) {
 	socket := os.Getenv("DNSAUR_TEST_KEA_SOCKET")
 	if socket == "" {
@@ -83,17 +69,10 @@ func TestRealEngine(t *testing.T) {
 		t.Fatalf("config-set of the rendered configuration: %v", err)
 	}
 
-	// subnet-id 1 is the scope just rendered, and Kea refuses a lease for a
-	// subnet it does not have — so an accepted lease4-add is also the proof
-	// that the config-set above took effect.
 	const (
 		leaseIP  = "10.42.0.123"
 		leaseMAC = "aa:bb:cc:dd:ee:02"
 	)
-	// The engine's lease database outlives a run (memfile, persist: true),
-	// so the address is cleared before it is taken: running this twice
-	// against the same engine is the normal local case, and Kea refuses to
-	// add a lease it already holds.
 	_ = c.DeleteLease(ctx, leaseIP)
 	resp, err := c.Command(ctx, "lease4-add", map[string]any{
 		"ip-address": leaseIP, "hw-address": leaseMAC, "hostname": "laptop",
@@ -129,7 +108,7 @@ func TestRealEngine(t *testing.T) {
 		t.Errorf("the lease decoded as %+v, want valid-lft 3600, a cltt and state 0", *found)
 	}
 
-	// lease4-del is what Release sends (design §8.3), and it leaves the
+	// lease4-del is what Release sends, and it leaves the
 	// engine as this test found it.
 	if err := c.DeleteLease(ctx, leaseIP); err != nil {
 		t.Fatalf("lease4-del: %v", err)
@@ -142,7 +121,7 @@ func TestRealEngine(t *testing.T) {
 	if uptime < 0 {
 		t.Errorf("status-get reports an uptime of %d seconds", uptime)
 	}
-	// A single box renders no HA section (design §6), so the engine running
+	// A single box renders no HA section, so the engine running
 	// what was rendered above has no HA relationship to report.
 	if ha != nil {
 		t.Errorf("status-get reports %+v, want no HA on a single box", *ha)
@@ -152,15 +131,6 @@ func TestRealEngine(t *testing.T) {
 	// partner never answers does not serve, and this half needs a server.
 	realClasses(t, c, in)
 
-	// And the pair, which is the half keatest cannot answer at all: whether
-	// Kea loads libdhcp_ha.so out of the same directory, takes the
-	// relationship this renders, and reports a partner back through
-	// status-get — the "<peer>" in the dashboard's engine line (§7.2, §8.4).
-	//
-	// Both peer URLs are on loopback, and this box is the primary, so the
-	// hook's own HTTP listener binds an address the engine has. The standby
-	// is never reachable; that is a partner that is down, not a
-	// configuration Kea refuses, and it is the state this asserts against.
 	in.ThisServer = "main"
 	in.Peers = []dhcp.Peer{
 		{Name: "main", URL: "http://127.0.0.1:18000/", Role: "primary"},
@@ -187,14 +157,9 @@ func TestRealEngine(t *testing.T) {
 	}
 }
 
-// engineFacts is what the manager reads out of config-get before it renders:
-// the directory the engine's own hook libraries sit in, and the control
-// socket it was started with.
-//
-// The socket is read back rather than taken from the environment because the
-// test may reach the engine through a path the engine does not have — a
-// bind-mounted directory, in CI — and Kea keeps its control socket where it
-// was started.
+// engineFacts is what the manager reads out of config-get before it renders: the
+// directory the engine's own hook libraries sit in, and the control socket it was
+// started with.
 func engineFacts(t *testing.T, cfg map[string]any, socket string) (hookDir, socketName string) {
 	t.Helper()
 	dhcp4, _ := cfg["Dhcp4"].(map[string]any)
@@ -210,7 +175,7 @@ func engineFacts(t *testing.T, cfg map[string]any, socket string) (hookDir, sock
 		t.Fatal("the engine names no hook library, so there is no hook directory to render with: start it with libdhcp_lease_cmds.so")
 	}
 	// Either spelling: "control-socket" below 2.7.2, "control-sockets" from
-	// 2.7.2 on (design §6).
+	// 2.7.2 on.
 	if one, ok := dhcp4["control-socket"].(map[string]any); ok {
 		socketName, _ = one["socket-name"].(string)
 	}
@@ -226,25 +191,11 @@ func engineFacts(t *testing.T, cfg map[string]any, socket string) (hookDir, sock
 	return hookDir, socketName
 }
 
-// realClasses is design §4's precedence claim, asked of the engine itself
-// with real DISCOVER/REQUEST exchanges rather than read out of its manual:
-// a class's options beat the scope's only on the class's own pool, and a
-// class with no pool fills in only what the scope leaves blank.
-//
-// The exchange runs from inside the engine's container, on the interface
-// DNSAUR_TEST_KEA_IFACE names (eth0 by default, "none" for an engine this
-// process shares no segment with). That interface sits on Docker's default
-// bridge, so the scope is the bridge's subnet: Kea answers a client on a
-// directly attached segment only from the subnet that interface is in. The
-// pools sit far above the addresses Docker hands its containers.
 func realClasses(t *testing.T, c *dhcp.Client, base dhcp.RenderInput) {
 	t.Helper()
 	ctx := t.Context()
 	iface := cmp.Or(os.Getenv("DNSAUR_TEST_KEA_IFACE"), "eth0")
 	in := base
-	// Pinned inside the iot pool, one to a member and one to a client no
-	// class claims: Kea picks a pool's options by the address it assigns,
-	// which is why dnsaur names a reservation by its address (leases.go).
 	in.Reservations = []store.Reservation{
 		{ID: 2, ScopeID: 2, MAC: "a4:cf:12:00:00:04", IP: "172.17.100.180", Hostname: "cam"},
 		{ID: 3, ScopeID: 2, MAC: "02:00:00:00:00:05", IP: "172.17.100.181", Hostname: "printer"},
@@ -326,9 +277,8 @@ func realClasses(t *testing.T, c *dhcp.Client, base dhcp.RenderInput) {
 	}
 }
 
-// exchange runs one DISCOVER/OFFER/REQUEST/ACK as the client mac, sending
-// vendor as option 60 when it is set, and returns the ACK. Broadcast, since
-// the client has no address to be answered at.
+// exchange runs one DISCOVER/OFFER/REQUEST/ACK as the client mac, sending vendor as
+// option 60 when it is set, and returns the ACK.
 func exchange(t *testing.T, iface, mac, vendor string) *dhcpv4.DHCPv4 {
 	t.Helper()
 	hw, err := net.ParseMAC(mac)
@@ -339,12 +289,6 @@ func exchange(t *testing.T, iface, mac, vendor string) *dhcpv4.DHCPv4 {
 	if err != nil {
 		t.Fatalf("interface %s: %v", iface, err)
 	}
-	// Two sockets, because the client shares the engine's interface. Kea's
-	// raw socket hands its answer to the driver, and the kernel shows a
-	// frame this host sends only to packet sockets bound to every protocol,
-	// never to one bound to IPv4 alone — which is what nclient4.New opens.
-	// Reading needs the first kind; writing needs the second, because a
-	// packet socket stamps its bound protocol on what it sends.
 	const ethAll, ethIPv4 = 0x0003, 0x0800
 	r, err := packet.Listen(ifc, packet.Datagram, ethAll, nil)
 	if err != nil {

@@ -5,17 +5,7 @@ import (
 	"testing"
 )
 
-// seedNotifyZone inserts a primary zone and returns its id. Every test here
-// needs one, because zone_notifies.zone_id is a real foreign key.
-//
-// name is passed through testGroupName rather than used as-is — the design's
-// fixed "example.com"/"other.example" would collide with themselves the same
-// way TestDeleteRefusesAKeyNamedByAllowTransfer's comment (tsigkeys_test.go)
-// already explains: zones.name is UNIQUE and postgres here is one database
-// shared across this whole package's test run, so a literal name reused
-// across the several test functions in this file would collide. None of the
-// assertions below read the zone's name back, so this has no effect on what
-// is actually being tested.
+// seedNotifyZone inserts a primary zone and returns its id.
 func seedNotifyZone(t *testing.T, s Store, name string) int64 {
 	t.Helper()
 	name = testGroupName(name)
@@ -49,9 +39,6 @@ func TestNotifyReconcileCreatesAndRemoves(t *testing.T) {
 			t.Fatalf("got %d rows, want 2", len(rows))
 		}
 		for _, r := range rows {
-			// created_at is what dates a target that has never been notified;
-			// without it the screen's "added 2m ago" has nothing to read and
-			// a never-notified row shows a blank cell instead of an answer.
 			if r.CreatedAt != 1000 {
 				t.Errorf("target %s: created_at = %d, want 1000", r.Target, r.CreatedAt)
 			}
@@ -60,9 +47,6 @@ func TestNotifyReconcileCreatesAndRemoves(t *testing.T) {
 			}
 		}
 
-		// Idempotent: reconciling the same list again must not duplicate a
-		// row or restamp created_at, or every pass would reset the age of
-		// every target.
 		if err := ns.Reconcile(ctx, zoneID, []string{"10.0.0.2:53", "10.0.0.3:53"}, 2000); err != nil {
 			t.Fatalf("second Reconcile: %v", err)
 		}
@@ -111,12 +95,8 @@ func TestNotifyReconcileCreatesAndRemoves(t *testing.T) {
 	})
 }
 
-// ParseNotifyTo does not dedupe, and ValidateNotifyTo is only ParseNotifyTo,
-// so notify_to = "10.0.0.2, 10.0.0.2" is an accepted write. Reconcile must
-// survive reconciling it: a targets list naming the same address twice has
-// to insert it once, not violate UNIQUE(zone_id, target) and roll back —
-// which would fail every notify pass for that zone from then on, reported
-// far from the edit that caused it.
+// ParseNotifyTo does not dedupe, and ValidateNotifyTo is only ParseNotifyTo, so
+// notify_to = "10.0.0.2, 10.0.0.2" is an accepted write.
 func TestNotifyReconcileDedupesTargets(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -146,10 +126,6 @@ func TestNotifyWritersOwnDisjointColumns(t *testing.T) {
 		rows, _ := ns.ByZone(ctx, zoneID)
 		id := rows[0].ID
 
-		// A failed attempt records the round, the count, the retry time and
-		// the reason — and must not touch the delivered columns, or a target
-		// that has been current for a week would read as never notified the
-		// moment one retry failed.
 		if err := ns.NoteAttempt(ctx, id, 47, 2, 5000, "i/o timeout"); err != nil {
 			t.Fatalf("NoteAttempt: %v", err)
 		}
@@ -165,9 +141,6 @@ func TestNotifyWritersOwnDisjointColumns(t *testing.T) {
 			t.Errorf("NoteAttempt moved created_at to %d", r.CreatedAt)
 		}
 
-		// A success records delivery and clears the retry state, so a target
-		// that recovered stops reporting an error it no longer has — the same
-		// rule NoteTransferAttempt follows for last_error.
 		if err := ns.NoteDelivered(ctx, id, 47, 6000); err != nil {
 			t.Fatalf("NoteDelivered: %v", err)
 		}
@@ -183,11 +156,6 @@ func TestNotifyWritersOwnDisjointColumns(t *testing.T) {
 			t.Errorf("NoteDelivered moved created_at to %d", r.CreatedAt)
 		}
 
-		// A second case: a serial above 2^31 must round-trip intact through
-		// the driver. This is the entire reason the postgres migration uses
-		// BIGINT rather than INTEGER for pending_serial/notified_serial
-		// (0012_zone_notify.sql) — nothing else here pins that round trip on
-		// either driver.
 		const bigSerial = 0xFFFFFFFF
 		if err := ns.NoteAttempt(ctx, id, bigSerial, 3, 9000, "timeout"); err != nil {
 			t.Fatalf("NoteAttempt(big serial): %v", err)
@@ -228,13 +196,6 @@ func TestNotifyRowsCascadeOnZoneDelete(t *testing.T) {
 		if err != nil {
 			t.Fatalf("All: %v", err)
 		}
-		// otherCount, not len(all): postgres is one database shared across
-		// this whole package's test run (see seedNotifyZone's comment), and
-		// TestNotifyWritersOwnDisjointColumns above leaves its own row
-		// behind on purpose (it is not testing deletion) — so the table can
-		// hold rows unrelated to either zone here. What this test owns is
-		// that the deleted zone's row is gone and the untouched zone's row
-		// is not, not the table's total size.
 		var otherCount int
 		for _, r := range all {
 			if r.ZoneID == zoneID {

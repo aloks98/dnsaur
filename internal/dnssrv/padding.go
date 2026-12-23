@@ -7,28 +7,15 @@ import "github.com/miekg/dns"
 // about the name inside it.
 const PaddingBlockQuery = 128
 
-// PaddingBlockResponse is RFC 8467 §4.2's server profile. A response is
-// padded to a multiple of this only when the query that prompted it carried
-// a Padding option, and only on an encrypted transport — padding a
-// plaintext reply hides nothing and costs bytes.
+// PaddingBlockResponse is RFC 8467 §4.2's server profile.
 const PaddingBlockResponse = 468
 
-// Pad pads m to a multiple of block octets using the EDNS(0) Padding
-// option (RFC 7830, code 12).
-//
-// Only the encrypted exchangers call it. Padding a plaintext query hides
-// nothing — the name is right there — and only wastes bytes.
-//
-// Idempotent: an existing padding option is reused and re-sized rather than
-// added to, so a query padded before a failed attempt and retried on a
-// fresh connection is padded once.
+// Pad pads m to a multiple of block octets using the EDNS(0) Padding option (RFC
+// 7830, code 12).
 func Pad(m *dns.Msg, block int) error {
 	opt := m.IsEdns0()
 	if opt == nil {
-		// Padding has nowhere to live without an OPT record. 1232 is the
-		// advertised UDP size used everywhere else in dnsaur; over a stream
-		// transport it is inert, and the reply comes back over the same
-		// stream regardless.
+		// Padding has nowhere to live without an OPT record.
 		m.SetEdns0(1232, false)
 		opt = m.IsEdns0()
 	}
@@ -57,10 +44,8 @@ func Pad(m *dns.Msg, block int) error {
 	return nil
 }
 
-// hasPadding reports whether m's OPT record carries an EDNS0_PADDING option
-// (RFC 8467 §4.2). The server consults this on the query it just received:
-// padding is a response to a client that asked for it, never volunteered on
-// its own.
+// hasPadding reports whether m's OPT record carries an EDNS0_PADDING option (RFC
+// 8467 §4.2).
 func hasPadding(m *dns.Msg) bool {
 	opt := m.IsEdns0()
 	if opt == nil {
@@ -75,12 +60,6 @@ func hasPadding(m *dns.Msg) bool {
 }
 
 // StripPadding removes the Padding option from m's OPT record.
-//
-// The OPT record itself is kept even when padding was its only option: it
-// also carries the DO bit, the extended rcode bits and the advertised UDP
-// size, and dropping it to save eleven bytes would discard those. Called on
-// every encrypted reply before it is returned, so neither the cache nor the
-// client ever sees padding that meant something only on the TLS hop.
 func StripPadding(m *dns.Msg) {
 	opt := m.IsEdns0()
 	if opt == nil {

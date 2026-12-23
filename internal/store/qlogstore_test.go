@@ -33,11 +33,6 @@ func smallPruneChunk(t *testing.T, n int64) {
 	t.Cleanup(func() { pruneChunk = prev })
 }
 
-// TestQueryLogPruneDeletesEveryChunk: retention pruning runs as a series of
-// bounded deletes rather than one statement, so it must keep going until the
-// expired rows are gone — a loop that stopped after the first chunk would
-// leave most of them behind, and rows the operator's retention says are gone
-// would still be in the log and in the search results.
 func TestQueryLogPruneDeletesEveryChunk(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -73,9 +68,6 @@ func TestQueryLogPruneDeletesEveryChunk(t *testing.T) {
 	})
 }
 
-// TestDeleteInChunksLoops pins the loop itself, which the driver tests above
-// cannot distinguish from a single unbounded DELETE: it keeps asking until a
-// pass comes back short, and sums what every pass removed.
 func TestDeleteInChunksLoops(t *testing.T) {
 	remaining := int64(25)
 	calls := 0
@@ -98,9 +90,6 @@ func TestDeleteInChunksLoops(t *testing.T) {
 	}
 }
 
-// TestDeleteInChunksReportsWhatItDeleted: a failure part-way through has
-// still deleted the earlier chunks, and the count has to say so rather than
-// claiming nothing happened.
 func TestDeleteInChunksReportsWhatItDeleted(t *testing.T) {
 	boom := errors.New("database is locked")
 	calls := 0
@@ -119,12 +108,6 @@ func TestDeleteInChunksReportsWhatItDeleted(t *testing.T) {
 	}
 }
 
-// TestQueryLogRoundTripsMatched: the entry that fired is stored with the
-// row, not merely computed for the live tail. `list_id` names the list, not
-// the line in it, so a stored row without this can't say which of a hundred
-// thousand entries matched — and a column the writer fills but the reader
-// drops is the same as no column at all, which is why both halves are
-// asserted here rather than just the INSERT succeeding.
 func TestQueryLogRoundTripsMatched(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()

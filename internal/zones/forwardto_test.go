@@ -19,10 +19,8 @@ func TestParseForwardTo(t *testing.T) {
 		{"a hostname is stored as written", "ns.corp.example", []zones.ForwardTarget{{Host: "ns.corp.example", Port: 53}}},
 		{"a bare IPv6 literal is the no-port form", "fd00::2", []zones.ForwardTarget{{Host: "fd00::2", Port: 53}}},
 		{"a bracketed IPv6 literal may carry a port", "[fd00::2]:5353", []zones.ForwardTarget{{Host: "fd00::2", Port: 5353}}},
-		// The brackets are how an address that carries a port is written, so
-		// an operator writes them out of habit and then deletes the port.
-		// Refusing that with "host must be an IP address or a domain name"
-		// sends them looking at the address, which is fine.
+		// The brackets are how an address that carries a port is written, so an
+		// operator writes them out of habit and then deletes the port.
 		{"a bracketed IPv6 literal without a port", "[fd00::2]", []zones.ForwardTarget{{Host: "fd00::2", Port: 53}}},
 		{
 			"several, in order",
@@ -61,13 +59,6 @@ func TestParseForwardToRejects(t *testing.T) {
 		{"port zero", "10.0.0.1:0", "port"},
 		{"port above the range", "10.0.0.1:70000", "port"},
 		{"a non-numeric port", "10.0.0.1:dns", "port"},
-		// These two exercise validPrimaryHost, and the list stops there
-		// because a third input would land on the same branch rather than a
-		// new one. This is where forward_to differs from notify_to, whose
-		// otherwise identical table skips a multi-word entry because its
-		// `key:` branch claims one first: there is no key branch here, so
-		// "a b" is simply a bare host to net.SplitHostPort — the no-port
-		// form — and reaches validPrimaryHost exactly as "a/b" does.
 		{"a host with a forbidden character", "a/b", "host"},
 		{"a host with an empty label", "a..b", "host"},
 	}
@@ -81,9 +72,6 @@ func TestParseForwardToRejects(t *testing.T) {
 			if !strings.Contains(err.Error(), tc.contains) {
 				t.Errorf("error %q does not mention %q", err, tc.contains)
 			}
-			// Validate is Parse's error alone; the two must never disagree
-			// about what is writable, or the API would accept a value the
-			// router then cannot parse.
 			if zones.ValidateForwardTo(tc.in) == nil {
 				t.Errorf("ValidateForwardTo(%q) accepted what ParseForwardTo rejected", tc.in)
 			}

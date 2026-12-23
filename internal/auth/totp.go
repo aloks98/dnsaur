@@ -18,17 +18,6 @@ const (
 )
 
 // verifyTOTPStep is totp.Validate with the matched time step reported back.
-//
-// The library's Validate answers yes or no across the whole skew window,
-// which is not enough to refuse a replay (RFC 6238 §5.2): a code minted for
-// step N stays valid through step N+1, so "has anyone logged in during this
-// step" would still let the same code through a second time. Trying each
-// step in the window on its own, with the library's skew turned off, names
-// the step the code actually belongs to — which is the thing that can be
-// recorded and refused.
-//
-// Highest step first, so a code that somehow matched two steps claims the
-// later one and cannot be replayed against the earlier.
 func verifyTOTPStep(secret, code string, now time.Time) (int64, bool) {
 	for delta := totpSkew; delta >= -totpSkew; delta-- {
 		at := now.Add(time.Duration(delta*totpPeriod) * time.Second)
@@ -50,17 +39,7 @@ func (s *Service) EnableTOTPStart(ctx context.Context, userID int64, username st
 	return key.Secret(), key.URL(), nil
 }
 
-// EnableTOTPConfirm turns the second factor on and logs every other session
-// out. keepSessionID is the token the caller is holding, which survives:
-// enabling TOTP is what someone does when they think their account may be
-// compromised, and it means nothing while the sessions minted before it
-// stay valid — but logging the user out of the tab they are working in
-// would be a bug rather than a safeguard.
-//
-// Deliberately no replay check on this code, unlike Login. The step counter
-// exists to protect authentication, and this endpoint already sits behind
-// an authenticated session: a replayed code here conveys no authority the
-// caller does not already hold.
+// EnableTOTPConfirm enables TOTP and revokes all sessions except keepSessionID.
 func (s *Service) EnableTOTPConfirm(ctx context.Context, userID int64, secret, code string, keepSessionID int64) error {
 	if _, ok := verifyTOTPStep(secret, code, s.Now()); !ok {
 		return fmt.Errorf("invalid totp code")

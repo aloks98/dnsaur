@@ -51,12 +51,8 @@ func TestSettingsGetPut(t *testing.T) {
 	}
 }
 
-// stats.retention_days shares a prefix with stats.watermark, which
-// GET /settings hides — the two must not be hidden together. One is the
-// rollup's own bookkeeping and no operator can edit it; the other is a
-// setting like any other, and a settings screen that cannot read it cannot
-// show what it is set to. Zero is refused: it would delete every bucket on
-// the next prune, leaving the dashboard permanently empty.
+// stats.retention_days shares a prefix with stats.watermark, which GET /settings
+// hides — the two must not be hidden together.
 func TestStatsRetentionIsEditableAndVisible(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)
@@ -87,11 +83,8 @@ func TestStatsRetentionIsEditableAndVisible(t *testing.T) {
 	}
 }
 
-// lists.refresh_hours is the one interval that becomes a time.Ticker, and 0
-// panics one. The setting is restart-required, so a stored 0 does not fail
-// the write that made it — it fails the next start, and the one after that,
-// until someone edits the row by hand. This is the end of it that can still
-// say no.
+// lists.refresh_hours is the one interval that becomes a time.Ticker, and 0 panics
+// one.
 func TestRefreshHoursRejectsZero(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)
@@ -156,9 +149,6 @@ func TestBlockingPauseResume(t *testing.T) {
 	}
 }
 
-// TestBlockingPauseRejectsBothIDs: a pause covers one scope. A body or query
-// naming a group *and* a client names none of them, and picking one would
-// pause something the caller never asked for.
 func TestBlockingPauseRejectsBothIDs(t *testing.T) {
 	srv, s, _ := testServer(t)
 	srv.deps.Engine = filter.NewEngine()
@@ -184,11 +174,6 @@ func TestBlockingPauseRejectsBothIDs(t *testing.T) {
 	}
 }
 
-// TestBlockingReportsTheEffectiveScope: a client's pause control reads one
-// number and has to know whose it is. A pause on the client's group shows up
-// on the client as scope "group" — its Resume would clear the client's own
-// pause, not the group's, so a control that could not tell them apart would
-// offer an action that does nothing.
 func TestBlockingReportsTheEffectiveScope(t *testing.T) {
 	srv, s, _ := testServer(t)
 	srv.deps.Engine = filter.NewEngine()
@@ -236,10 +221,6 @@ func TestBlockingReportsTheEffectiveScope(t *testing.T) {
 	}
 }
 
-// TestPausesAreNotAnEditableSetting: the pause state lives in a settings row
-// like the rollup watermark does, and gets the same treatment — hidden from
-// GET /settings and refused by PUT. blocking.mode and blocking.ttl share its
-// prefix and must stay readable.
 func TestPausesAreNotAnEditableSetting(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)
@@ -290,11 +271,7 @@ func TestPausesAreNotAnEditableSetting(t *testing.T) {
 	}
 }
 
-// A malformed upstreams value is refused at the moment it is saved. Before
-// this, editableSettings["upstreams"] was `TrimSpace(v) != ""`: the value
-// was stored, and the entry was silently dropped at the next restart — so
-// the typo surfaced as DNS being down, hours later, with nothing pointing
-// back at the edit that caused it.
+// A malformed upstreams value is refused at the moment it is saved.
 func TestSettingsPutRejectsMalformedUpstreams(t *testing.T) {
 	for _, tc := range []struct {
 		name, value, wantIn string
@@ -311,11 +288,6 @@ func TestSettingsPutRejectsMalformedUpstreams(t *testing.T) {
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("PUT /settings = %d, want 400", rec.Code)
 			}
-			// Decoded rather than matched against the raw body: the parser's
-			// messages quote the offending token (e.g. `missing "#name"`),
-			// and JSON escapes those quotes on the wire, so a raw
-			// strings.Contains on rec.Body would never see the unescaped
-			// substring back.
 			var got struct {
 				Error string `json:"error"`
 			}
@@ -352,9 +324,8 @@ type fakeResolverStatus struct {
 	reason string
 
 	dot, doh ProtocolStatus
-	// dnsListening is what App reports for "some socket is answering DNS",
-	// which readiness turns on. False by default, so every existing fixture
-	// keeps meaning "a server with no listeners behind it".
+	// dnsListening is what App reports for "some socket is answering DNS", which
+	// readiness turns on.
 	dnsListening bool
 
 	notAfter     time.Time
@@ -372,9 +343,6 @@ func (f *fakeResolverStatus) CertExpiry() (notAfter time.Time, expiringSoon, ok 
 
 func (f *fakeResolverStatus) DNSListening() bool { return f.dnsListening }
 
-// The downgrade is server state, and it is reported by its own endpoint —
-// not folded into GET /settings, whose response is a flat map of settings
-// and nothing else.
 func TestResolverStatusReportsTheDowngradeAndSettingsDoesNot(t *testing.T) {
 	fake := &fakeResolverStatus{active: true, reason: `upstream "tls://1.1.1.1:853": missing "#name"`}
 	srv, s, _ := testServer(t, func(d *Deps) { d.ResolverStatus = fake })
@@ -430,17 +398,11 @@ func TestResolverStatusWithoutAnAppAnswersFalse(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"encryption_downgraded":false`) {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
-	// A server with no App behind it has never loaded a certificate either
-	// — that is "no certificate loaded", not "expires soon", and must not
-	// be reported as a warning by being present with a zero time.
 	if strings.Contains(w.Body.String(), "certificate") {
 		t.Fatalf("no App behind the server, but response carries a certificate field: %s", w.Body.String())
 	}
 }
 
-// DoT and DoH fail independently — one bound, one refused for a privileged
-// port already in use — and the status endpoint has to say which is which
-// rather than collapsing both into a single "serving: false".
 func TestResolverStatusReportsServingPerProtocol(t *testing.T) {
 	fake := &fakeResolverStatus{
 		dot: ProtocolStatus{Enabled: true, Listening: true, Addr: "0.0.0.0:853"},
@@ -470,11 +432,6 @@ func TestResolverStatusReportsServingPerProtocol(t *testing.T) {
 	}
 }
 
-// The certificate object appears, with its expiry, exactly when a
-// certificate has actually loaded — and expiring_soon reflects what the
-// implementation behind ResolverStatus decided, which is the 14-day
-// threshold's job (proven directly against internal/app in
-// TestCertExpiryWarnsInsideTheThresholdNotOutsideIt, serve_test.go).
 func TestResolverStatusReportsCertificateExpiry(t *testing.T) {
 	t.Run("a certificate that has loaded reports its expiry", func(t *testing.T) {
 		cert, _ := certtest.ForWithExpiry(t, "dot.test", time.Now().Add(10*24*time.Hour))
@@ -537,13 +494,6 @@ func putSetting(t *testing.T, ts *zoneTestServer, key, value string) *httptest.R
 		`{"key":`+strconv.Quote(key)+`,"value":`+strconv.Quote(value)+`}`)
 }
 
-// settingsErr decodes rec's error field rather than substring-matching the
-// raw body — errJSON JSON-encodes the message, so quotes and paths in it
-// are escaped on the wire and a raw match on rec.Body would never see the
-// unescaped substring back. E1 lost time to exactly that.
-// POST /backup is the one write that produces a file rather than a row, so
-// the answer has to name the file: copying it off the box is the operator's
-// next step and nothing else tells them where it went.
 func TestBackupNamesTheFileItWrote(t *testing.T) {
 	dir := t.TempDir()
 	srv, s, _ := testServer(t, func(d *Deps) { d.DataDir = dir })
@@ -575,11 +525,7 @@ func TestBackupNamesTheFileItWrote(t *testing.T) {
 	}
 }
 
-// The postgres answer. A wrapper rather than a real postgres store because
-// what is under test here is the mapping — store.ErrNoBackup has to become
-// the 409 that names pg_dump, not the 503 every other store failure becomes
-// — and internal/store's TestBackupPostgresRefused already pins that a real
-// postgres store is what produces it.
+// The postgres answer.
 type noBackupStore struct{ store.Store }
 
 func (noBackupStore) Backup(context.Context, string) (string, int64, error) {
@@ -610,11 +556,6 @@ func settingsErr(t *testing.T, rec *httptest.ResponseRecorder) string {
 	return got.Error
 }
 
-// TestSettingsServeDoTAndDoH covers the six serve.* keys added for encrypted
-// serving: per-key validation (booleans, listen addresses, absolute paths)
-// and the cross-field check that a per-key validator cannot express —
-// enabling a protocol is only coherent once a certificate and key are
-// already saved, readable, and load as a pair.
 func TestSettingsServeDoTAndDoH(t *testing.T) {
 	t.Run("enabling with no certificate names both settings", func(t *testing.T) {
 		ts := newTestServer(t)
@@ -677,10 +618,6 @@ func TestSettingsServeDoTAndDoH(t *testing.T) {
 		}
 	})
 
-	// The per-key grammars, each at the edge that used to get through.
-	// Every existing case above is a *cross-field* rejection; nothing
-	// exercised the single-value validators at their boundaries, which is
-	// how ":0" came to be accepted.
 	t.Run("per-key grammar rejections", func(t *testing.T) {
 		for _, tc := range []struct {
 			name  string
@@ -700,10 +637,6 @@ func TestSettingsServeDoTAndDoH(t *testing.T) {
 			{"enabled yes", "serve.dot.enabled", "yes", http.StatusBadRequest},
 			{"enabled 1", "serve.doh.enabled", "1", http.StatusBadRequest},
 			{"enabled True", "serve.dot.enabled", "True", http.StatusBadRequest},
-			// A relative certificate path resolves against whatever the
-			// process's working directory happens to be, which is not
-			// something an operator can reason about from the settings
-			// screen.
 			{"relative cert path", "serve.tls.cert", "certs/fullchain.pem", http.StatusBadRequest},
 			{"relative key path", "serve.tls.key", "./privkey.pem", http.StatusBadRequest},
 		} {
@@ -716,12 +649,6 @@ func TestSettingsServeDoTAndDoH(t *testing.T) {
 		}
 	})
 
-	// Spec §6 lists "no certificate is configured" as knowable at save
-	// time and therefore rejectable. Blanking half the keypair while a
-	// protocol is live used to return 204, and the next reconcile then
-	// stopped the running listener and failed to restart it with
-	// "certificate: stat : no such file or directory" — an error naming an
-	// empty path, for a save the API had just accepted.
 	t.Run("clearing a certificate path under a live protocol is refused", func(t *testing.T) {
 		for _, proto := range []string{"serve.dot.enabled", "serve.doh.enabled"} {
 			t.Run(proto, func(t *testing.T) {
@@ -744,9 +671,6 @@ func TestSettingsServeDoTAndDoH(t *testing.T) {
 					t.Errorf("PUT serve.tls.key=\"\" = %d (%s), want 400 while %s is true", rec.Code, rec.Body.String(), proto)
 				}
 
-				// Turning the protocol off first is the supported way out,
-				// and it must still work — otherwise the certificate can
-				// never be removed at all.
 				if rec := putSetting(t, ts, proto, "false"); rec.Code != http.StatusNoContent {
 					t.Fatalf("PUT %s=false = %d (%s)", proto, rec.Code, rec.Body.String())
 				}
@@ -786,11 +710,6 @@ func TestSettingsServeDoTAndDoH(t *testing.T) {
 		}
 	})
 
-	// The permissions case from spec §4: certbot writes privkey.pem
-	// 0600 root:root, and dnsaur may run without permission to read it.
-	// That is exactly when disabling has to keep working — reading the
-	// key to validate a disable would turn "the certificate broke" into
-	// "and now I can't even turn it off".
 	t.Run("disabling never requires a certificate, even an unreadable one", func(t *testing.T) {
 		if os.Geteuid() == 0 {
 			t.Skip("running as root, which can read a 0000 file")
@@ -818,17 +737,6 @@ func TestSettingsServeDoTAndDoH(t *testing.T) {
 	})
 }
 
-// TestReadyz covers readiness, which is a different question from liveness
-// and needs a different answer.
-//
-// /health says the process is up, which is what a container runtime asks
-// before restarting it, and it must stay cheap and always-200 for that.
-// /readyz says this instance can actually do its job: the store answers,
-// and something is bound to serve DNS. A load balancer pointed at /health
-// keeps sending queries to a process that is up and resolving nothing.
-//
-// Unauthenticated, like /health: a probe has no credentials to present, and
-// the answer discloses only whether this instance is usable.
 func TestReadyz(t *testing.T) {
 	t.Run("no DNS listener", func(t *testing.T) {
 		srv, _, _ := testServer(t)
@@ -866,9 +774,7 @@ func TestReadyz(t *testing.T) {
 		if w := doReq(t, h, "GET", "/api/v1/readyz", "", nil); w.Code != http.StatusOK {
 			t.Fatalf("readyz before closing the store = %d %s, want 200", w.Code, w.Body.String())
 		}
-		// The real store, closed — not a fake that returns an error. What
-		// readiness has to detect is a database that has gone away under a
-		// process that is otherwise fine.
+		// The real store, closed — not a fake that returns an error.
 		if err := s.Close(); err != nil {
 			t.Fatal(err)
 		}
@@ -883,9 +789,6 @@ func TestReadyz(t *testing.T) {
 		}
 	})
 
-	// /health is the liveness half and must keep answering 200 regardless:
-	// a process that cannot serve is still a process that should not be
-	// killed and restarted in a loop.
 	t.Run("health stays up", func(t *testing.T) {
 		srv, _, _ := testServer(t)
 		if w := doReq(t, srv.Handler(), "GET", "/api/v1/health", "", nil); w.Code != http.StatusOK {
@@ -894,14 +797,6 @@ func TestReadyz(t *testing.T) {
 	})
 }
 
-// TestSettingsPutMap covers the multi-key form of PUT /settings.
-//
-// One key per request made every dependent change a sequence the client had
-// to get right — the dashboard carries a five-phase dispatch table for it
-// (SAVE_PHASES in web/src/pages/settings.tsx) — and every save a burst of
-// round trips that each bumped the config version, so a save of six fields
-// reconfigured the running server six times. A map is one request, one
-// validation pass, one write and one bump.
 func TestSettingsPutMap(t *testing.T) {
 	t.Run("several keys at once, one config version bump", func(t *testing.T) {
 		srv, s, _ := testServer(t)
@@ -956,10 +851,7 @@ func TestSettingsPutMap(t *testing.T) {
 			if got := settingsErr(t, w); !strings.Contains(got, tc.wantIn) {
 				t.Errorf("%s: error %q does not name %s", tc.name, got, tc.wantIn)
 			}
-			// The good key in the same body must not have landed. A partial
-			// apply is the worst outcome here: the caller is told the
-			// request failed and the server is in a state neither of them
-			// asked for.
+			// The good key in the same body must not have landed.
 			if got, _, _ := s.Settings().Get(t.Context(), "blocking.mode"); got != "null-ip" {
 				t.Fatalf("%s: blocking.mode is %q — a rejected map wrote part of itself", tc.name, got)
 			}
@@ -981,10 +873,8 @@ func TestSettingsPutMap(t *testing.T) {
 		cert, _ := certtest.For(t, "dns.example.test")
 		certPath, keyPath := writeKeypair(t, dir, "c", cert)
 
-		// Turning DoT on is only valid against a stored certificate pair, and
-		// the pair is only checked once both halves are present. Sent one at a
-		// time this needs three ordered requests; in one map the handler
-		// applies the same order itself.
+		// Turning DoT on is only valid against a stored certificate pair, and the
+		// pair is only checked once both halves are present.
 		body := `{"serve.dot.enabled":"true","serve.tls.cert":` + strconv.Quote(certPath) +
 			`,"serve.tls.key":` + strconv.Quote(keyPath) + `,"serve.dot.listen":"0.0.0.0:8853"}`
 		if w := doReq(t, h, "PUT", "/api/v1/settings", body, cookie); w.Code != 204 {
@@ -994,9 +884,6 @@ func TestSettingsPutMap(t *testing.T) {
 			t.Errorf("serve.dot.enabled = %q, want true", got)
 		}
 
-		// And the other direction: clearing the paths is refused while a
-		// protocol is enabled, unless the disable travels with them — which
-		// is the phase order read backwards.
 		clear := `{"serve.tls.cert":"","serve.tls.key":""}`
 		if w := doReq(t, h, "PUT", "/api/v1/settings", clear, cookie); w.Code != 400 {
 			t.Errorf("clearing the certificate under an enabled protocol = %d, want 400", w.Code)
@@ -1036,9 +923,6 @@ func TestSettingsPutMap(t *testing.T) {
 		if got, _, _ := s.Settings().Get(t.Context(), "blocking.mode"); got != "nxdomain" {
 			t.Fatalf("blocking.mode = %q", got)
 		}
-		// {"key": ...} with no value is still the single-key shape, so the
-		// answer stays a complaint about the value rather than "no such
-		// setting: key".
 		w := doReq(t, h, "PUT", "/api/v1/settings", `{"key":"blocking.ttl"}`, cookie)
 		if w.Code != 400 || !strings.Contains(settingsErr(t, w), "blocking.ttl") {
 			t.Errorf(`{"key":"blocking.ttl"} = %d %s, want 400 naming blocking.ttl`, w.Code, w.Body.String())
@@ -1059,17 +943,6 @@ func TestSettingsPutMap(t *testing.T) {
 	})
 }
 
-// TestDHCPSettings pins §4.2's four editable DHCP keys and the two the
-// renderer owns.
-//
-// The floors are not taste. A lease measured in seconds has every client on
-// the segment renewing continuously, and a poll per second is a hundred
-// commands a minute at the engine for no new information — both are values
-// an operator types once and lives with, so the refusal has to happen at the
-// save. dhcp.ha_primary and dhcp.ha_standby are the pair the main's renderer
-// chose: editing either would tell one box it is in a pair the other has
-// never heard of, so they are invisible on the way out and refused on the
-// way in, exactly as the rollup watermark and the sync bookkeeping are.
 func TestDHCPSettings(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)

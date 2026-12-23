@@ -27,9 +27,7 @@ export function useAddClient() {
   });
 }
 
-// No update hook: the Groups & Clients screen has no edit affordance for a
-// client — a matcher is DB-unique and a group change is a delete-and-re-add
-// — so PUT /clients/{id} has no caller. See docs/ui-contract.md §6.
+// Editing a matcher requires deleting and recreating the client.
 export function useDeleteClient() {
   const qc = useQueryClient();
   return useMutation({

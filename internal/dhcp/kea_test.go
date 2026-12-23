@@ -252,9 +252,8 @@ func TestStatusParsesHA(t *testing.T) {
 	if ha == nil {
 		t.Fatal("Status reported no HA, want the hook's block")
 	}
-	// RemoteName is the partner's own name for itself, which is what the
-	// status line says it is paired with. Re-deriving it from the pair this
-	// box rendered would name who it meant to be talking to.
+	// RemoteName is the partner's own name for itself, which is what the status line
+	// says it is paired with.
 	want := dhcp.HAStatus{
 		Mode: "hot-standby", LocalState: "waiting",
 		RemoteName: "replica", RemoteState: "syncing",
@@ -265,9 +264,6 @@ func TestStatusParsesHA(t *testing.T) {
 	}
 }
 
-// TestStatusWithoutARemoteName: an engine whose status-get carries no
-// server-name for the partner is not a broken pair, it is one fewer word on
-// a status line — so it parses, with the name empty.
 func TestStatusWithoutARemoteName(t *testing.T) {
 	srv := keatest.NewServer(t)
 	srv.Handle("status-get", func(json.RawMessage) dhcp.Response {
@@ -372,9 +368,8 @@ func TestUnreachableSocketIsNamed(t *testing.T) {
 	}
 }
 
-// hangUntilGivesUp runs one command against an engine that never answers and
-// returns how long the client took to give up. A client that never gives up
-// fails here, rather than blocking until the package's own timeout.
+// hangUntilGivesUp runs one command against an engine that never answers and returns
+// how long the client took to give up.
 func hangUntilGivesUp(ctx context.Context, t *testing.T, socket string, guard time.Duration) (time.Duration, error) {
 	t.Helper()
 	done := make(chan error, 1)

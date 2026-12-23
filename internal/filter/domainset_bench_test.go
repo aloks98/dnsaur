@@ -6,10 +6,6 @@ import (
 	"testing"
 )
 
-// A synthetic stand-in for a large aggregate blocklist: a million lines of the
-// shapes those lists are made of — deep per-host names, a long tail of CDN
-// hosts under a few thousand shared parents, and bare two-label domains.
-// Duplicates are part of the shape, so the set ends up smaller than the input.
 const benchLines = 1_000_000
 
 func benchDomains() []string {
@@ -45,10 +41,6 @@ func totalAlloc() uint64 {
 	return m.TotalAlloc
 }
 
-// BenchmarkDomainSetBuild reports what a full-size list costs in memory rather
-// than in time: what the compiled set holds, and what building it churned
-// through — the second matters because a refresh keeps the outgoing set live
-// while it compiles the new one. Run with -benchtime=1x.
 func BenchmarkDomainSetBuild(b *testing.B) {
 	doms := benchDomains()
 	var heap, alloc, entries float64
@@ -73,10 +65,6 @@ var (
 	sinkOK      bool
 )
 
-// BenchmarkDomainSetMatch covers the three outcomes with different costs: an
-// entry hit on the first probe, a subdomain hit that walks up to its entry,
-// and a miss that walks the whole name. A query pays this once per set, over
-// `2 + len(lists)` sets, so the allocation count is the number to watch.
 func BenchmarkDomainSetMatch(b *testing.B) {
 	s := NewDomainSet()
 	for _, d := range benchDomains() {

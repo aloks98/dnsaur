@@ -16,34 +16,19 @@ import (
 	"github.com/miekg/dns"
 )
 
-// The scheduler's tests never sleep. Every one of them drives the fixture's
-// clock and then asks the scheduler to make a pass, so what is asserted is
-// what it *decided* — whether a transfer happened at that instant, and how
-// many times the primary was actually asked.
-//
-// The primary is the real one from transfer_test.go, so a pass that decides a
-// zone is due goes all the way out over TCP and back. That is what makes the
-// request count a trustworthy assertion: it counts AXFRs that arrived at
-// another server, not calls to a stub.
+// The scheduler's tests never sleep.
 
 const (
 	// primaryRetry is the retry in the SOA primaryZoneRRs serves, in seconds.
-	// It differs from primaryRefresh (900) precisely so a test can tell which
-	// of the two the scheduler used.
 	primaryRetry = 300
 	// scheduleFloor mirrors the unexported minInterval in refresh.go: no
 	// zone is polled faster than this whatever its SOA asks for.
 	scheduleFloor = 60 * time.Second
 )
 
-// refresher builds a scheduler over the fixture's store and clock, with both
-// workers wired — the Transferrer a secondary is pulled with and the
-// StubFetcher a stub is, which is the shape App.New builds.
-//
-// The jitter is pinned to the far end of the spread rather than left random:
-// a test that only passes because the random delay happened to be small is
-// not testing anything, and this way any spread applied where none was meant
-// is the difference between "transferred" and "did not".
+// refresher builds a scheduler over the fixture's store and clock, with both workers
+// wired — the Transferrer a secondary is pulled with and the StubFetcher a stub is,
+// which is the shape App.New builds.
 func (f *transferFixture) refresher(opts ...zones.RefreshOption) *zones.Refresher {
 	opts = append([]zones.RefreshOption{
 		zones.WithRefreshNow(func() time.Time { return f.now }),
@@ -85,9 +70,8 @@ func (f *transferFixture) updateZone(t *testing.T, mutate func(z *store.Zone)) {
 	}
 }
 
-// A secondary that has never transferred is answering SERVFAIL to everything
-// it is asked. It is the one state with nothing to lose by transferring at
-// once, and the scheduler must not make it wait for anything.
+// A secondary that has never transferred is answering SERVFAIL to everything it is
+// asked.
 func TestSchedulerTransfersAZoneThatHasNeverTransferred(t *testing.T) {
 	primary := startTestPrimary(t, transferApex, primaryZoneRRs(t))
 	f := newTransferFixture(t, primary.addr, 0)
@@ -144,18 +128,8 @@ func TestSchedulerWaitsOutTheSOARefresh(t *testing.T) {
 	}
 }
 
-// RFC 1034 §4.3.5's refresh timer is "check to see if the zone has been
-// updated" — an SOA query, and a transfer only if the serial says so. The
-// schedule used to transfer unconditionally, which on a default soa_refresh
-// meant a whole zone on the wire, a record diff, a whole-store snapshot
-// rebuild and a NOTIFY pass every fifteen minutes, per secondary, for a zone
-// nobody had touched.
-//
-// The primary here is a dnsaur one (newXFRFixture with the resolving
-// pipeline), because a probe is an ordinary SOA query and a fake that only
-// speaks AXFR cannot answer one. It loses a record *without* moving its
-// serial, which is what makes "did it transfer" observable rather than
-// inferred: a refresh that pulled the zone would carry the loss across.
+// RFC 1034 §4.3.5's refresh timer is "check to see if the zone has been updated" —
+// an SOA query, and a transfer only if the serial says so.
 func TestAScheduledRefreshOfAnUnchangedZoneDoesNotTransfer(t *testing.T) {
 	ctx := context.Background()
 	primary := newXFRFixture(t, loopbackPrimaryZone("127.0.0.0/8"), loopbackRecords(), withResolvingPipeline())
@@ -186,10 +160,8 @@ func TestAScheduledRefreshOfAnUnchangedZoneDoesNotTransfer(t *testing.T) {
 	f.refreshDue(t, ref)
 
 	z := f.zone(t)
-	// A successful check restarts both timers: RFC 1034 §4.3.5 does that when
-	// the primary *answers*, not only when it answers with something new. A
-	// secondary that probed successfully and stamped nothing would expire on
-	// schedule with its primary reachable the whole time.
+	// A successful check restarts both timers: RFC 1034 §4.3.5 does that when the
+	// primary *answers*, not only when it answers with something new.
 	if z.RefreshedAt != f.now.UnixMilli() {
 		t.Errorf("refreshed_at = %d, want %d: a successful check is a refresh", z.RefreshedAt, f.now.UnixMilli())
 	}
@@ -225,15 +197,7 @@ func primaryRecord(t *testing.T, f *xfrFixture, name string) store.ZoneRecord {
 	return store.ZoneRecord{}
 }
 
-// A probe that fails must not fail the attempt. The probe is one UDP exchange
-// and the transfer is TCP, so a primary — or a middlebox — that answers one
-// and not the other is an ordinary misconfiguration, and of the two ways to be
-// wrong about it, an AXFR nobody needed costs bandwidth while an attempt
-// abandoned over a probe leaves a secondary stale and then expired with its
-// primary answering the whole time.
-//
-// startTestPrimary is exactly that shape: it serves AXFR over TCP and listens
-// on no UDP port at all, so every probe against it fails.
+// A probe that fails must not fail the attempt.
 func TestAScheduledRefreshTransfersWhenTheProbeFails(t *testing.T) {
 	primary := startTestPrimary(t, transferApex, primaryZoneRRs(t))
 	f := newTransferFixture(t, primary.addr, 0)
@@ -258,13 +222,6 @@ func TestAScheduledRefreshTransfersWhenTheProbeFails(t *testing.T) {
 	}
 }
 
-// An SOA whose expire is below its refresh takes the secondary dark on a
-// schedule: expires_at lands before the next attempt is even due, so the zone
-// SERVFAILs everything in between with nothing wrong anywhere. The schedule
-// is the SOA's, but it is not obliged to honour a value that means "stop
-// answering and do not check" — so the attempt happens at half the expiry
-// instead, and the operator is told once which of their two numbers this
-// server is not following.
 func TestSchedulerPollsAheadOfAnExpiryBelowTheRefresh(t *testing.T) {
 	logs := captureLogs(t)
 	const (
@@ -314,11 +271,6 @@ func TestSchedulerPollsAheadOfAnExpiryBelowTheRefresh(t *testing.T) {
 	}
 }
 
-// A manual refresh waits for a transfer already in flight, which is what a
-// person who pressed the button meant — but the button is an HTTP request, and
-// a request that has gone away must not leave its handler parked on a lock
-// behind a primary that has stopped talking. The same wait is what a NOTIFY's
-// own work takes, under a context that ends when the server stops.
 func TestAManualRefreshStopsWaitingWhenItsCallerDoes(t *testing.T) {
 	hold := newOneShotHold()
 	defer hold.free()
@@ -349,11 +301,6 @@ func TestAManualRefreshStopsWaitingWhenItsCallerDoes(t *testing.T) {
 	hold.free()
 }
 
-// A transfer that runs out of its own time is the primary's failure and has to
-// be recorded as one: a zone whose transfers all time out would otherwise show
-// a clean last_error and no back-off, and an operator would have nothing to
-// read. It is only a shutdown that is not counted — see the test above, which
-// is the case this must not swallow.
 func TestATransferThatRunsOutOfTimeIsCountedAsAFailure(t *testing.T) {
 	hold := newOneShotHold()
 	defer hold.free()
@@ -444,10 +391,6 @@ func TestSchedulerRetriesAFailureOnTheRetryNotTheRefresh(t *testing.T) {
 	}
 }
 
-// zeroTimerZoneRRs is the same zone with an SOA asking to be refreshed and
-// retried every 0 seconds. expire and the SOA's own TTL stay valid, because
-// Transfer refuses a zero in either of those and this test is about the two
-// timers it does not.
 func zeroTimerZoneRRs(t *testing.T) []dns.RR {
 	t.Helper()
 	soa := mustRR(t, fmt.Sprintf("%s. 900 IN SOA ns1.%s. hostadmin.%s. %d 0 0 %d 900",
@@ -457,9 +400,7 @@ func zeroTimerZoneRRs(t *testing.T) []dns.RR {
 	return rrs
 }
 
-// A refresh of 0 is a busy loop against someone else's server. The value is
-// stored as the primary sent it — it is the primary's SOA — and clamped where
-// it is used.
+// A refresh of 0 is a busy loop against someone else's server.
 func TestSchedulerClampsARefreshOfZero(t *testing.T) {
 	primary := startTestPrimary(t, transferApex, zeroTimerZoneRRs(t))
 	f := newTransferFixture(t, primary.addr, 0)
@@ -509,9 +450,7 @@ func TestSchedulerClampsARetryOfZero(t *testing.T) {
 	}
 }
 
-// Only a secondary is pulled from anywhere. A primary zone is authored on
-// this server, and a disabled zone answers nothing, so transferring either
-// would be load on someone else's server for no benefit.
+// Only a secondary is pulled from anywhere.
 func TestSchedulerLeavesPrimaryAndDisabledZonesAlone(t *testing.T) {
 	primary := startTestPrimary(t, transferApex, primaryZoneRRs(t))
 	f := newTransferFixture(t, primary.addr, 0)
@@ -544,13 +483,8 @@ func TestSchedulerLeavesPrimaryAndDisabledZonesAlone(t *testing.T) {
 	}
 }
 
-// gate returns a function that blocks every caller until n of them have
-// called it, or until timeout, whichever comes first.
-//
-// The timeout is what makes it usable as a *test* for serialisation rather
-// than a deadlock: when the code under test is correct the callers arrive one
-// at a time, so each pays the timeout once and moves on. When it is not, they
-// all arrive together and it opens immediately.
+// gate returns a function that blocks every caller until n of them have called it,
+// or until timeout, whichever comes first.
 func gate(n int, timeout time.Duration) func() {
 	var mu sync.Mutex
 	arrived := 0
@@ -571,16 +505,9 @@ func gate(n int, timeout time.Duration) func() {
 	}
 }
 
-// gatedZoneStore holds every caller at the exact point the overlap bug needs
-// them to overlap — just after each has read the zone's current records and
-// before any of them has written — and counts how many were ever held there
-// at once. Everything else is the real store.
 type gatedZoneStore struct {
 	store.ZoneStore
-	hold func()
-	// holdList, when set, runs after the whole-zone list read a scheduling
-	// pass starts with — the seam between "the pass decided what to do" and
-	// "the transfer did it".
+	hold     func()
 	holdList func()
 
 	mu       sync.Mutex
@@ -615,17 +542,6 @@ func (g *gatedZoneStore) overlapped() int {
 	return g.peak
 }
 
-// Two transfers of one zone must never overlap.
-//
-// Each one reads the zone's records, diffs what arrived against that
-// snapshot, and installs the result. Run concurrently, the second one's
-// snapshot predates the first one's commit, so every row the first added is
-// missing from it and gets added a second time — and zone_records has no
-// uniqueness constraint that would refuse the duplicate. The zone would then
-// answer every name twice over.
-//
-// The store is wrapped rather than the timing being left to chance: without
-// the per-zone lock this fails every run, not one run in ten.
 func TestConcurrentRefreshesOfOneZoneDoNotDuplicateItsRecords(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, driver string) {
 		primary := startTestPrimary(t, transferApex, primaryZoneRRs(t))
@@ -671,9 +587,8 @@ func TestConcurrentRefreshesOfOneZoneDoNotDuplicateItsRecords(t *testing.T) {
 	})
 }
 
-// oneShotHold blocks the first caller until the test releases it and lets
-// every later one straight through. It is how a test gets inside a transfer
-// that is already running, at a point of its choosing, without timing.
+// oneShotHold blocks the first caller until the test releases it and lets every
+// later one straight through.
 type oneShotHold struct {
 	held    chan struct{}
 	release chan struct{}
@@ -706,10 +621,8 @@ func (h *oneShotHold) wait(t *testing.T, what string) {
 	}
 }
 
-// A transfer takes as long as the zone takes to arrive, and the row it writes
-// back carries every column. An operator who disables a secondary, or
-// repoints it, while one is in flight must not have that edit undone by the
-// transfer landing on top of it.
+// A transfer takes as long as the zone takes to arrive, and the row it writes back
+// carries every column.
 func TestAnEditMadeDuringATransferSurvivesTheInstall(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, driver string) {
 		primary := startTestPrimary(t, transferApex, primaryZoneRRs(t))
@@ -757,10 +670,7 @@ func TestAnEditMadeDuringATransferSurvivesTheInstall(t *testing.T) {
 	})
 }
 
-// The destructive corner of the same window. Transfer refuses to install into
-// anything but a secondary, but it checks that before contacting anyone — so
-// a zone made a primary while the transfer was in flight would be overwritten
-// by data this server is now supposed to be the author of.
+// The destructive corner of the same window.
 func TestAZoneRetypedDuringATransferIsNotOverwritten(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, driver string) {
 		primary := startTestPrimary(t, transferApex, primaryZoneRRs(t))
@@ -805,9 +715,6 @@ func TestAZoneRetypedDuringATransferIsNotOverwritten(t *testing.T) {
 	})
 }
 
-// The same hazard one step earlier: what a transfer *does* — which primary it
-// contacts — must be what the zone row says when the transfer starts, not what
-// it said when the pass read the list.
 func TestAScheduledTransferReadsTheZoneAgainBeforeContactingAnyone(t *testing.T) {
 	first := startTestPrimary(t, transferApex, primaryZoneRRs(t))
 	second := startTestPrimary(t, transferApex, primaryZoneRRs(t))
@@ -841,10 +748,7 @@ func TestAScheduledTransferReadsTheZoneAgainBeforeContactingAnyone(t *testing.T)
 	}
 }
 
-// A transfer cut short because the process is stopping is not the zone's
-// failure. Counted as one it would log an error on every shutdown and install
-// a retry back-off into a process that no longer exists — and the next start
-// would then be *later* than it needed to be for having been restarted.
+// A transfer cut short because the process is stopping is not the zone's failure.
 func TestATransferCutShortByShutdownIsNotCountedAsAFailure(t *testing.T) {
 	hold := newOneShotHold()
 	defer hold.free()
@@ -897,11 +801,6 @@ func zoneRRsFor(t *testing.T, apex string) []dns.RR {
 }
 
 // The lock is per zone, and that is not an implementation detail.
-//
-// One lock for every zone would be simpler and would fix the duplication just
-// as well — and it would also put every secondary this server holds behind
-// whichever one is currently waiting out a dead primary's dial timeout. Two
-// zones with nothing in common must transfer at the same time.
 func TestTwoZonesTransferConcurrently(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, driver string) {
 		const otherApex = "other.e412.in"
@@ -918,9 +817,8 @@ func TestTwoZonesTransferConcurrently(t *testing.T) {
 			t.Fatalf("AddZone: %v", err)
 		}
 
-		// Each zone's transfer is held after reading its records until the other
-		// one gets there too. Serialised, neither ever sees the other and the
-		// gate can only time out.
+		// Each zone's transfer is held after reading its records until the other one
+		// gets there too.
 		zs := &gatedZoneStore{ZoneStore: f.st.Zones(), hold: gate(2, 5*time.Second)}
 		tr := zones.NewTransferrer(zs, f.st.TSIGKeys(),
 			zones.WithTransferNow(func() time.Time { return f.now }),
@@ -942,9 +840,6 @@ func TestTwoZonesTransferConcurrently(t *testing.T) {
 	})
 }
 
-// Startup, the polite half: a zone that fell due while this process was down
-// but is still serving valid data waits its turn in a spread rather than
-// joining a herd of every other secondary at second zero.
 func TestSchedulerSpreadsZonesThatFellDueWhileTheProcessWasDown(t *testing.T) {
 	primary := startTestPrimary(t, transferApex, primaryZoneRRs(t))
 	f := newTransferFixture(t, primary.addr, 0)
@@ -974,9 +869,6 @@ func TestSchedulerSpreadsZonesThatFellDueWhileTheProcessWasDown(t *testing.T) {
 	}
 }
 
-// Startup, the other half: a zone that is answering nothing has nothing to
-// lose by transferring at once and a minute of downtime to lose by waiting,
-// so the spread does not apply to it.
 func TestSchedulerDoesNotSpreadAZoneThatIsAnsweringNothing(t *testing.T) {
 	primary := startTestPrimary(t, transferApex, primaryZoneRRs(t))
 	f := newTransferFixture(t, primary.addr, 0)
@@ -1017,8 +909,6 @@ func TestTheStartupSpreadNeverOutlastsTheZone(t *testing.T) {
 }
 
 // Expiry stops the zone answering; it does not stop the scheduler trying.
-// The data is already unserved, so giving up protects nothing, and the point
-// of retrying is that the zone comes back on its own when the primary does.
 func TestSchedulerKeepsRetryingAnExpiredZone(t *testing.T) {
 	var refusing atomic.Bool
 	primary := startTestPrimary(t, transferApex, primaryZoneRRs(t), withRcodeFn(func() int {
@@ -1060,9 +950,8 @@ func TestSchedulerKeepsRetryingAnExpiredZone(t *testing.T) {
 	}
 }
 
-// captureLogs redirects the default logger for the duration of one test and
-// returns a reader over what was written. Records arrive from the scheduler's
-// workers, so it is locked.
+// captureLogs redirects the default logger for the duration of one test and returns
+// a reader over what was written.
 func captureLogs(t *testing.T) func() []slog.Record {
 	t.Helper()
 	h := &recordingHandler{}
@@ -1105,9 +994,7 @@ func countAtLeast(recs []slog.Record, level slog.Level) int {
 	return n
 }
 
-// A primary that is down for a week is one event, not one per retry. The
-// first failure is loud, the rest are debug, and one is promoted back to
-// loud every hour so a long outage stays visible.
+// A primary that is down for a week is one event, not one per retry.
 func TestAFailingZoneIsNotLoggedOncePerAttempt(t *testing.T) {
 	primary := startTestPrimary(t, transferApex, primaryZoneRRs(t), withRcode(dns.RcodeRefused))
 	f := newTransferFixture(t, primary.addr, 0)
@@ -1140,11 +1027,7 @@ func TestAFailingZoneIsNotLoggedOncePerAttempt(t *testing.T) {
 	}
 }
 
-// Run is what app.go starts. It transfers what is already due before its
-// first tick — a scheduler that waited a tick to notice work that was due
-// when it started would leave a restarted server answering nothing for no
-// reason — and it stops when its context is cancelled, which is what makes
-// App.Shutdown terminate.
+// Run is what app.go starts.
 func TestRunTransfersAtStartupAndStopsOnCancel(t *testing.T) {
 	arrived := make(chan struct{}, 1)
 	primary := startTestPrimary(t, transferApex, primaryZoneRRs(t), withHold(func() {
@@ -1178,16 +1061,8 @@ func TestRunTransfersAtStartupAndStopsOnCancel(t *testing.T) {
 	}
 }
 
-// gatedNoteStore holds just before whichever write records a transfer's
-// outcome, so a test can get between the moment that outcome is decided and
-// the moment it lands.
-//
-// Both candidate writes are gated, deliberately. NoteTransferAttempt is the
-// one that should be used; UpdateZone is the whole-row write it must not be
-// folded into, and gating that one too is what makes the test fail with the
-// revert it is about rather than with "the hold was never reached". Only the
-// Refresher is given this wrapper — the test's own edits go straight to the
-// store underneath, so they are never held by it.
+// gatedNoteStore holds just before whichever write records a transfer's outcome, so
+// a test can get between the moment that outcome is decided and the moment it lands.
 type gatedNoteStore struct {
 	store.ZoneStore
 	hold func()
@@ -1203,11 +1078,6 @@ func (g *gatedNoteStore) UpdateZone(ctx context.Context, z store.Zone) error {
 	return g.ZoneStore.UpdateZone(ctx, z)
 }
 
-// A failure used to leave no trace in the database at all: refreshed_at is
-// the last transfer that *worked*, and everything the scheduler knew about
-// one that did not was in memory. So a zone whose primary had been refusing
-// connections for a week came back from a restart looking healthy until its
-// next attempt landed, up to a retry interval later.
 func TestAFailedTransferRecordsWhyItFailed(t *testing.T) {
 	// A port nothing is listening on: the dial is refused rather than timing
 	// out, so the failure is immediate and its text is the resolver's own.
@@ -1231,9 +1101,6 @@ func TestAFailedTransferRecordsWhyItFailed(t *testing.T) {
 	}
 }
 
-// The other half, and the one that keeps the column from becoming a permanent
-// tombstone of a problem that was fixed weeks ago: empty means "the last
-// attempt succeeded".
 func TestASuccessfulTransferClearsTheRecordedError(t *testing.T) {
 	f := newTransferFixture(t, deadPort(t), 0)
 	f.refreshDue(t, f.refresher())
@@ -1259,17 +1126,7 @@ func TestASuccessfulTransferClearsTheRecordedError(t *testing.T) {
 	}
 }
 
-// The trap this column had to be designed around. Every other write to the
-// zones table binds the row entire, and the transfer install already had to
-// be fixed once for reverting an operator's edit made while it was in flight
-// (TestAnEditMadeDuringATransferSurvivesTheInstall). Recording a *failure*
-// through any of those paths would reintroduce exactly that, through a second
-// door — and a failing zone is retried every retry interval, so it would keep
-// undoing the edit until someone noticed.
-//
-// Held inside the write itself rather than inside the transfer: what is being
-// proved is that this statement, whatever happened just before it, cannot
-// carry a stale copy of any other column with it.
+// The trap this column had to be designed around.
 func TestRecordingAFailureDoesNotRevertAnEditMadeBeforeIt(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, driver string) {
 		f := newTransferFixtureOn(t, driver, deadPort(t), 0)
@@ -1310,9 +1167,6 @@ func TestRecordingAFailureDoesNotRevertAnEditMadeBeforeIt(t *testing.T) {
 	})
 }
 
-// stubDelegation is the master a stub's tests fetch from: one nameserver
-// inside the zone, with glue, which is the shape every deployment of the type
-// has.
 func stubDelegation(t *testing.T) *stubMaster {
 	t.Helper()
 	return startStubMaster(t, transferApex, stubMasterConfig{
@@ -1325,14 +1179,8 @@ func stubDelegation(t *testing.T) *stubMaster {
 // stubUpstream is the dial address stubDelegation's glue implies.
 const stubUpstream = "10.9.0.1:53"
 
-// A stub pulls from a master too — two ordinary queries instead of an AXFR —
-// and it is this same loop that decides when. One scheduler for both, because
-// both are "ask a master on the SOA's schedule and record how it went", and
-// two loops would drift.
-//
-// Until this landed a stub was never scheduled at all: it fetched only when
-// an operator asked, so a stub left alone claimed its suffix and answered
-// SERVFAIL forever.
+// A stub pulls from a master too — two ordinary queries instead of an AXFR — and it
+// is this same loop that decides when.
 func TestRefreshDueFetchesAStubZone(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, driver string) {
 		master := stubDelegation(t)
@@ -1347,10 +1195,6 @@ func TestRefreshDueFetchesAStubZone(t *testing.T) {
 
 		f.refreshDue(t, ref)
 
-		// SOA then NS. A scheduler that handed a stub to the Transferrer would
-		// have contacted nobody at all — Transfer refuses a non-secondary before
-		// it dials — and one that held the zone in the startup spread (the
-		// fixture pins the jitter to the far end of it) would have too.
 		if got := master.queries.Load(); got != 2 {
 			t.Fatalf("the master was asked %d times, want 2 (SOA then NS)", got)
 		}
@@ -1398,19 +1242,6 @@ func TestRefreshDueFetchesAStubZone(t *testing.T) {
 	})
 }
 
-// §9.11.8, and the divergence that must not be inherited away.
-//
-// A secondary past its SOA expire stops answering (Zone.Serving): it holds
-// its primary's *data* on loan and can no longer confirm that what it holds
-// is current. A stub holds no data. Its NS set is routing information, and an
-// old-but-working nameserver beats a self-inflicted SERVFAIL — if those
-// nameservers really are gone the query fails anyway, through the forwarder's
-// own path, so the outcome is the same when it should be and better when it
-// should not.
-//
-// This test is the only thing standing between that decision and a later
-// change that widens Serving to cover stub "for consistency", which is
-// exactly the reasoning "both pull from a master" invites.
 func TestAStubDoesNotExpire(t *testing.T) {
 	master := stubDelegation(t)
 	f := newTransferFixture(t, master.addr, 0, asZoneType("stub"))
@@ -1421,9 +1252,6 @@ func TestAStubDoesNotExpire(t *testing.T) {
 		t.Fatalf("setup: the fetch installed %v, want one upstream", u)
 	}
 
-	// Long past any expiry the master's SOA implies, with the column set as
-	// though something had written one — a stub's own install never does, so
-	// this is the row a zone retyped from secondary to stub carries.
 	f.advance(primaryExpire*time.Second + time.Hour)
 	f.updateZone(t, func(z *store.Zone) { z.ExpiresAt = f.now.Add(-time.Hour).UnixMilli() })
 
@@ -1439,20 +1267,14 @@ func TestAStubDoesNotExpire(t *testing.T) {
 		t.Errorf("StubUpstreams = %v, want [%s] — an expired stub stopped contributing to the routing table", u, stubUpstream)
 	}
 
-	// The contrast that makes this a divergence rather than a tautology: the
-	// very same row, as a secondary, has stopped answering. A copy, because
-	// the snapshot's zone is shared with every reader of it.
+	// The contrast that makes this a divergence rather than a tautology: the very
+	// same row, as a secondary, has stopped answering.
 	asSecondary := *z
 	asSecondary.Type = "secondary"
 	if asSecondary.Serving(f.now.UnixMilli()) {
 		t.Errorf("the same row as a secondary is still serving; the two types are not being told apart at all")
 	}
 
-	// The other half: a failed attempt is the only event that can carry a
-	// zone across its expiry, and it is where a secondary announces that it
-	// has stopped answering. A stub has not stopped, so it must not say so —
-	// an operator reading that line would go looking for an outage that is
-	// not happening.
 	logs := captureLogs(t)
 	f.updateZone(t, func(z *store.Zone) { z.Primaries = deadPort(t) })
 	f.refreshDue(t, ref)
@@ -1466,11 +1288,8 @@ func TestAStubDoesNotExpire(t *testing.T) {
 	}
 }
 
-// A failed fetch is recorded on the zone exactly as a failed transfer is —
-// same columns, same back-off, same retry timer — and changes nothing else.
-// The zone keeps the NS set it already had and goes on routing to it: a stub
-// that dropped its delegation because a master was briefly unreachable would
-// SERVFAIL its whole suffix over an outage somewhere else.
+// A failed fetch is recorded on the zone exactly as a failed transfer is — same
+// columns, same back-off, same retry timer — and changes nothing else.
 func TestStubFetchFailureKeepsThePreviousNSSet(t *testing.T) {
 	master := stubDelegation(t)
 	f := newTransferFixture(t, master.addr, 0, asZoneType("stub"))
@@ -1531,13 +1350,6 @@ func TestStubFetchFailureKeepsThePreviousNSSet(t *testing.T) {
 	}
 }
 
-// The manual path — an operator pressing refresh, and the one a NOTIFY takes
-// — reports a stub's fetch in the same shape it reports a transfer, so a
-// caller does not have to know which kind of zone it asked about.
-//
-// ExpiresAt is the one field that differs, and it is zero rather than
-// unwritten: a stub is never given an expiry (§9.11.8), so there is nothing
-// for a caller to display or compare against.
 func TestRefreshingAStubOnDemandReportsWhatItFetched(t *testing.T) {
 	master := stubDelegation(t)
 	f := newTransferFixture(t, master.addr, 0, asZoneType("stub"))
@@ -1572,12 +1384,8 @@ func TestRefreshingAStubOnDemandReportsWhatItFetched(t *testing.T) {
 	}
 }
 
-// A scheduler built with no stub fetcher is a misconfiguration, and there are
-// two wrong ways to meet one. Handing the zone to a nil fetcher panics on a
-// worker goroutine, which takes the process down; skipping it quietly leaves
-// the stub claiming its suffix and answering SERVFAIL with nothing anywhere
-// saying why. It is recorded as the failed attempt it is, in the column an
-// operator asking "why is this zone not routing" already reads.
+// A scheduler built with no stub fetcher is a misconfiguration, and there are two
+// wrong ways to meet one.
 func TestAStubWithNoFetcherConfiguredIsRecordedNotSkipped(t *testing.T) {
 	master := stubDelegation(t)
 	f := newTransferFixture(t, master.addr, 0, asZoneType("stub"))
@@ -1602,13 +1410,6 @@ func TestAStubWithNoFetcherConfiguredIsRecordedNotSkipped(t *testing.T) {
 	}
 }
 
-// What actually changed is the one thing a transfer log line has to carry.
-// The serial on its own says a new version arrived; "+1/-1" says whether it
-// was a routine re-sign or somebody deleting a nameserver, and it is the
-// difference between reading the log and going to look at the zone.
-//
-// It is Info because it is the whole account of a change to served data. The
-// unchanged case stays at Debug, where a refresh that found nothing belongs.
 func TestAChangedInstallLogsTheSerialAndTheRecordDelta(t *testing.T) {
 	primary := startTestPrimary(t, transferApex, primaryZoneRRs(t))
 	f := newTransferFixture(t, primary.addr, 0)
@@ -1679,9 +1480,6 @@ func TestAnUnchangedRefreshLogsNoChangeLine(t *testing.T) {
 	f.refreshDue(t, ref)
 	logs := captureLogs(t)
 
-	// The same primary at the same serial: the transfer re-runs (this fake
-	// answers no SOA probe, so the schedule falls through to a full AXFR) and
-	// the diff comes out empty.
 	f.advance(primaryRefresh * time.Second)
 	f.refreshDue(t, ref)
 

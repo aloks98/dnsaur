@@ -50,10 +50,8 @@ func (q *queryLogStore) Search(ctx context.Context, f QueryLogFilter) ([]QueryLo
 		return nil, err
 	}
 	defer rows.Close()
-	// Non-nil so zero matches marshals to JSON `[]`, not `null` — see
-	// sql.go's Groups/Clients/Lists/Rules/records.All for the same fix. A
-	// brand-new instance (or a narrow filter) legitimately has no query log
-	// entries yet.
+	// Non-nil so zero matches marshals to JSON `[]`, not `null` — see sql.go's
+	// Groups/Clients/Lists/Rules/records.All for the same fix.
 	out := []QueryLogEntry{}
 	for rows.Next() {
 		var e QueryLogEntry
@@ -65,17 +63,8 @@ func (q *queryLogStore) Search(ctx context.Context, f QueryLogFilter) ([]QueryLo
 	return out, rows.Err()
 }
 
-// escapeLike escapes the two LIKE wildcards, and the escape character
-// itself, so a needle matches only itself. The caller pairs it with an
-// explicit `ESCAPE '\'` — see Search — which is what makes one spelling work
-// on both dialects.
-//
-// It used to *strip* the wildcards instead, which quietly widened the
-// search: a query-log filter for "_dmarc" became one for "dmarc" and matched
-// "xdmarc" too, with nothing to say the needle had been changed.
-//
-// The backslash goes first, or the backslashes this function adds would
-// themselves be escaped by the pass that follows.
+// escapeLike escapes the two LIKE wildcards, and the escape character itself, so a
+// needle matches only itself.
 func escapeLike(s string) string {
 	s = strings.ReplaceAll(s, `\`, `\\`)
 	s = strings.ReplaceAll(s, "%", `\%`)

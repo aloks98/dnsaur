@@ -1,35 +1,4 @@
-/*
- * dnsaur — "forest chrome, mint data" (light) / "stone · emerald" (dark)
- *
- * Palette locked by the owner in Claude Design; the hex on each locked line
- * below is the authoritative value and round-trips exactly through the
- * OKLch shown (verified to the byte in sRGB). Everything without a hex
- * comment is derived from the locked set to complete rnui's token contract
- * (see ~/projects/rnui/packages/themes/src/ocean.css for the shape).
- *
- * Fonts: Space Grotesk (body, wordmark, headings) / IBM Plex Mono (all
- * data, labels, numerals). Self-hosted via @fontsource —
- * see styles/app.css. Never a CDN: internal/api/static.go serves a CSP with
- * no external hosts, and dnsaur ships as one offline-capable binary.
- *
- * Radius: 0.625rem (unchanged — the design does not respecify it)
- * Hue: ~157 (forest/mint) throughout; ~32 destructive, ~76 warn, ~250 info.
- *
- * NOTE ON --muted. The design's "muted" (#a9f5c7 light / #262b27 dark) is a
- * *data* colour — the resolved bar in the queries chart and the inline
- * bar-fill behind top-domain rows. rnui spends --muted very differently: as
- * a subtle surface under --muted-foreground text (Kbd, Avatar fallback,
- * Empty media, [readonly] inputs, table headers — 92 `bg-muted` sites in
- * rnui-react). The two jobs cannot share one value:
- *   - light: --muted-foreground #5b6b60 on the mint #a9f5c7 is 4.46:1 — it
- *     misses AA, and every neutral surface in the app would turn vivid mint.
- *   - dark:  --muted-foreground #87908a on #262b27 is 4.38:1 — also short.
- * So the locked values live, byte-exact, in --chart-resolved (named to
- * match the design's own --chart-blocked, its opposite number in the same
- * chart), and --muted is derived one step off as the subtle surface rnui
- * expects: light #e4f1e8 (4.86:1), dark #232824 (4.56:1). Nothing is
- * compromised — the data colour is exact and the surface clears AA.
- */
+/* Shared dashboard palette and typography. */
 
 [data-theme="dnsaur"] {
   --font-sans: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
@@ -37,13 +6,7 @@
   /* The wordmark and headings are the same face as the UI now — the design
      dropped Archivo when it moved to Space Grotesk. */
   --font-heading: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
-  /* Squared, everywhere. The design is built out of 1px rules meeting at
-     hard corners; a radius anywhere reads as a card, which is the thing
-     this layout deliberately isn't. rnui derives --radius-sm/md/lg/xl/2xl
-     from this one value, so zeroing it here squares every component at
-     once — including the ones that hardcode `rounded-xl!` with !important
-     (the command palette), because those still resolve through --radius.
-     `rounded-full` is unaffected and stays available for avatars. */
+  /* Squared, everywhere. */
   --radius: 0;
 
   --background: oklch(0.9823 0.0041 157.18); /* #f7faf8 locked */
@@ -61,7 +24,6 @@
   --secondary: oklch(0.932 0.019 157);
   --secondary-foreground: oklch(0.3 0.045 158);
 
-  /* Subtle surface, NOT the design's mint — see the header note. */
   --muted: oklch(0.945 0.018 157);
   --muted-foreground: oklch(0.511 0.0259 155.36); /* #5b6b60 locked */
 
@@ -69,31 +31,12 @@
   --accent-foreground: oklch(0.3 0.045 158);
 
   --destructive: oklch(0.5211 0.1584 32.34); /* #b23b26 locked */
-  /* rnui's Badge/JsonViewer use *-foreground only for the "-light"
-     (bg-X/10) and "-outline" (bg-background) variants — both of which sit
-     on a near-white surface in light mode, never on the solid --destructive
-     itself (the solid badge variant hardcodes text-white). It must
-     therefore be a dark, saturated tone, not a near-white one — matching
-     rnui's own reference theme (see ocean.css: light-mode
-     --destructive-foreground is oklch(42% .15 15), not a near-white value).
-     Task 14 found this as a real bug: with a near-white value the Filtering
-     › Lists "Block" badge rendered as pale pink text on a pale pink chip —
-     effectively invisible. Hue-matched to the locked --destructive; 7.03:1
-     on the tinted chip, 8.64:1 on the outline chip. */
+  /*
+   * Badge and JSON viewer foregrounds need contrast against light and outline
+   * surfaces.
+   */
   --destructive-foreground: oklch(0.42 0.15 32.34);
-  /* Task 14 fix round 1: --destructive-foreground above is tuned for the
-     light *-light/-outline* surfaces and is NOT safe on solid --destructive
-     itself — pairing them (as this app's own AlertDialogAction "confirm
-     delete" buttons did) gave 1.84:1 in light mode / 1.40:1 in dark mode,
-     both far below WCAG AA. rnui's own Badge solid variant never hits this
-     problem because it hardcodes `text-white` rather than reusing
-     *-foreground (see badge.tsx: `destructive: 'bg-destructive text-white'`)
-     — but plain white fails contrast in *this* theme's dark mode, because
-     dark --destructive is a light salmon (L 0.69), not a dark red. So this
-     stays a dedicated token, not a `text-white` reuse: pure white in light
-     mode (5.92:1 solid, 5.03:1 on the hover:bg-destructive/90 state), a
-     hue-matched near-black in dark mode — mirroring how
-     --primary-foreground already flips between modes for the same reason. */
+  /* Solid destructive actions need a different foreground from tinted badges. */
   --destructive-solid-foreground: oklch(1 0 0);
 
   --success: oklch(0.53 0.13 152);
@@ -105,37 +48,15 @@
   /* the design's "warn" */
   --warning: oklch(0.5957 0.1213 75.62); /* #a8730f locked */
   --warning-foreground: oklch(0.42 0.085 72);
-  /* Same job as --destructive-solid-foreground, for the one control that
-     fills itself with solid --warning: the query log's paused live-tail
-     toggle. rnui has no token for this — its own solid warning badge
-     hardcodes text-white, which measures 4.10:1 on the light warning and
-     2.18:1 on the dark one, both under AA. A hue-matched near-black is the
-     only value that clears AA against *both* modes' warning (4.60:1 light,
-     8.63:1 dark), so unlike the destructive pair this one does not flip. */
   --warning-solid-foreground: oklch(0.1759 0.0253 156.26); /* #07140c */
 
   --invert: oklch(0.24 0.035 158);
   --invert-foreground: oklch(0.9705 0.0214 158.6);
 
-  /* The tooltip surface, and the one token in this file that does NOT flip
-     with the mode. Every other surface here follows the theme: --popover is
-     white in light and near-black in dark, --invert and --foreground swap
-     ends. A tooltip is a transient overlay rather than a piece of the page,
-     and the decision is that it reads as the same object in both modes —
-     dark, with light text, always.
-
-     Light is --foreground's own value: an inverted chip, which is what the
-     component would have given anyway. Dark is --popover's, a surface lifted
-     off the page rather than an inverted one, because at #e6e8e4 the default
-     put a near-white slab on a near-black page. */
+  /* Keep tooltips dark in both themes. */
   --tooltip: #07140c;
   --tooltip-foreground: #f7faf8;
 
-  /* rnui spends --focus-foreground on BOTH the solid `bg-focus` badge and
-     the `focus-light`/`focus-outline` tints, so one of the two is doomed
-     unless --focus itself is tint-shaped: light in light mode (dark text
-     works on the solid chip *and* on a 10% wash of it), dark in dark mode.
-     Both directions clear AA that way — 9.70:1 solid, 11.72:1 tinted. */
   --focus: oklch(0.88 0.1 158);
   --focus-foreground: oklch(0.3 0.05 158);
 
@@ -144,17 +65,8 @@
   --input: oklch(0.9109 0.0209 156.79);
   --ring: oklch(0.56 0.1 158);
 
-  /* Named data colours: the queries chart's two series, and the inline
-     bar-fill behind top-domain rows. --chart-1 aliases --chart-blocked so
-     rnui's default single-series chart lands on the design's hero colour;
-     2..5 fill out a distinguishable ramp for anything multi-series. */
   --chart-blocked: oklch(0.2622 0.0446 157.77); /* #0f2b1c locked */
-  /* Deepened from the locked #a9f5c7. As a bar fill that mint reads 1.21:1
-     against the #f7faf8 plot — effectively invisible, so a stacked bar
-     looked like its blocked cap floating in mid-air. This keeps the hue
-     and stays far lighter than blocked (6.07:1 apart) at 2.38:1 on the
-     background. The locked mint is still used verbatim for the list
-     magnitude fills, where it sits under text rather than alone. */
+  /* Increase contrast against the chart background. */
   --chart-resolved: oklch(0.7167 0.1382 157.34); /* #43b87d */
   --chart-1: var(--chart-blocked);
   --chart-2: oklch(0.45 0.1 158);
@@ -189,8 +101,6 @@
   --secondary: oklch(0.288 0.012 152);
   --secondary-foreground: oklch(0.9283 0.0057 128.53);
 
-  /* Subtle surface, NOT the design's #262b27 data value — see the header
-     note; the locked value is --chart-resolved below. */
   --muted: oklch(0.27 0.0101 151.46);
   --muted-foreground: oklch(0.6441 0.0137 156.83); /* #87908a locked */
 
@@ -198,20 +108,8 @@
   --accent-foreground: oklch(0.9283 0.0057 128.53);
 
   --destructive: oklch(0.6922 0.1976 23.83); /* #ff5d5d locked */
-  /* Mirror image of the light-mode fix above: in dark mode the "-light"/
-     "-outline" surfaces these sit on are near-black, so the foreground
-     needs to stay bright — but it must stay hue-matched to its own base
-     colour (an off-hue near-white reads as washed out) and inside sRGB, so
-     the chroma is capped at what oklch(0.79 … 23.83) can actually render.
-     7.03:1 on the tinted chip, 8.49:1 on the outline chip. */
+  /* Use a light foreground on dark badge surfaces. */
   --destructive-foreground: oklch(0.79 0.12 23.83);
-  /* See the light-mode block above for the full explanation — this pairs
-     with the solid `bg-destructive` on the six confirm-delete buttons only,
-     never with --destructive-foreground. Dark mode's --destructive is a
-     light salmon (L 0.69), so it needs dark text, not white: a hue-matched
-     near-black at the same lightness --primary-foreground uses for its own
-     dark-mode solid-button text, giving 6.38:1 solid / 5.35:1 on the
-     hover:bg-destructive/90 state. */
   --destructive-solid-foreground: oklch(0.17 0.03 23.83);
 
   --success: oklch(0.78 0.16 155);

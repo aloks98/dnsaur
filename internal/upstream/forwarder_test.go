@@ -19,21 +19,8 @@ import (
 	"github.com/miekg/dns"
 )
 
-// listenPair binds a UDP socket and a TCP listener on the same 127.0.0.1
-// port, and reports how many port numbers it had to step over to get one.
-//
-// Binding UDP :0 and then TCP on whatever port the kernel handed back is not
-// enough, which is what this exists to fix. Linux allocates UDP and TCP
-// ephemeral ports from independent ranges and a UDP bind reserves nothing on
-// TCP, so the TCP bind fails outright whenever anything else already holds
-// that port number — including an earlier mockUpstream in the same run.
-// Measured at one reddened package per 25 sequential runs of this one, and
-// this milestone took the call sites from 12 to 26.
-//
-// So the pair is retried rather than assumed. The retry count is returned
-// rather than swallowed because a retry that never fires is untested: it is
-// how TestListenPairRetriesPastAPortHeldOnTCP knows it met a real collision
-// instead of passing on a run that happened not to.
+// listenPair binds a UDP socket and a TCP listener on the same 127.0.0.1 port, and
+// reports how many port numbers it had to step over to get one.
 func listenPair() (net.PacketConn, net.Listener, int, error) {
 	const maxTries = 100
 	for try := range maxTries {
@@ -50,16 +37,6 @@ func listenPair() (net.PacketConn, net.Listener, int, error) {
 	return nil, nil, maxTries, fmt.Errorf("no port free on both udp and tcp in %d tries", maxTries)
 }
 
-// The retry above is only load-bearing when it actually fires, so this
-// guarantees the collision rather than asserting on a run that may never have
-// met one: a block of TCP ports is held open, and pairs are bound until one
-// of them steps over a held port. At ~256 held ports out of the ephemeral
-// range a try collides on the order of 1% of the time, so the loop bound is
-// four orders of magnitude past what is needed and a run that reaches it is a
-// broken fixture, not a rare one.
-//
-// Drop the retry (maxTries = 1) and this fails on the first collision with
-// exactly the bind error the flake reported.
 func TestListenPairRetriesPastAPortHeldOnTCP(t *testing.T) {
 	for range 256 {
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -209,10 +186,6 @@ func TestFailureCacheShortCircuits(t *testing.T) {
 	}
 }
 
-// TestConditionalRoutingLongestSuffixWins guards against non-deterministic
-// suffix routing: with overlapping conditional suffixes, the most-specific
-// one must win every time, not flip based on Go's randomized map iteration
-// order.
 func TestConditionalRoutingLongestSuffixWins(t *testing.T) {
 	corp := mockUpstream(t, answerA("10.0.0.1"))
 	vpn := mockUpstream(t, answerA("10.0.0.2"))
@@ -241,13 +214,6 @@ func TestConditionalRoutingLongestSuffixWins(t *testing.T) {
 	}
 }
 
-// TestFailureCacheExpiresAndPrunes verifies that a failCache entry is
-// honored while live, but once its 30s TTL has passed (per the Forwarder's
-// injected clock), the entry is deleted and the upstream is retried again.
-// The mock fails only on the first call and succeeds afterward, so a
-// failCache entry still present after the second ServeDNS call could only
-// mean the retry never happened (short-circuited) or the prune-on-read
-// path didn't run.
 func TestFailureCacheExpiresAndPrunes(t *testing.T) {
 	var calls atomic.Int64
 	dead := mockUpstream(t, func(w dns.ResponseWriter, m *dns.Msg) {
@@ -306,12 +272,6 @@ func TestNewRejectsUnknownStrategy(t *testing.T) {
 	}
 }
 
-// TestMarkResultPenalizesFailingUpstreamEwma is a direct, deterministic
-// unit test of the ewma cold-start fix: on failure, ewmaMicro must be
-// clamped up to at least the configured timeout (not left at its
-// cold-start/reset value of 0), so a failing upstream can't keep winning
-// "fastest" sorts forever. A later fast success must still be able to pull
-// ewma back down, i.e. the clamp isn't a permanent floor.
 func TestMarkResultPenalizesFailingUpstreamEwma(t *testing.T) {
 	u := newUp(Upstream{Scheme: SchemePlain, Addr: "127.0.0.1:1", Canonical: "127.0.0.1:1"}, 100*time.Millisecond)
 	timeoutMicro := (100 * time.Millisecond).Microseconds()
@@ -327,11 +287,6 @@ func TestMarkResultPenalizesFailingUpstreamEwma(t *testing.T) {
 	}
 }
 
-// Both edges of the backoff reach the log.
-//
-// Fifteen seconds of every query going to the second-choice resolver is
-// what gets reported as "DNS was weird for a moment"; until this, nothing
-// anywhere said an upstream had been dropped, or picked back up.
 func TestTheBackoffIsLogged(t *testing.T) {
 	var buf bytes.Buffer
 	prev := slog.Default()
@@ -355,15 +310,6 @@ func TestTheBackoffIsLogged(t *testing.T) {
 	}
 }
 
-// What moves an upstream's health counters, and what must not.
-//
-// A SERVFAIL that arrived as a well-formed reply is the upstream doing its
-// job: the transport worked, the resolver had an answer to give and the
-// answer was "I could not resolve this". Counting it as a transport failure
-// marks a correct resolver down after three DNSSEC-invalid names, and then
-// its replacement, until every upstream is "down" for names that will never
-// resolve anywhere. The RFC 9520 failure cache above already stops the retry
-// storm; the health counters must stay out of it.
 func TestAWellFormedServfailIsNotATransportFailure(t *testing.T) {
 	addr := mockUpstream(t, func(w dns.ResponseWriter, m *dns.Msg) {
 		r := new(dns.Msg)
@@ -398,12 +344,6 @@ func TestAWellFormedServfailIsNotATransportFailure(t *testing.T) {
 }
 
 // An upstream that was never asked cannot have failed.
-//
-// The pipeline deadline is a hard five seconds shared by every attempt, so
-// under failover a slow first upstream can spend all of it; the next attempt
-// then fails instantly with the context error, before a single byte is
-// dialed. Recording that as the second upstream's failure marks the healthy
-// one down after three such queries.
 func TestACancelledContextDoesNotMarkAnUpstream(t *testing.T) {
 	addr := mockUpstream(t, answerA("5.6.7.8"))
 	f, err := New(Config{Upstreams: []string{addr}, Strategy: "failover", Timeout: 500 * time.Millisecond})
@@ -430,11 +370,6 @@ func TestACancelledContextDoesNotMarkAnUpstream(t *testing.T) {
 	}
 }
 
-// Every candidate being down is not a reason to refuse: the backoff exists
-// to prefer a working upstream, and with none to prefer, asking a down one
-// is the only way the outage can ever be observed to have ended. Pins
-// Handler's "healthy = candidates" fallback, and with it the recovery a
-// success by a down upstream records.
 func TestAllUpstreamsDownAreStillTried(t *testing.T) {
 	addr := mockUpstream(t, answerA("5.6.7.8"))
 	f, err := New(Config{Upstreams: []string{addr}, Strategy: "failover", Timeout: 500 * time.Millisecond})
@@ -466,9 +401,6 @@ func TestSetConditionalReplacesRoutes(t *testing.T) {
 	}
 	h := f.Handler()
 
-	// Fails on the error rather than dereferencing a nil response: a
-	// regression that returns (nil, err) must report which step broke, not
-	// panic.
 	routedTo := func(stage string) string {
 		t.Helper()
 		resp, err := h.ServeDNS(context.Background(), req("vpn.corp.example"))
@@ -478,14 +410,7 @@ func TestSetConditionalReplacesRoutes(t *testing.T) {
 		return resp.Upstream
 	}
 
-	// The route itself, not merely which upstream answered. Under failover
-	// the first candidate answers and resp.Upstream reports it, so a
-	// replacement that *merged* -- new upstreams first, the outgoing ones
-	// appended behind them -- serves every query from the new one and is
-	// invisible to routedTo. It is not invisible to a zone: the old
-	// nameserver stays a fallback the operator has already removed, and it
-	// answers the moment the new one is unhealthy. The addresses are compared
-	// in order because the order is what the strategies consume.
+	// The route itself, not merely which upstream answered.
 	routeFor := func(stage, suffix string) []string {
 		t.Helper()
 		tbl := f.condTableLoad()
@@ -567,8 +492,6 @@ func TestSetConditionalPreservesDefaultUpstreamState(t *testing.T) {
 }
 
 // A conditional upstream that survives a swap keeps its own health state too.
-// Without reuse, the swap fixes the problem for the defaults and leaves it for
-// exactly the upstreams a zone edit is most likely to be about.
 func TestSetConditionalReusesUpstreamsByAddress(t *testing.T) {
 	corp := mockUpstream(t, answerA("10.0.0.1"))
 	pub := mockUpstream(t, answerA("5.6.7.8"))
@@ -588,12 +511,7 @@ func TestSetConditionalReusesUpstreamsByAddress(t *testing.T) {
 		t.Fatal("no latency recorded on the conditional upstream")
 	}
 
-	// A swap that still names the same address must keep the same *up. The
-	// new suffix is the discriminating half: reuse keyed by suffix rather
-	// than by address would satisfy corp.example -- whose key and address
-	// list are both unchanged -- while silently minting a fresh *up for
-	// vpn.corp.example, which is exactly what a zone edit that adds, renames
-	// or re-addresses a suffix looks like.
+	// A swap that still names the same address must keep the same *up.
 	if err := f.SetConditional(map[string][]string{
 		"corp.example":     {corp},
 		"vpn.corp.example": {corp},
@@ -630,10 +548,7 @@ func TestSetConditionalKeepsLongestSuffixWins(t *testing.T) {
 	}
 }
 
-// A swap during in-flight queries must not tear. The reader takes no lock, so
-// this is the one place the concurrency has to be exercised rather than
-// reasoned about -- which means the test has to prove the readers actually
-// ran, not merely that it finished without complaint.
+// A swap during in-flight queries must not tear.
 func TestSetConditionalIsSafeUnderConcurrentQueries(t *testing.T) {
 	corp := mockUpstream(t, answerA("10.0.0.1"))
 	pub := mockUpstream(t, answerA("5.6.7.8"))
@@ -643,11 +558,6 @@ func TestSetConditionalIsSafeUnderConcurrentQueries(t *testing.T) {
 	stop := make(chan struct{})
 	var attempts, failures atomic.Int64
 	var wg sync.WaitGroup
-	// awaitQuery below calls t.Fatal, which runs Goexit: the close and the
-	// Wait at the end of the function are skipped, and four readers are left
-	// querying a server t.Cleanup is about to shut down under them. Deferred
-	// and idempotent, the readers are stopped on the failure path too, and
-	// the explicit stop before the assertions still happens where it did.
 	stopReaders := sync.OnceFunc(func() { close(stop); wg.Wait() })
 	defer stopReaders()
 	for i := 0; i < 4; i++ {
@@ -668,15 +578,6 @@ func TestSetConditionalIsSafeUnderConcurrentQueries(t *testing.T) {
 		}()
 	}
 
-	// The writer loop below finishes in well under a millisecond and never
-	// blocks, so at GOMAXPROCS=1 it runs to completion without ever yielding:
-	// left to itself it closes stop before a single reader is scheduled, and
-	// the test passes having exercised no concurrency at all. Waiting for a
-	// query to complete between swaps forces the interleaving instead of
-	// hoping for it. Gosched hands over a turn without creating a
-	// happens-before edge, and the writer only ever *loads* attempts, so
-	// nothing here orders a swap before a reader's load of f.cond -- the race
-	// detector still sees that pair as unsynchronised.
 	deadline := time.Now().Add(30 * time.Second)
 	awaitQuery := func() {
 		t.Helper()
@@ -704,9 +605,6 @@ func TestSetConditionalIsSafeUnderConcurrentQueries(t *testing.T) {
 	if n := attempts.Load(); n == 0 {
 		t.Fatal("no query ran against the swaps: this test proved nothing")
 	}
-	// A single failure writes a 30s failCache entry, and every later query for
-	// this name then short-circuits before pick ever loads f.cond -- leaving
-	// the readers spinning without touching the table under test.
 	if n := failures.Load(); n != 0 {
 		t.Fatalf("%d of %d queries failed: the failure cache now short-circuits pick, so the readers stopped exercising the swap", n, attempts.Load())
 	}
@@ -714,9 +612,6 @@ func TestSetConditionalIsSafeUnderConcurrentQueries(t *testing.T) {
 
 // A suffix that is claimed but has no upstreams must SERVFAIL rather than fall
 // through to the defaults -- the rule the forwarder/stub zone types rest on.
-// Run on every strategy because "race" reaches an empty candidate set by a
-// different path (a zero-capacity channel and no goroutines), so a wrong one
-// would hang rather than fail.
 func TestSetConditionalEmptyUpstreamsClaimTheSuffix(t *testing.T) {
 	for _, strategy := range []string{"failover", "fastest", "race"} {
 		t.Run(strategy, func(t *testing.T) {
@@ -750,11 +645,6 @@ func TestSetConditionalEmptyUpstreamsClaimTheSuffix(t *testing.T) {
 	}
 }
 
-// One address named under two suffixes in a single call must yield one *up.
-// Two would track that resolver's failure count and 15s backoff twice, so one
-// suffix could keep hammering an upstream the other has already marked down --
-// and several internal zones forwarded to the same corporate resolver is the
-// ordinary configuration, not an exotic one.
 func TestSetConditionalDedupesUpstreamsWithinOneCall(t *testing.T) {
 	corp := mockUpstream(t, answerA("10.0.0.1"))
 	pub := mockUpstream(t, answerA("5.6.7.8"))
@@ -777,39 +667,14 @@ func TestSetConditionalDedupesUpstreamsWithinOneCall(t *testing.T) {
 }
 
 // A swap must adopt from the table it replaces even when swaps overlap.
-//
-// SetConditional is a read-modify-write on live in-memory state: it Loads the
-// outgoing table to adopt its *up values by address, builds the replacement,
-// then Stores it. Two overlapping calls therefore both adopt from the *same*
-// outgoing table, and the one that Stores first has its mints discarded by
-// the other. That is a lost update, not a data race, so -race cannot see it —
-// and what it loses is precisely what the adoption exists to keep: the
-// upstream's latency EWMA, its failure count and its 15s backoff window.
-//
-// The caller does not serialise this. A zone reload reaches here from
-// api.Server.reloadZones on every zone write, through App.ReloadZones, with
-// no lock anywhere on the way, so two overlapping API writes are the ordinary
-// case rather than a corner one. Resolver.Reload gets away with the same
-// shape only because it derives its whole value from the store and never
-// reads the previous snapshot.
-//
-// The shape that exposes it is a *mint* racing a swap, which is why every
-// round starts from a table with no b.example in it: the first caller to
-// build it has to mint a fresh *up, and every later caller must adopt that
-// one. Serialised, exactly one *up for b.example exists across every table
-// stored during a round. Unserialised, two callers read the same pre-mint
-// table, mint one each, and both reach a stored table — which is what the
-// pointer set below counts.
 func TestSetConditionalAdoptsAcrossConcurrentSwaps(t *testing.T) {
 	f, err := New(Config{Upstreams: []string{"127.0.0.1:1"}, Strategy: "failover"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// A wide table so the build between Load and Store lasts long enough for
-	// an overlapping caller to get into it. With a two-entry map the window
-	// is a few hundred nanoseconds and an unserialised implementation would
-	// pass on luck rather than on correctness.
+	// A wide table so the build between Load and Store lasts long enough for an
+	// overlapping caller to get into it.
 	base := map[string][]string{}
 	for i := range 200 {
 		base[fmt.Sprintf("z%d.example", i)] = []string{fmt.Sprintf("10.0.%d.%d:53", i/256, i%256)}
@@ -833,9 +698,6 @@ func TestSetConditionalAdoptsAcrossConcurrentSwaps(t *testing.T) {
 			}
 		}
 
-		// A sampler, so a table that is stored and immediately replaced is
-		// still counted: without it a round could miss the loser's table
-		// entirely and read only the winner's.
 		stop := make(chan struct{})
 		var sampler sync.WaitGroup
 		sampler.Add(1)

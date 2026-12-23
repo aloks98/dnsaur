@@ -113,19 +113,10 @@ function ClientMatchingPopover() {
 
 const nameSchema = requiredText("Name is required");
 
-/** Rename only ever changes the name, and a group's is required and unique
- * (ui-contract §3.5) — unlike a list's, where blank has a meaning. */
+/** A group rename requires a nonempty name. */
 const groupNameSchema = z.object({ name: nameSchema });
 
-/**
- * Everything the add row owns, in one place.
- *
- * `listIds` is nullable rather than defaulting to an array: null means the
- * picker has not been touched, which the server reads as "every list". An
- * empty array is the different, deliberate answer of "none". Keeping that
- * distinction in the form state is what lets the submit decide whether to
- * send the field at all.
- */
+/** Everything the add row owns, in one place. */
 const addGroupSchema = z.object({
   name: nameSchema,
   enabled: z.boolean(),
@@ -155,9 +146,7 @@ function AddGroupRow({ allLists, onClose }: { allLists: List[]; onClose: () => v
       {
         name: values.name.trim(),
         enabled: values.enabled,
-        // Sent only once touched. Leaving it off lets the server apply
-        // "every list", which stays correct even if a list is added
-        // between this page loading and the group being created.
+        // Sent only once touched.
         ...(values.listIds === null ? {} : { list_ids: values.listIds }),
       },
       {
@@ -297,17 +286,7 @@ function RenameGroupDialog({ group, onClose }: { group: Group | null; onClose: (
   );
 }
 
-/**
- * The per-group list assignment.
- *
- * The failure case is the whole reason this has an error state. The toggle
- * builds the next assignment set from what this query returned; when the
- * query has *failed* that set is empty, so ticking one list used to PUT
- * `[thatOne]` and silently drop every other assignment the group had. The
- * trigger was disabled while pending but not while errored, so the click
- * was reachable. Now a failed read replaces the control with a retry, and
- * there is nothing to click that could write.
- */
+/** The per-group list assignment. */
 function GroupListsCell({ group, allLists }: { group: Group; allLists: List[] }) {
   const groupLists = useGroupLists(group.id);
   const setGroupLists = useSetGroupLists();
@@ -381,12 +360,9 @@ function GroupListsCell({ group, allLists }: { group: Group; allLists: List[] })
             <DropdownMenuCheckboxItem
               key={list.id}
               checked={assignedIds.has(list.id)}
-              // `isFetching` as well as `isPending`: the next set is derived
-              // from this query's data, which is stale from the moment a
-              // write lands until its refetch does. The mutation happens to
-              // stay pending across that window today (its onSuccess returns
-              // the invalidation's promise), but the set this control writes
-              // must be safe on its own terms, not on the hook's.
+              // `isFetching` as well as `isPending`: the next set is derived from
+              // this query's data, which is stale from the moment a write lands
+              // until its refetch does.
               disabled={setGroupLists.isPending || groupLists.isFetching || !groupLists.data}
               onCheckedChange={(checked) => onToggle(list.id, checked)}
             >
@@ -432,9 +408,8 @@ function GroupRow({
       data-slot="group-row"
       className={cn(
         "border-b border-border-muted",
-        // A disabled group compiles no ruleset at all, so nothing is blocked
-        // for any of its clients. Treated like a failed list rather than a
-        // dimmed row: it is a state someone needs to notice, not a shade.
+        // A disabled group compiles no ruleset at all, so nothing is blocked for any
+        // of its clients.
         !group.enabled && "bg-destructive/5 shadow-[inset_3px_0_0_var(--destructive)]",
       )}
     >
@@ -564,13 +539,7 @@ function GroupRow({
 /** The `mac:` matcher's prefix, as the server spells it. */
 const MAC_PREFIX = "mac:";
 
-/**
- * The matcher in the one spelling matching uses. The server already
- * canonicalises a CIDR and an IPv4-mapped IPv6 form for itself, but a MAC
- * typed `AA-BB-CC-DD-EE-FF` would come back as `aa:bb:cc:dd:ee:ff` and the
- * row would appear to change under the operator — so the one kind this
- * screen can normalise, it does.
- */
+/** The matcher in the one spelling matching uses. */
 function canonicalMatcher(value: string): string {
   const matcher = value.trim();
   if (!matcher.toLowerCase().startsWith(MAC_PREFIX)) return matcher;
@@ -583,11 +552,7 @@ const matcherSchema = z
   .superRefine((value, ctx) => {
     const fail = (message: string) => ctx.addIssue({ code: "custom", message });
     if (!value) return fail("Matcher is required");
-    // The third matcher kind (spec §8.2): a hardware address, which the
-    // registry resolves to whatever address that device's lease currently
-    // holds and re-resolves on every table change. Checked before the
-    // address grammar below, since "mac:aa:bb:..." is neither an IP nor a
-    // CIDR and the message for one would be about the wrong thing.
+    // Check MAC matchers first to avoid misleading IP or CIDR errors.
     if (value.toLowerCase().startsWith(MAC_PREFIX)) {
       if (isValidMAC(value.slice(MAC_PREFIX.length))) return;
       return fail("Enter a hardware address, e.g. mac:aa:bb:cc:dd:ee:ff");
@@ -617,9 +582,8 @@ const matcherSchema = z
     if (Number(prefix) > max) return fail(`CIDR prefix must be between 0 and ${max}`);
   });
 
-// Optional, matching the server (internal/store's Client.Name is not
-// validated and may be empty). The old form required one, which invented a
-// constraint the API does not have.
+// Optional, matching the server (internal/store's Client.Name is not validated and
+// may be empty).
 const clientFormSchema = z.object({
   name: z.string(),
   matcher: matcherSchema,
@@ -768,10 +732,8 @@ export function GroupsClientsTab() {
   const clients = useClients();
   const lists = useLists();
   const deleteClient = useDeleteClient();
-  // Groups and clients are synced configuration (spec §4.2), so on a
-  // replica every write here is a 409 before the store is touched. The
-  // screen states whose they are and stops offering to change them; reads,
-  // filtering and the group selection all stay live.
+  // Groups and clients are synced configuration, so on a replica every write here is
+  // a 409 before the store is touched.
   const managedBy = useManagedBy();
   const leaseHostnames = useLeaseHostnames();
 
@@ -864,12 +826,7 @@ export function GroupsClientsTab() {
   } else {
     clientsBody = shownClients.map((client) => {
       const [addr, prefix] = client.matcher.split("/");
-      // The lease table's name for this device, beside the address it was
-      // pinned by (spec §8.2). Not the client's own `name` — that is what
-      // the operator called it, and this is what the device calls itself,
-      // which is how you tell "192.168.150.31" is the attic Pi without
-      // having named it. Absent when DHCP is off, when the lease lapsed,
-      // and for a CIDR, which pins a range rather than a device.
+      // The lease table's name for this device, beside the address it was pinned by.
       const leaseName = leaseHostnames.get(client.matcher);
       return (
         <div
@@ -918,11 +875,6 @@ export function GroupsClientsTab() {
   }
 
   return (
-    // Both grids are fixed-pixel column templates (~680px of them), and the
-    // shell around this is h-screen/overflow-hidden — so on a narrow
-    // viewport the right-hand columns were clipped with no way to reach
-    // them. The header rows and the rows themselves have to scroll together,
-    // which is why this sits on the column rather than on each body.
     <div data-slot="h-scroll" className="flex h-full min-h-0 flex-col overflow-x-auto">
       {(groups.isError && groups.data !== undefined) ||
       (clients.isError && clients.data !== undefined) ? (

@@ -23,9 +23,8 @@ function entry(over: Partial<QueryEntry> = {}): QueryEntry {
 }
 
 describe("rowKey", () => {
-  // Every live row carries id 0 — the entry is published to the SSE hub
-  // before the batched insert assigns a primary key. Keying on it collapses
-  // the whole tail onto one React identity.
+  // Every live row carries id 0 — the entry is published to the SSE hub before the
+  // batched insert assigns a primary key.
   test("gives distinct keys to distinct live rows that all have id 0", () => {
     const a = entry(),
       b = entry(),
@@ -57,9 +56,6 @@ describe("durationLabel", () => {
 });
 
 describe("namesByKey", () => {
-  // A client's name is not validated and may be empty (ui-contract §3.4).
-  // An empty string in the map is a hit, so every `?? UNKNOWN` fallback at
-  // the call site stops firing and the cell renders blank.
   test("leaves a client with an empty name out of the map", () => {
     const map = namesByKey(
       [
@@ -78,9 +74,6 @@ describe("namesByKey", () => {
 });
 
 describe("decisionTone", () => {
-  // The vocabulary is the resolver's (internal/dnssrv/pipeline.go), and
-  // there is no `allowed` in it — a decision this map has never heard of
-  // must still render, in the neutral tone.
   test("tones every decision the resolver writes, and falls back for the rest", () => {
     expect(decisionTone("blocked")).toBe("text-destructive");
     expect(decisionTone("error")).toBe("text-destructive");

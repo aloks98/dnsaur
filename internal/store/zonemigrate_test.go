@@ -12,12 +12,6 @@ import (
 	"github.com/miekg/dns"
 )
 
-// captureLog swaps in a buffer-backed slog handler for the duration of fn
-// and returns everything logged through the package-level slog.* calls
-// (what migrateLocalRecords uses) while it ran. Tests use this where the
-// only observable effect of the behavior under test is a WARN line — e.g.
-// keeping a non-leftmost wildcard as a literal label is not new behavior on
-// its own (nothing ever dropped it); only the warning is.
 func captureLog(t *testing.T, fn func()) string {
 	t.Helper()
 	var buf bytes.Buffer
@@ -43,13 +37,6 @@ func TestSplitZone(t *testing.T) {
 	}
 }
 
-// TestClampTTL pins the RFC 2181 §8 ceiling: a TTL with the high bit set
-// (anything above 2^31-1) is read by a receiving resolver as a negative
-// number, which in practice means "never cache" — not what an unclamped
-// value stored in local_records ever meant. Not reachable through the app
-// today (the old API already capped TTL at 86400), so this is a direct
-// unit test of the helper rather than a full migration test with its own
-// revert-verify, unlike findings 1-3.
 func TestClampTTL(t *testing.T) {
 	for _, tc := range []struct {
 		in, want uint32
@@ -65,10 +52,6 @@ func TestClampTTL(t *testing.T) {
 	}
 }
 
-// seedLocalRecords writes straight into local_records, which is both how
-// the pre-zone API wrote it and how migrateLocalRecords reads it back —
-// there is no Go CRUD in front of that table any more, and it is the
-// migration under test here rather than any store method.
 func seedLocalRecords(t *testing.T, s Store, recs []LocalRecord) {
 	t.Helper()
 	ss := s.(*sqlStore)
@@ -81,15 +64,6 @@ func seedLocalRecords(t *testing.T, s Store, recs []LocalRecord) {
 	}
 }
 
-// resetZoneMigrationTables empties zones, zone_records and local_records so
-// the exact-count and literal-name assertions below hold against the
-// postgres container shared across the whole package's test run — the same
-// defensive pattern TestLocalRecords (store_test.go) and cleanupCRUDTables
-// (crud_test.go) already use for this and other tables. sqlite already gets
-// isolation for free from forEachDriver's per-case tmpdir. Returns the
-// underlying *sqlStore so callers can drive migrateLocalRecords directly
-// against its *sql.DB, the same way upZonesData drives it against a
-// *sql.Tx.
 func resetZoneMigrationTables(t *testing.T, s Store) *sqlStore {
 	t.Helper()
 	ss := s.(*sqlStore)
@@ -102,11 +76,6 @@ func resetZoneMigrationTables(t *testing.T, s Store) *sqlStore {
 	return ss
 }
 
-// withoutApexNS strips the automatic "@ NS" record every migrated zone now
-// gets (RFC 2181 §10.1, see TestMigrateCreatesApexNSRecord) out of recs, so
-// tests written before that record existed can keep asserting on exactly
-// the local_records-derived content without also re-encoding the apex NS
-// record's shape in every one of them.
 func withoutApexNS(recs []ZoneRecord) []ZoneRecord {
 	out := make([]ZoneRecord, 0, len(recs))
 	for _, r := range recs {
@@ -161,9 +130,8 @@ func TestMigrateLocalRecordsToZones(t *testing.T) {
 	})
 }
 
-// A CNAME beside another type at the same name was legal in local_records
-// and is illegal in a zone (RFC 1034 3.6.2). The migration must not
-// silently produce a zone that violates the rule the API will enforce.
+// A CNAME beside another type at the same name was legal in local_records and is
+// illegal in a zone (RFC 1034 3.6.2).
 func TestMigrateDropsConflictingCNAME(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -184,12 +152,6 @@ func TestMigrateDropsConflictingCNAME(t *testing.T) {
 	})
 }
 
-// A CNAME at the zone apex is illegal (RFC 1912 §2.4): SOA and NS always
-// occupy "@", even though neither is a local_records row — which is
-// exactly why the sibling-conflict check above never sees it. A lone
-// CNAME at "e412.in" has no other local_records row to conflict against,
-// so it must be dropped on its own; only the automatic apex NS record
-// (RFC 2181 §10.1) should remain.
 func TestMigrateDropsApexCNAME(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -212,11 +174,6 @@ func TestMigrateDropsApexCNAME(t *testing.T) {
 	})
 }
 
-// RFC 2181 §5.2 requires every RR in an RRset to carry one TTL.
-// local_records had no such constraint, so two A rows at the same name
-// could disagree; the migration must reconcile them to the lowest TTL in
-// the set rather than drop or reject either — a migration has to convert
-// what it finds.
 func TestMigrateNormalizesRRSetTTLToLowest(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -242,13 +199,6 @@ func TestMigrateNormalizesRRSetTTLToLowest(t *testing.T) {
 	})
 }
 
-// RFC 4592 §2.1.1: an asterisk that is not the leftmost label is a literal
-// label, not a wildcard, so "a.*.e412.in" is legal owner-name data and must
-// survive the migration intact — splitZone puts it at relative name "a.*"
-// under zone e412.in, not under some invented wildcard. Keeping it isn't
-// new behavior by itself (nothing ever dropped it); what the migration must
-// add is making it visible in the log, so this asserts on the WARN too —
-// otherwise reverting the warning would leave this test passing.
 func TestMigrateKeepsNonLeftmostWildcardAsLiteral(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -273,13 +223,6 @@ func TestMigrateKeepsNonLeftmostWildcardAsLiteral(t *testing.T) {
 	})
 }
 
-// RFC 2181 §10.1: a zone's apex must have NS records, or the zone is
-// malformed from the moment it exists. handleZoneCreate
-// (internal/api/zones_handlers.go) already seeds one for every zone made
-// through the API; every zone the migration creates must get the same —
-// same name ("@"), same type, same TTL, same fqdn'd target — or a zone
-// inherited from local_records would be the one place a malformed zone
-// could still be produced.
 func TestMigrateCreatesApexNSRecord(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -317,15 +260,8 @@ func TestMigrateCreatesApexNSRecord(t *testing.T) {
 	})
 }
 
-// txtWireStrings returns the character-strings a stored TXT rdata actually
-// puts on the wire.
-//
-// It goes all the way to the packed bytes rather than reading dns.TXT.Txt,
-// because Txt is not the answer: miekg/dns keeps presentation escapes in
-// that field and only decodes them in packTxtString, so a Txt entry of
-// `he said \"hi\"` and one of `he said "hi"` look different there and are
-// identical on the wire. The wire is what a client receives and the only
-// level at which "the record survived the migration" means anything.
+// txtWireStrings returns the character-strings a stored TXT rdata actually puts on
+// the wire.
 func txtWireStrings(t *testing.T, rdata string) []string {
 	t.Helper()
 	rr, err := dns.NewRR(fmt.Sprintf("x.example. 300 IN TXT %s", rdata))
@@ -354,27 +290,8 @@ func txtWireStrings(t *testing.T, rdata string) []string {
 	return out
 }
 
-// TXT is the one type whose local_records value is not already valid
-// presentation format, and the migration is where the two languages meet.
-// The pre-zones resolver held the stored value as a single literal
-// character-string (dns.TXT{Txt: []string{value}}); zone_records rdata is
-// parsed as a master-file line. Handing the stored bytes across unchanged
-// therefore reinterprets them, and every failure mode is silent — which is
-// why each case below asserts on the wire form, not on the stored string.
-//
-// The three cases are the three ways real data breaks:
-//
-//   - ';' opens a comment in presentation format. A DKIM key parses cleanly
-//     as just "v=DKIM1" and the public key is gone, with no error anywhere.
-//     This is the case that matters most: DKIM and SPF records are the
-//     overwhelming majority of TXT rows anyone actually stores.
-//   - unquoted whitespace separates character-strings, so one string
-//     silently becomes several. A different record on the wire, and
-//     verifiers that do not concatenate see a different value.
-//   - an embedded '"' makes the line unparseable, and internal/zones's fill
-//     skips a row whose rdata will not parse. Inside a zone that is not a
-//     fall-through to upstream: the name answers authoritative NODATA, so
-//     the record does not degrade, it disappears.
+// TXT is the one type whose local_records value is not already valid presentation
+// format, and the migration is where the two languages meet.
 func TestMigrateTXTValuesSurviveIntact(t *testing.T) {
 	const dkim = "v=DKIM1; k=rsa; p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDd7Fn"
 	cases := []struct {
@@ -424,15 +341,9 @@ func TestMigrateTXTValuesSurviveIntact(t *testing.T) {
 	})
 }
 
-// A TXT value longer than one character-string (255 bytes, RFC 1035 §3.3) —
-// a 2048-bit DKIM key is the everyday example — is split at 255-byte
-// boundaries per §3.3.14, which the consumer concatenates back. This is the
-// one TXT conversion that changes what is served, and it can only improve
-// it: the pre-zones resolver put the whole value in a single
-// character-string, and packing that failed outright ("string exceeded 255
-// bytes in txt"), so the record was never answerable in the first place.
-// The WARN is asserted alongside the value because the change in served
-// form is the whole reason it is logged.
+// A TXT value longer than one character-string (255 bytes, RFC 1035 §3.3) — a
+// 2048-bit DKIM key is the everyday example — is split at 255-byte boundaries per
+// §3.3.14, which the consumer concatenates back.
 func TestMigrateTXTSplitsOverlongValue(t *testing.T) {
 	value := "v=DKIM1; k=rsa; p=" + strings.Repeat("A", 400)
 	forEachDriver(t, func(t *testing.T, s Store) {
@@ -470,13 +381,6 @@ func TestMigrateTXTSplitsOverlongValue(t *testing.T) {
 	})
 }
 
-// quoteCharacterString has to be lossless for every byte a value can hold,
-// not only for the shapes the three realistic cases above cover: the old
-// API accepted any non-empty string, so control bytes, UTF-8, backslashes
-// and lone quotes all exist in the wild. This walks every byte 0-255 plus
-// the awkward literals directly, since seeding one local_records row per
-// case through two database drivers would be a far slower way to test the
-// same function.
 func TestQuoteCharacterStringRoundTrips(t *testing.T) {
 	allBytes := make([]byte, 256)
 	for i := range allBytes {

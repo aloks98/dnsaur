@@ -20,9 +20,7 @@ import (
 	"github.com/aloks98/dnsaur/internal/store"
 )
 
-// The three states §8.3 reports the engine in, and nothing else: "ok" is a
-// config the engine took and a poll that reached it, and the other two are
-// the only ways that stops being true.
+// Report connection failures separately from configuration rejections.
 const (
 	engineOK       = "ok"
 	engineDown     = "unreachable"
@@ -34,47 +32,33 @@ const (
 	// leasePageLimit is how many leases one lease4-get-page carries. A home
 	// LAN is one page; the poller keeps asking until a page comes back short.
 	leasePageLimit = 500
-	// defaultPollSeconds and minPollSeconds bracket dhcp.lease_poll_seconds
-	// (§4.2). A setting that cannot be read falls back to the default; one
-	// below the floor is raised to it, because a poll per second is a
-	// hundred commands a minute at the engine for no new information.
+	// defaultPollSeconds and minPollSeconds bracket dhcp.lease_poll_seconds.
 	defaultPollSeconds = 10
 	minPollSeconds     = 2
 )
 
-// hookDirs are the two packaged hook directories, Debian's first (§5.2).
-// They are only consulted when the engine's own configuration names none,
-// which is an engine started with no hooks at all.
+// hookDirs are the two packaged hook directories, Debian's first.
 var hookDirs = []string{"/usr/lib/x86_64-linux-gnu/kea/hooks", "/usr/lib/kea/hooks"}
 
 // Inputs is everything the manager needs from the rest of dnsaur to render a
-// configuration: the scopes and reservations, the settings behind them, and
-// this box's place in the pair. It is one method because it is one question,
-// asked before every render and every poll, and the app is what knows how to
-// answer it.
+// configuration: the scopes and reservations, the settings behind them, and this
+// box's place in the pair.
 type Inputs interface {
 	RenderInput(ctx context.Context) (RenderInput, error)
-	// Rendered says what became of one render: in as this method's other
-	// half supplied it — the engine's own two facts are not in it — and err
-	// nil once the engine has taken that configuration.
-	//
-	// It exists because two things in the app hang off a render *being
-	// accepted* rather than off it being attempted: the HA pair a main
-	// publishes for its standby to read (§6), and the record of what the
-	// engine is holding that §5.1's gate compares against. Every path that
-	// renders goes through here, so neither can be left behind by one of
-	// them.
+	// Rendered says what became of one render: in as this method's other half
+	// supplied it — the engine's own two facts are not in it — and err nil once the
+	// engine has taken that configuration.
 	Rendered(ctx context.Context, in RenderInput, err error)
 }
 
-// ScopeUsage is how full one scope's pool is (§8.3).
+// ScopeUsage is how full one scope's pool is.
 type ScopeUsage struct {
 	ID       int64
 	PoolSize int
 	Leased   int
 }
 
-// Status is the whole of what dnsaur knows about the engine (§8.3): whether
+// Status is the whole of what dnsaur knows about the engine: whether
 // DHCP runs at all, what state the engine is in and why, how old the lease
 // table is, and the HA relationship when there is one.
 type Status struct {
@@ -100,34 +84,21 @@ type Manager struct {
 	// context can wait for it — see Wait.
 	polling sync.WaitGroup
 
-	// applyMu serialises renders. Two of them racing would have the engine
-	// end on whichever config-set landed second, which is not necessarily
-	// the newer configuration.
+	// applyMu serialises renders.
 	applyMu sync.Mutex
 
 	table atomic.Pointer[Table]
-	// Publish the table and notify subscribers in the same order. A poll
-	// captures the revision before paging Kea, so it can discard a snapshot
-	// made obsolete by a release, even if that IP wasn't in the old table.
+	// Publish the table and notify subscribers in the same order.
 	tableMu       sync.Mutex
 	tableRevision atomic.Uint64
 
 	mu   sync.Mutex
 	subs []func(*Table)
-	// The three things that can be wrong with the engine, each with one owner
-	// and one way out, because they are independent: it may be unreachable, it
-	// may be running a configuration it would not replace, and it may have
-	// refused a command on the last poll. Collapsing them lets one clear
-	// another, and "ok" on the dashboard would then mean "the last thing that
-	// happened went well" rather than "dnsaur's configuration is in force".
+	// Track connection, configuration and polling failures independently.
 	down    bool
 	downErr string
-	// returned is an engine that has answered since it was last unreachable,
-	// and has not been re-discovered and re-rendered for it yet (§10). It is
-	// a flag rather than a "was it down" return value because the exchange
-	// that finds the engine again is not always the one that can act on it:
-	// a poll whose lease4-get-page comes back refused has still reached the
-	// engine, and the re-render is owed to the next poll that can.
+	// returned is an engine that has answered since it was last unreachable, and has
+	// not been re-discovered and re-rendered for it yet.
 	returned     bool
 	applyErr     string
 	pollErr      string
@@ -135,9 +106,8 @@ type Manager struct {
 	hookDir      string
 	engineSocket string
 	ha           *HAStatus
-	// hash identifies the configuration the engine was last given, accepted
-	// or refused, and is what ApplyIfChanged compares against. Empty until
-	// something has reached the engine, which compares equal to nothing.
+	// hash identifies the configuration the engine was last given, accepted or
+	// refused, and is what ApplyIfChanged compares against.
 	hash string
 	// The last inputs seen, kept so Status can size the pools and a poll can
 	// mark reserved leases without asking the app again when it cannot.
@@ -167,14 +137,8 @@ func NewManager(client *Client, inputs Inputs, settings store.SettingsStore, log
 	return m
 }
 
-// Start asks the engine what it is, renders once, and leaves a poller running
-// until ctx ends. It returns after the first poll, so a caller that starts the
-// DNS side next finds whatever leases the engine already held.
-//
-// Nothing here is fatal (§10): an engine that is not there and a config it
-// refuses are both states the operator is shown and the next change clears,
-// not reasons for dnsaur to refuse to run. The error is reserved for a
-// failure that would be.
+// Start asks the engine what it is, renders once, and leaves a poller running until
+// ctx ends.
 func (m *Manager) Start(ctx context.Context) error {
 	m.discover(ctx)
 	if err := m.Apply(ctx); err != nil {
@@ -191,18 +155,12 @@ func (m *Manager) Start(ctx context.Context) error {
 	return nil
 }
 
-// Wait blocks until the poll loop has stopped, which it does when the
-// context Start was given ends. It is what lets a caller close the store the
-// poller reads its scopes from: without it, a shutdown races a poll that is
-// already inside RenderInput, and the process spends its last moments
-// logging that the database it closed will not answer.
+// Wait blocks until the poll loop has stopped, which it does when the context Start
+// was given ends.
 func (m *Manager) Wait() { m.polling.Wait() }
 
-// discover reads the two facts the renderer cannot know without asking: the
-// engine's version, which decides the keys it understands, and where its hook
-// libraries live (§5.2). Neither is fatal — an engine that answers nothing
-// gets a config rendered for the older syntax out of the packaged directory,
-// which is the safe direction — and both are re-read at the next start.
+// discover checks Kea's version and hook directory on each start.
+// If discovery fails, use the older syntax and packaged hooks.
 func (m *Manager) discover(ctx context.Context) {
 	version, err := m.client.Version(ctx)
 	if err != nil {
@@ -217,10 +175,8 @@ func (m *Manager) discover(ctx context.Context) {
 	m.version, m.hookDir, m.engineSocket = version, hookDirOf(cfg), socketNameOf(cfg)
 }
 
-// socketNameOf is the unix control socket the engine's own configuration
-// names, under whichever key this engine spells it, or "" when it names
-// none. It is rendered back verbatim (RenderInput.EngineSocket): the engine
-// is listening there, whatever path this process dialled it by.
+// socketNameOf is the unix control socket the engine's own configuration names,
+// under whichever key this engine spells it, or "" when it names none.
 func socketNameOf(cfg map[string]any) string {
 	dhcp4, _ := cfg["Dhcp4"].(map[string]any)
 	if one, ok := dhcp4["control-socket"].(map[string]any); ok {
@@ -259,10 +215,7 @@ func hookDirOf(cfg map[string]any) string {
 	return hookDirs[0]
 }
 
-// Apply renders the current configuration and sends it as one config-set
-// (§5.1). A config the engine refuses, or one that cannot be built at all,
-// leaves the engine on what it was running and is recorded where the
-// dashboard reads it; the next accepted render clears that.
+// Apply renders the current configuration and sends it as one config-set.
 func (m *Manager) Apply(ctx context.Context) error {
 	m.applyMu.Lock()
 	defer m.applyMu.Unlock()
@@ -274,40 +227,19 @@ func (m *Manager) Apply(ctx context.Context) error {
 	return m.apply(ctx, in)
 }
 
-// ApplyInput is Apply for a caller that has already read the configuration:
-// it sends exactly that input rather than reading a second, possibly
-// different one. The API path uses it to spend its budget on the engine
-// rather than on the store it has just written.
+// ApplyInput is Apply for a caller that has already read the configuration: it sends
+// exactly that input rather than reading a second, possibly different one.
 func (m *Manager) ApplyInput(ctx context.Context, in RenderInput) error {
 	m.applyMu.Lock()
 	defer m.applyMu.Unlock()
 	return m.apply(ctx, in)
 }
 
-// ApplyIfChanged sends in only when the engine is not already running
-// exactly what it renders to (§5.1). It is the gate, and it is here rather
-// than in the caller because the comparison and the render have to be one
-// critical section: two callers that compared before either rendered would
-// have one of them claim the change and the other skip, and the one that
-// skipped would return before the render it was responsible for had
-// happened.
-//
-// "Already running" is what the engine was last *given* — accepted or
-// refused. A configuration it refused is not re-sent while nothing about it
-// has changed, which is §5.1's "nothing retries on a timer"; fixing the
-// cause is a change, and so is pressing Apply again, which does not come
-// through here.
+// ApplyIfChanged sends in only when the engine is not already running exactly what
+// it renders to.
 func (m *Manager) ApplyIfChanged(ctx context.Context, in RenderInput) error {
 	m.applyMu.Lock()
 	defer m.applyMu.Unlock()
-	// Compared as the rendered Dhcp4 object rather than the input — the
-	// input carries facts that never reach the engine, and LocalAddrs is all
-	// of them: every IPv4 prefix on this host, re-read on every pass, so a
-	// lease renewed on the WAN side or a VLAN brought up would have Kea
-	// rebuild every subnet to arrive at what it was already running.
-	// A render that cannot be built compares equal to nothing: the failure
-	// is sent down the same path and refused, rather than skipped on a
-	// comparison nothing established.
 	cfg, err := m.build(in)
 	if err == nil && hashOf(cfg) == m.lastHash() {
 		return nil
@@ -321,21 +253,9 @@ func (m *Manager) apply(ctx context.Context, in RenderInput) error {
 	return m.finish(ctx, in, cfg, err)
 }
 
-// finish is what happens to a build: the config-set when it built, the
-// refusal when it did not, and the report either way.
-//
-// in is reported to Inputs.Rendered exactly as it arrived — the hook
-// directory and the engine's version are added to the copy that is
-// rendered, because they are what the engine said about itself rather than
-// anything the app configured.
 func (m *Manager) finish(ctx context.Context, in RenderInput, cfg map[string]any, err error) error {
 	if err != nil {
-		// A scope with no address to hand out as its resolver (§5.3) never
-		// reaches the engine, and the operator fixes it the way they fix a
-		// config the engine refused: by editing the scope.
-		// The engine is not told, so it is not asked either: whether it is
-		// there is still whatever the last exchange found, and there is no
-		// configuration it was given to record.
+		// Report a scope with no usable DNS address as a configuration error.
 		m.refuse(err.Error())
 	} else {
 		err = m.send(ctx, cfg)
@@ -349,16 +269,11 @@ func (m *Manager) send(ctx context.Context, cfg map[string]any) error {
 		var rejected *RejectedError
 		switch {
 		case errors.As(err, &rejected):
-			// It answered, with a no — which is still a configuration it was
-			// given, and re-sending it every poll is the retry §5.1 says
-			// there is none of.
+			// Remember rejected configurations to avoid retrying them on every poll.
 			m.refusedConfig(rejected.Text)
 			m.setHash(hashOf(cfg))
 		case Unanswered(err):
-			// Not a refusal: the engine took no view of this config because
-			// it was not there to take one, and the poll that finds it again
-			// clears this and renders (§10). Nothing is recorded as given,
-			// because it was not.
+			// Retry on reconnect because Kea never received this configuration.
 			m.unreachable(err)
 		}
 		return err
@@ -368,10 +283,8 @@ func (m *Manager) send(ctx context.Context, cfg map[string]any) error {
 	return nil
 }
 
-// build is Render with the two facts the engine reported about itself filled
-// in, and the input remembered for Status and the next poll. Both halves are
-// wanted whether or not the render is sent: a poll that skips still saw the
-// current scopes.
+// build is Render with the two facts the engine reported about itself filled in, and
+// the input remembered for Status and the next poll.
 func (m *Manager) build(in RenderInput) (map[string]any, error) {
 	m.mu.Lock()
 	in.HookDir, in.KeaVersion, in.EngineSocket = m.hookDir, m.version, m.engineSocket
@@ -380,9 +293,7 @@ func (m *Manager) build(in RenderInput) (map[string]any, error) {
 	return Render(in)
 }
 
-// hashOf is one rendered configuration, identified. Render builds from
-// map[string]any and []any precisely so that marshalling sorts the keys and
-// two renders of the same input are byte-identical.
+// hashOf is one rendered configuration, identified.
 func hashOf(cfg map[string]any) string {
 	b, err := json.Marshal(cfg)
 	if err != nil {
@@ -412,35 +323,16 @@ func (m *Manager) setHash(sum string) {
 	m.hash = sum
 }
 
-// Unanswered reports whether err is a command the engine took no view of:
-// one it never received (unreachable), one it received and let the deadline
-// run out on, and one this process abandoned. The engine is left on
-// whatever it was already running, and nothing has been learned about the
-// configuration that was sent.
-//
-// The client keeps a deadline as the caller's own error, because it is the
-// caller's clock — but which of the two noticed says nothing about the
-// engine, and reading a deadline as anything else leaves "ok" on the
-// dashboard for an engine that has stopped answering.
+// Unanswered reports whether err is a command the engine took no view of: one it
+// never received (unreachable), one it received and let the deadline run out on, and
+// one this process abandoned.
 func Unanswered(err error) bool {
 	return errors.Is(err, ErrUnreachable) ||
 		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
 }
 
-// Poll replaces the lease table with what the engine holds now (§7.1), and
-// renders when what dnsaur would give the engine has moved. An engine that
-// stops answering keeps the table it last gave: it is still the truth about
-// the leases on the segment, and the dashboard says how old it is.
-//
-// The render is here because this is the only loop that runs without anyone
-// doing anything, and three of §6's changes are exactly that: a replica
-// pairs, is forgotten, or goes stale. None of them writes a setting — the
-// registry is deliberately written without moving config_version, since a
-// registration arrives from every replica every interval — so the settings
-// watcher never wakes and no handler runs. The input this poll already read
-// for the table is the same input a render is built from, so the render is
-// one comparison away, and the comparison is what keeps it from sending
-// anything on a poll where nothing moved.
+// Poll replaces the lease table with what the engine holds now, and renders when
+// what dnsaur would give the engine has moved.
 func (m *Manager) Poll(ctx context.Context) error {
 	revision := m.tableRevision.Load()
 	leases, err := m.leases(ctx)
@@ -463,20 +355,14 @@ func (m *Manager) Poll(ctx context.Context) error {
 	m.tableMu.Unlock()
 	switch {
 	case m.takeReturned():
-		// An engine that has come back is serving whatever it started with,
-		// not what dnsaur last rendered, and it may not even be the same
-		// engine (§10). Ask it again what it is, and send it a config — this
-		// one unconditionally, because what it is running is unknown.
+		// An engine that has come back is serving whatever it started with, not what
+		// dnsaur last rendered, and it may not even be the same engine.
 		m.discover(ctx)
 		if err := m.Apply(ctx); err != nil {
 			m.log.Warn("rendering for the dhcp engine that came back failed", "err", err)
 		}
 	case read:
-		// The convergence loop. Nothing is sent unless what the engine would
-		// be given has actually changed. A configuration that cannot be
-		// built is tried again every poll — nothing was given to the engine,
-		// so nothing records it — and, like an engine that is down, it is on
-		// the dashboard the whole time and in the log once.
+		// The convergence loop.
 		before := m.applyError()
 		if err := m.ApplyIfChanged(ctx, in); err != nil {
 			if m.applyError() != before {
@@ -489,9 +375,7 @@ func (m *Manager) Poll(ctx context.Context) error {
 	return nil
 }
 
-// leases pages through the whole lease database. Kea hands out one page per
-// command and says nothing about how many there are, so the end is a page
-// shorter than the one asked for.
+// leases pages through the whole lease database.
 func (m *Manager) leases(ctx context.Context) ([]Lease, error) {
 	var all []Lease
 	for from := ""; ; {
@@ -507,11 +391,8 @@ func (m *Manager) leases(ctx context.Context) ([]Lease, error) {
 	}
 }
 
-// config re-reads the configuration this poll works from, and reports
-// whether it got one. A store that cannot be reached leaves the last input
-// read in place — a table built against stale scopes is worth more than no
-// lease table — and the false is what keeps that stale input from being
-// rendered as if it were current.
+// config re-reads the configuration this poll works from, and reports whether it got
+// one.
 func (m *Manager) config(ctx context.Context) (RenderInput, bool) {
 	in, err := m.inputs.RenderInput(ctx)
 	if err != nil {
@@ -535,9 +416,7 @@ func (m *Manager) remember(in RenderInput) {
 	m.scopes, m.classes, m.reservations, m.domain = in.Scopes, in.Classes, in.Reservations, in.Domain
 }
 
-// readHA reads the HA relationship on the same poll (§7.2). A single box has
-// none and an engine too old to know the command refuses it; neither is a
-// failed poll, and neither discards what was read last.
+// readHA reads the HA relationship on the same poll.
 func (m *Manager) readHA(ctx context.Context) {
 	_, ha, err := m.client.Status(ctx)
 	if err != nil {
@@ -556,7 +435,7 @@ func (m *Manager) pollFailed(err error) {
 	case Unanswered(err):
 		changed = m.unreachable(err)
 	case errors.As(err, &rejected):
-		// Kea's own words, the way a refused config is shown (§8.4).
+		// Kea's own words, the way a refused config is shown.
 		changed = m.refusedPoll(rejected.Text)
 	default:
 		changed = m.refusedPoll(err.Error())
@@ -593,15 +472,7 @@ func (m *Manager) publish(t *Table) {
 	}
 }
 
-// Release hands one address back to the pool. It is the engine's lease, not
-// dnsaur's config, so nothing is rendered and the HA partner learns of it
-// from Kea (§8.3).
-//
-// The table is corrected the moment the engine accepts, rather than at the
-// next poll. Waiting would leave the row on the Leases page for up to
-// dhcp.lease_poll_seconds after the operator released it — which reads as a
-// button that did nothing — and would go on answering DNS with a name for an
-// address the engine has already taken back.
+// Release hands one address back to the pool.
 func (m *Manager) Release(ctx context.Context, ip netip.Addr) error {
 	if err := m.client.DeleteLease(ctx, ip.String()); err != nil {
 		return err
@@ -612,8 +483,7 @@ func (m *Manager) Release(ctx context.Context, ip netip.Addr) error {
 	return nil
 }
 
-// Status answers §8.3's status object from what the last render and the last
-// poll saw.
+// Status combines the last configuration and polling results.
 func (m *Manager) Status() Status {
 	table := m.table.Load()
 	leased := make(map[int64]int, len(table.entries))
@@ -633,11 +503,8 @@ func (m *Manager) Status() Status {
 		HA:              m.ha,
 		Scopes:          make([]ScopeUsage, 0, len(m.scopes)),
 	}
-	// A configuration the engine would not take outranks an engine that is
-	// not there: it is the one an operator has to act on, and it is still
-	// true when the engine comes back. A command refused on a poll is neither
-	// — the engine is there and running a configuration dnsaur accepts — so
-	// it is a message on an otherwise ok engine.
+	// Rejected config takes precedence over engine downtime.
+	// A failed poll alone leaves the engine healthy with a warning.
 	switch {
 	case m.applyErr != "":
 		s.Engine, s.Message = engineRejected, m.applyErr
@@ -652,14 +519,9 @@ func (m *Manager) Status() Status {
 	return s
 }
 
-// refusedConfig records a config-set the engine answered with a no: it is
-// there, which is a reconnect if it had not been, and it is running something
-// other than what dnsaur asked for.
-//
-// One critical section for both, because Status reads them together: between
-// a bare "it answered" and the refusal being recorded, the dashboard would
-// show an engine that is back and running dnsaur's configuration — which is
-// the one thing that never happened here.
+// refusedConfig records a config-set the engine answered with a no: it is there,
+// which is a reconnect if it had not been, and it is running something other than
+// what dnsaur asked for.
 func (m *Manager) refusedConfig(text string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -667,13 +529,8 @@ func (m *Manager) refusedConfig(text string) {
 	m.down, m.downErr, m.applyErr = false, "", text
 }
 
-// cameBack notes an engine that has answered after being unreachable, for the
-// next poll to act on. Callers hold mu.
-//
-// Only an engine something has actually failed to reach counts, which is what
-// downErr says: the state a manager is constructed in is "nothing has
-// answered yet" with no error to show for it, and Start discovers and renders
-// unconditionally, so the first exchange of a run is owed nothing.
+// cameBack notes an engine that has answered after being unreachable, for the next
+// poll to act on.
 func (m *Manager) cameBack() {
 	if m.down && m.downErr != "" {
 		m.returned = true
@@ -682,7 +539,7 @@ func (m *Manager) cameBack() {
 
 // takeReturned reports whether the engine has come back since the last time
 // anything asked, and clears it: the reconnect is owed exactly one discovery
-// and one render (§10).
+// and one render.
 func (m *Manager) takeReturned() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -701,11 +558,8 @@ func (m *Manager) unreachable(err error) bool {
 	return changed
 }
 
-// refuse records a configuration that never took: one the engine would not
-// run, or one that could not be built at all. It stands until a render is
-// accepted (§5.1) — nothing else means the engine is running what dnsaur
-// asked for, and a poll that reaches the engine says nothing about which
-// configuration it is running.
+// refuse records a configuration that never took: one the engine would not run, or
+// one that could not be built at all.
 func (m *Manager) refuse(text string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -720,9 +574,8 @@ func (m *Manager) accepted() {
 	m.down, m.downErr, m.applyErr = false, "", ""
 }
 
-// refusedPoll records a command the engine would not run, and reports whether
-// that is news. The engine is there — it answered, with a no — and the message
-// goes when the next poll gets what it asked for.
+// refusedPoll records a command the engine would not run, and reports whether that
+// is news.
 func (m *Manager) refusedPoll(text string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -768,10 +621,7 @@ func (m *Manager) interval(ctx context.Context) time.Duration {
 	return max(time.Duration(n), minPollSeconds) * time.Second
 }
 
-// poolSize is how many addresses a scope's pools hold, both ends of each
-// included. A pool that does not parse is not a pool anything was handed out
-// of, which is a size of zero rather than a guess. A reservations_only scope
-// renders no pool at all, whatever it still lists, so its size is zero too.
+// poolSize is how many addresses a scope's pools hold, both ends of each included.
 func poolSize(s store.Scope) int {
 	if s.ReservationsOnly {
 		return 0

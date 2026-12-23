@@ -1,10 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { joinHostPort, splitHostPort, splitHostPortOptional } from "./hostport";
 
-// The case this module exists for: three splitters disagreed about a bare
-// IPv6 literal, and one of them read its last group as a port. "::1" is an
-// address with no port — reading "1" out of it would send a query to a port
-// the operator never named.
+// The case this module exists for: three splitters disagreed about a bare IPv6
+// literal, and one of them read its last group as a port.
 test("a bare IPv6 literal has no port", () => {
   expect(splitHostPortOptional("::1")).toEqual({ host: "::1", port: "" });
   expect(splitHostPortOptional("fd00::2")).toEqual({ host: "fd00::2", port: "" });

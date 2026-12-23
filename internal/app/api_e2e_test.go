@@ -128,13 +128,6 @@ func TestAPIEndToEnd(t *testing.T) {
 		t.Fatalf("login: %d", resp.StatusCode)
 	}
 
-	// A zone and a zone record, both created through the API itself (Task 7,
-	// Task 8) rather than seeded straight through the store — this exercises
-	// the same write paths those tasks added, then proves the record is
-	// resolvable via DNS, authoritatively: this milestone's payoff. The
-	// local_records endpoint this block used to smoke-test
-	// (POST /api/v1/records) is gone entirely as of Task 8, not merely
-	// unwired from DNS answers — see internal/api/zonerecords_handlers.go.
 	resp = postJSON(t, c, apiURL(a, "/api/v1/zones"), `{"name":"e412.test"}`)
 	var zoneCreated struct{ ID int64 }
 	_ = json.NewDecoder(resp.Body).Decode(&zoneCreated)
@@ -181,9 +174,7 @@ func TestAPIEndToEnd(t *testing.T) {
 		t.Fatalf("pause not live: rcode %d", r)
 	}
 
-	// query log via API. The logger batches writes on a 1s ticker (async,
-	// lossy by design), so poll rather than expecting the just-made queries
-	// to be visible immediately.
+	// query log via API.
 	deadline = time.Now().Add(5 * time.Second)
 	var entries []map[string]any
 	for {
@@ -211,13 +202,6 @@ func TestAPIEndToEnd(t *testing.T) {
 	}
 }
 
-// TestShutdownUnblocksSSETail guards against a regression where an open
-// GET /api/v1/queries/tail SSE connection makes Shutdown block until its
-// deadline: the tail handler only returns on client disconnect or channel
-// close, and http.Server.Shutdown waits for in-flight handlers to return
-// before it does. App.Start now cancels a server-scoped base context at
-// the start of Shutdown so the handler's `<-r.Context().Done()` fires
-// immediately instead.
 func TestShutdownUnblocksSSETail(t *testing.T) {
 	ctx := context.Background()
 	var upstreamHits atomic.Int64
@@ -272,9 +256,6 @@ func TestShutdownUnblocksSSETail(t *testing.T) {
 			}
 		}
 	}()
-	// No wait for the subscription: the tail handler subscribes before it
-	// writes the response head, so the 200 read above already means this
-	// connection is one Shutdown has to unblock.
 
 	start := time.Now()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

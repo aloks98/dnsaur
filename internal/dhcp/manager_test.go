@@ -22,16 +22,14 @@ import (
 )
 
 // The manager logs an engine that is not there, and two tests take one away
-// deliberately. Nothing reads those lines, so they go nowhere rather than
-// into the middle of a passing run.
+// deliberately.
 func TestMain(m *testing.M) {
 	slog.SetDefault(slog.New(slog.DiscardHandler))
 	os.Exit(m.Run())
 }
 
-// fakeEngine is keatest's socket with the handlers a manager's start and poll
-// need, plus a record of what each command carried. Handlers run on the
-// server's own goroutine, so everything they touch is behind the mutex.
+// fakeEngine is keatest's socket with the handlers a manager's start and poll need,
+// plus a record of what each command carried.
 type fakeEngine struct {
 	*keatest.Server
 
@@ -45,9 +43,6 @@ type fakeEngine struct {
 	ha       *dhcp.HAStatus
 }
 
-// newEngine answers version-get with version and config-get with a
-// configuration whose one hook library sits in hookDir, which is where the
-// manager is meant to read the directory from.
 func newEngine(t *testing.T, version, hookDir string) *fakeEngine {
 	t.Helper()
 	e := &fakeEngine{Server: keatest.NewServer(t)}
@@ -161,9 +156,6 @@ func (e *fakeEngine) setLeases(ls ...dhcp.Lease) {
 	e.leases = ls
 }
 
-// failNextPage makes the next lease4-get-page, and only the next, come back
-// refused: one command the engine would not run, not a configuration it is
-// refusing to serve.
 func (e *fakeEngine) failNextPage(text string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -390,7 +382,7 @@ func TestApplyRecordsARejectedConfig(t *testing.T) {
 		t.Errorf("status = %+v after a poll, want the refusal to stand until a render is accepted", st)
 	}
 	// The engine answered when it refused, so no poll reads as it coming
-	// back, and a refused config is not retried on a timer (§5.1).
+	// back, and a refused config is not retried on a timer.
 	if n := count(e.Calls(), "config-set"); n != 1 {
 		t.Errorf("config-set sent %d times, want only the one Apply sent", n)
 	}
@@ -408,9 +400,6 @@ func TestApplyRecordsARejectedConfig(t *testing.T) {
 func TestApplyRecordsARenderThatCannotBeBuilt(t *testing.T) {
 	ctx := t.Context()
 	e := newEngine(t, "2.6.3", debianHooks)
-	// An automatic DNS list with no address of this box inside the scope is
-	// §5.3's dead end: nothing is sent, and the operator sees it the same way
-	// they see a config the engine refused.
 	in := managerInput(e.Socket())
 	in.DNSServers = []string{""}
 	m := newManager(t, e.Socket(), in)
@@ -448,10 +437,7 @@ func TestPollBuildsTheTable(t *testing.T) {
 		dhcp.Lease{IP: "10.42.0.101", MAC: "aa:bb:cc:dd:ee:02", Hostname: "printer", SubnetID: 1, CLTT: 1500, ValidLft: 3600},
 		// Declined: state 1 is not an active lease and never reaches the table.
 		dhcp.Lease{IP: "10.42.0.102", MAC: "aa:bb:cc:dd:ee:03", Hostname: "declined", SubnetID: 1, CLTT: 1000, ValidLft: 3600, State: 1},
-		// A reservation pins a MAC and an address inside the scope that holds
-		// it. These two carry scope 1's, in scope 2, and are reserved by
-		// nothing. The MAC is the laptop's, on an older lease and later in the
-		// page, so the name and the MAC index both have to prefer the newer.
+		// A reservation pins a MAC and an address inside the scope that holds it.
 		dhcp.Lease{IP: "10.43.5.5", MAC: "aa:bb:cc:dd:ee:01", SubnetID: 2, CLTT: 500, ValidLft: 600},
 		dhcp.Lease{IP: "10.42.0.70", MAC: "aa:bb:cc:dd:ee:44", SubnetID: 2, CLTT: 1000, ValidLft: 3600},
 	)...)
@@ -505,12 +491,6 @@ func TestPollBuildsTheTable(t *testing.T) {
 		t.Errorf("the declined lease reached the table")
 	}
 
-	// Neither half of a reservation reaches out of its own scope: the laptop's
-	// MAC on a scope 2 lease is not reserved by its scope 1 reservation, and
-	// neither is scope 2's lease of an address scope 1 has pinned. That last
-	// one is asked for by MAC rather than by address, because the address now
-	// carries two entries — the lease and the pin — and this is about the
-	// lease.
 	if got, ok := table.ByIP(netip.MustParseAddr("10.43.5.5")); !ok || got.Reserved {
 		t.Errorf("10.43.5.5 is in scope 2 and reserved by a reservation of scope 1: %+v, %v", got, ok)
 	}
@@ -589,7 +569,7 @@ func TestPollKeepsTheTableWhenTheEngineVanishes(t *testing.T) {
 func TestPollRerendersWhenTheEngineComesBack(t *testing.T) {
 	ctx := t.Context()
 	// The socket dnsaur was configured with, with nothing listening on it: an
-	// engine that has not been started yet (§10).
+	// engine that has not been started yet.
 	socket := filepath.Join(t.TempDir(), "kea.sock")
 	m := newManager(t, socket, managerInput(socket))
 
@@ -686,10 +666,7 @@ func TestARefusedPollDoesNotClearARefusedConfig(t *testing.T) {
 		t.Fatalf("Apply against a refused config returned no error")
 	}
 
-	// A command refused on a poll, and then a poll that works. The engine is
-	// still running the configuration it had before it refused dnsaur's, so
-	// neither of them may report it as ok: nothing but an accepted render
-	// knows which configuration is in force.
+	// A command refused on a poll, and then a poll that works.
 	e.failNextPage("lease_cmds library is not loaded")
 	if err := m.Poll(ctx); err == nil {
 		t.Fatalf("Poll against a refused command returned no error")
@@ -703,7 +680,7 @@ func TestARefusedPollDoesNotClearARefusedConfig(t *testing.T) {
 	if st := m.Status(); st.Engine != "config rejected" || st.Message != refusal {
 		t.Errorf("status = %+v after a poll that worked, want the refused config to stand", st)
 	}
-	// And a refused config is not retried on a timer (§5.1): the engine
+	// And a refused config is not retried on a timer: the engine
 	// answered, so no poll counts as it coming back.
 	if n := count(e.Calls(), "config-set"); n != 1 {
 		t.Errorf("config-set sent %d times, want only the one Apply sent", n)
@@ -775,15 +752,6 @@ func TestReleaseSendsLeaseDel(t *testing.T) {
 	}
 }
 
-// TestReleaseDropsTheLeaseFromTheTable: the Leases page reads the table, not
-// the engine, so a row that survives its own Release until the next poll
-// reads as a button that did nothing — and the DNS stage goes on answering
-// with a name for an address the engine has already taken back.
-//
-// A reservation is the exception in the other direction: the operator's pin
-// outlives the lease, so the row stays with its expiry cleared, which is the
-// state the next poll would rebuild it in. Dropping it whole would take that
-// device's `mac` matcher and its name with it for an interval.
 func TestReleaseDropsTheLeaseFromTheTable(t *testing.T) {
 	ctx := t.Context()
 	e := newEngine(t, "2.6.3", debianHooks)
@@ -851,9 +819,6 @@ func TestReleaseDropsTheLeaseFromTheTable(t *testing.T) {
 	}
 }
 
-// TestReleaseKeepsTheTableWhenTheEngineRefuses: the table describes what the
-// engine holds, so a lease4-del it would not run must not take the row out of
-// it — the address is still leased.
 func TestReleaseKeepsTheTableWhenTheEngineRefuses(t *testing.T) {
 	ctx := t.Context()
 	e := newEngine(t, "2.6.3", debianHooks)
@@ -874,9 +839,6 @@ func TestReleaseKeepsTheTableWhenTheEngineRefuses(t *testing.T) {
 	}
 }
 
-// TestWaitReturnsWhenThePollLoopStops: the loop reads the app's scopes on
-// every tick, so a shutdown that closes the store without waiting for it
-// races a poll that is already inside RenderInput.
 func TestWaitReturnsWhenThePollLoopStops(t *testing.T) {
 	e := newEngine(t, "2.6.3", debianHooks)
 	m := newManager(t, e.Socket(), managerInput(e.Socket()))
@@ -947,12 +909,6 @@ func count(ss []string, want string) int {
 // leases are 500 distinct devices.
 func mac(i int) string { return fmt.Sprintf("aa:bb:cc:00:%02x:%02x", i>>8, i&0xff) }
 
-// TestARefusedPollDoesNotSwallowTheReconnect: the engine that comes back is
-// owed a discovery and a render (§10), and the poll that finds it again may
-// be one it refuses a command on — a lease_cmds hook it has not loaded yet,
-// say. The refusal answers "it is there", which cleared the reconnect with
-// nothing left to act on it: every later poll then saw an engine that had
-// never been down, and it went on serving whatever it started with.
 func TestARefusedPollDoesNotSwallowTheReconnect(t *testing.T) {
 	ctx := t.Context()
 	socket := filepath.Join(t.TempDir(), "kea.sock")
@@ -1046,13 +1002,6 @@ func TestPollCannotRestoreReleasedLease(t *testing.T) {
 	}
 }
 
-// TestConcurrentReleasesDoNotLoseEachOther: Release corrects the table on
-// the spot rather than waiting for the next poll, which makes it a
-// read-modify-write over the same pointer a poll swaps. Two of them at once
-// — two rows on the Leases page, two API requests — each read the table the
-// other is about to replace, and whichever stored second put the other's row
-// back. The row then sits there answering DNS with a name for an address the
-// engine has already taken back, until a poll rebuilds the table.
 func TestConcurrentReleasesDoNotLoseEachOther(t *testing.T) {
 	ctx := t.Context()
 	const n = 8
@@ -1097,11 +1046,6 @@ func TestConcurrentReleasesDoNotLoseEachOther(t *testing.T) {
 	}
 }
 
-// TestEveryRenderReportsWhatBecameOfIt is the contract App's half rests on
-// (§5.1, §6): the HA pair a main publishes and the record of what the engine
-// is holding both hang off a render having been *accepted*, so every path
-// that renders has to say which it was — including the two that never reach
-// the engine at all.
 func TestEveryRenderReportsWhatBecameOfIt(t *testing.T) {
 	ctx := t.Context()
 	e := newEngine(t, "2.6.3", debianHooks)
@@ -1130,7 +1074,7 @@ func TestEveryRenderReportsWhatBecameOfIt(t *testing.T) {
 	}
 
 	// And one that never reaches the engine: half a pair, which the renderer
-	// refuses itself (§6).
+	// refuses itself.
 	e.setReject("")
 	in := managerInput(e.Socket())
 	in.Peers = []dhcp.Peer{
@@ -1145,12 +1089,6 @@ func TestEveryRenderReportsWhatBecameOfIt(t *testing.T) {
 	}
 }
 
-// TestApplyIfChangedIsAboutWhatTheEngineIsGiven is §5.1's gate, and what it
-// compares: the Dhcp4 object, not the input. The input carries facts that
-// never reach the engine, and LocalAddrs is all of them — every IPv4 prefix
-// on the host, re-read on every pass — so a lease renewed on the WAN side or
-// a VLAN brought up would have Kea rebuild every subnet to arrive at exactly
-// what it was already running.
 func TestApplyIfChangedIsAboutWhatTheEngineIsGiven(t *testing.T) {
 	ctx := t.Context()
 	e := newEngine(t, "2.6.3", debianHooks)
@@ -1191,18 +1129,12 @@ func TestApplyIfChangedIsAboutWhatTheEngineIsGiven(t *testing.T) {
 		t.Fatalf("a scope edit left the engine on %d configurations, want two", got)
 	}
 
-	// A configuration the engine refused is not re-sent while nothing about
-	// it has changed: §5.1's "nothing retries on a timer", which is what
-	// makes the lease poll safe to run the gate on every tick.
 	e.setReject("hooks-libraries: cannot open libdhcp_ha.so")
 	refused := edited
 	refused.Domain = "other.lan"
 	if err := m.ApplyIfChanged(ctx, refused); err == nil {
 		t.Fatal("the engine refused the configuration and ApplyIfChanged reported success")
 	}
-	// Counted as commands, not as accepted configurations: a refused
-	// config-set reaches the engine and rebuilds nothing, and re-sending it
-	// is exactly what this is about.
 	setsBefore := configSets(e)
 	for range 3 {
 		if err := m.ApplyIfChanged(ctx, refused); err != nil {
@@ -1226,9 +1158,6 @@ func configSets(e *fakeEngine) int {
 	return n
 }
 
-// The engine is asked to keep its control socket where its own configuration
-// has it, whatever path the manager dialled: a config naming another path is
-// refused, and Debian's build then drops the socket until a restart.
 func TestApplyKeepsTheSocketWhereTheEngineHasIt(t *testing.T) {
 	ctx := t.Context()
 	e := newEngine(t, "2.6.3", debianHooks)

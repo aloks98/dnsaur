@@ -76,10 +76,6 @@ func (m *memUsers) ClaimTOTPStep(ctx context.Context, id, step int64) (bool, err
 
 type memTokens struct {
 	toks map[string]store.AuthToken
-	// next is a monotonic counter rather than len(toks)+1: deleting a token
-	// and creating another would otherwise hand out an id that is already
-	// in use, and a test about revocation would be asserting against the
-	// wrong row.
 	next int64
 }
 
@@ -168,9 +164,6 @@ func TestSetupLoginAuthenticate(t *testing.T) {
 	if err := svc.CreateAdmin(ctx, "admin", "correct-horse"); err != nil {
 		t.Fatal(err)
 	}
-	// Password is valid-length here so this exercises the post-validation
-	// atomic CreateIfNone race path (ErrSetupDone), not the ErrInvalidInput
-	// validation path — those are covered separately below.
 	if err := svc.CreateAdmin(ctx, "again", "another-valid-pw"); !errors.Is(err, ErrSetupDone) {
 		t.Fatalf("second admin: %v", err)
 	}
@@ -222,10 +215,6 @@ func TestAPITokens(t *testing.T) {
 	}
 }
 
-// TestCreateAdminValidation asserts empty username / short password fail
-// with ErrInvalidInput before any store call is attempted, and that a
-// concurrent CreateIfNone race (both requests pass validation) is decided
-// atomically: exactly one caller succeeds and the other gets ErrSetupDone.
 func TestCreateAdminValidation(t *testing.T) {
 	ctx := context.Background()
 	svc := New(&memUsers{}, newMemTokens())
@@ -241,14 +230,6 @@ func TestCreateAdminValidation(t *testing.T) {
 	}
 }
 
-// TestLoginEqualizesTimingForUnknownUser guards against a user-enumeration
-// timing oracle: Login must pay the same argon2id cost whether or not the
-// username exists, so a wrong-username response isn't measurably faster than
-// a wrong-password response. Wall-clock assertions are inherently a little
-// flaky, so this uses a loose lower bound far below a real argon2id run
-// (tens of ms at this package's cost params) — it only fails if the dummy
-// verification is skipped entirely (the bug it guards against), not due to
-// ordinary scheduling jitter.
 func TestLoginEqualizesTimingForUnknownUser(t *testing.T) {
 	ctx := context.Background()
 	svc := New(&memUsers{}, newMemTokens())
@@ -266,12 +247,6 @@ func TestLoginEqualizesTimingForUnknownUser(t *testing.T) {
 	}
 }
 
-// TestSessionSlidesButNotForever covers both halves of the session clock,
-// neither of which had a test: that use past the halfway mark really does
-// extend the expiry (the sliding renewal nothing asserted), and that the
-// sliding stops at an absolute ceiling. Without the ceiling a browser that
-// checks in once a fortnight keeps one token alive indefinitely, so a
-// stolen cookie quietly kept warm never expires on its own.
 func TestSessionSlidesButNotForever(t *testing.T) {
 	ctx := context.Background()
 	svc := New(&memUsers{}, newMemTokens())
@@ -312,9 +287,8 @@ func TestSessionSlidesButNotForever(t *testing.T) {
 		t.Fatalf("session not renewed past the halfway mark: expiry %d, want %d", got, want)
 	}
 
-	// Used every twenty days it keeps sliding, which is exactly the
-	// problem: on renewal alone this session never dies. Walk it up to the
-	// ceiling, and the renewal has to stop there rather than at now+TTL.
+	// Used every twenty days it keeps sliding, which is exactly the problem: on
+	// renewal alone this session never dies.
 	for _, day := range []int{40, 60, 80, 85, 89} {
 		now = created.Add(time.Duration(day) * 24 * time.Hour)
 		if _, _, err := svc.Authenticate(ctx, tok); err != nil {
@@ -334,12 +308,6 @@ func TestSessionSlidesButNotForever(t *testing.T) {
 	}
 }
 
-// TestArgon2WorkIsBounded asserts the ceiling on concurrent argon2id
-// computations. Fifty simultaneous logins must not put fifty 64 MiB
-// allocations in flight at once — the whole point of the gate — so this
-// drives the real gate instance with a body that records peak occupancy,
-// and checks both halves of the claim: never more than argonSlots at once,
-// and every caller still gets through.
 func TestArgon2WorkIsBounded(t *testing.T) {
 	const callers = 50
 	var live, peak atomic.Int64
@@ -357,9 +325,6 @@ func TestArgon2WorkIsBounded(t *testing.T) {
 						break
 					}
 				}
-				// Long enough that the goroutines genuinely overlap: an
-				// instant body would let them file through one at a time
-				// and pass whatever the bound was.
 				time.Sleep(2 * time.Millisecond)
 				live.Add(-1)
 				done.Add(1)
@@ -373,22 +338,12 @@ func TestArgon2WorkIsBounded(t *testing.T) {
 	if got := done.Load(); got != callers {
 		t.Fatalf("%d of %d callers completed; the gate must queue work, not drop it", got, callers)
 	}
-	// The bound above is only worth having if it is low enough to cap the
-	// allocation, so the budget is asserted as a number rather than against
-	// the constant under test — otherwise raising argonSlots would raise
-	// the expectation with it and this test would agree with anything.
 	if peakMiB := argonSlots * argonMemory / 1024; peakMiB > 512 {
 		t.Fatalf("argonSlots=%d lets %d MiB of argon2 scratch memory be in flight at once",
 			argonSlots, peakMiB)
 	}
 }
 
-// TestSetupAfterSetupDoesNoHashing pins the order CreateAdmin does its work
-// in: the emptiness check comes before the argon2id hash, so a POST /setup
-// against an install that already has an admin costs one SELECT rather than
-// 64 MiB of scratch memory and a full argon2id pass. Counted rather than
-// timed — whether a request hashes is a fact about the code path, and a
-// wall-clock assertion would be measuring the machine instead.
 func TestSetupAfterSetupDoesNoHashing(t *testing.T) {
 	ctx := context.Background()
 	svc := New(&memUsers{}, newMemTokens())

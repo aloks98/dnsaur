@@ -9,19 +9,6 @@ import (
 	"github.com/miekg/dns"
 )
 
-// The other half of spec §10's padding row. TestDoTPadsWhatItSends and
-// TestDoHPadsWhatItSendsAndStripsWhatItGets deliver "an encrypted query is
-// padded"; this delivers "a plain one is not", which nothing asserted.
-//
-// The refactor it exists to catch is a plausible one: hoisting dnssrv.Pad out
-// of the two encrypted exchangers and into Forwarder.exchange, where the
-// message is already being copied. Every other test in the package still
-// passes afterwards, and every plaintext query starts carrying 128-byte
-// alignment to port 53 — wasted bytes, and a changed fingerprint, hiding
-// nothing that was not already in the clear.
-//
-// Asserted through the whole Forwarder rather than against plainExchanger
-// alone, because Forwarder.exchange is where such a hoist would land.
 func TestPlainQueryIsNotPadded(t *testing.T) {
 	type seen struct {
 		opt *dns.OPT

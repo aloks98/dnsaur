@@ -8,9 +8,7 @@ import "context"
 type ZoneNotify struct {
 	ID     int64
 	ZoneID int64
-	// Target is host:port as written — 'ns2.example.com:5353' — and carries
-	// no key. It is the row identity; see the migration for why it is not a
-	// resolved address.
+	// Target is host:port as written — 'ns2.example.com:5353' — and carries no key.
 	Target string
 	// PendingSerial is the round currently being attempted.
 	PendingSerial uint32
@@ -39,19 +37,11 @@ type NotifyStore interface {
 	// must not restamp created_at, or every pass would reset the age of every
 	// target.
 	Reconcile(ctx context.Context, zoneID int64, targets []string, now int64) error
-	// NoteDelivered records a round that landed: the serial the target
-	// acknowledged and when. It clears attempts, next_attempt_at and
-	// last_error, so a target that recovered stops reporting a problem it no
-	// longer has — the rule NoteTransferAttempt follows for last_error.
-	//
-	// Its column set is disjoint from NoteAttempt's by design; see that
-	// method, and NoteTransferAttempt's doc comment for the whole reasoning.
+	// NoteDelivered records a round that landed: the serial the target acknowledged
+	// and when.
 	NoteDelivered(ctx context.Context, id int64, serial uint32, at int64) error
-	// NoteAttempt records a round that did not land: which round, how many
-	// attempts it has had, when the next one may be made, and why the last
-	// one failed. It never touches notified_serial or notified_at — a target
-	// current for a week must not read as never notified because one retry
-	// timed out.
+	// NoteAttempt records a round that did not land: which round, how many attempts
+	// it has had, when the next one may be made, and why the last one failed.
 	NoteAttempt(ctx context.Context, id int64, pendingSerial uint32, attempts int, nextAttemptAt int64, errText string) error
 }
 
@@ -89,10 +79,7 @@ func (n *notifyStore) query(ctx context.Context, q string, args ...any) ([]ZoneN
 	return out, rows.Err()
 }
 
-// Reconcile runs both halves in one transaction. Separately, a pass that
-// crashed between them would leave a zone whose rows match neither its old
-// notify_to nor its new one — and the delete half alone would drop delivery
-// history that the insert half was about to keep.
+// Reconcile runs both halves in one transaction.
 func (n *notifyStore) Reconcile(ctx context.Context, zoneID int64, targets []string, now int64) error {
 	tx, err := n.s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -145,13 +132,9 @@ func (n *notifyStore) Reconcile(ctx context.Context, zoneID int64, targets []str
 			zoneID, t, now); err != nil {
 			return wrapDBErr(err)
 		}
-		// Marked as present, so a targets list naming the same address twice
-		// inserts it once instead of violating UNIQUE(zone_id, target) and
-		// rolling back the whole call. ParseNotifyTo does not dedupe and
-		// ValidateNotifyTo is only ParseNotifyTo, so `10.0.0.2, 10.0.0.2` is
-		// an accepted write — and without this line it would fail every
-		// notify pass for that zone from then on, reported in a pass log far
-		// from the edit that caused it.
+		// Marked as present, so a targets list naming the same address twice inserts
+		// it once instead of violating UNIQUE(zone_id, target) and rolling back the
+		// whole call.
 		have[t] = true
 	}
 	return tx.Commit()

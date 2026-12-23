@@ -34,9 +34,6 @@ func namesManager(t *testing.T, log *slog.Logger, in dhcp.RenderInput) *dhcp.Man
 	return dhcp.NewManager(dhcp.NewClient(in.Socket), &fakeInputs{in: in}, openSettings(t), log)
 }
 
-// namesStage seeds an engine with leases, polls them into the manager's
-// table, and returns the real middleware chain the server runs: the stage in
-// front of a terminal handler that records whether the query reached it.
 func namesStage(t *testing.T, zc dhcp.ZoneCheck, leases ...dhcp.Lease) (dnssrv.Handler, *bool) {
 	t.Helper()
 	e := newEngine(t, "3.0.3", alpineHooks)
@@ -75,10 +72,6 @@ func ask(t *testing.T, h dnssrv.Handler, qname string, qtype uint16) *dnssrv.Res
 	return resp
 }
 
-// TestNamesAnswersALeaseUnderItsScopeSuffix: a lease's sanitised hostname is
-// a name under the suffix its scope hands out — the dhcp.domain setting for
-// a scope with none of its own, the scope's own where it has one — and the
-// answer is this server's, marked "dhcp" in the query log.
 func TestNamesAnswersALeaseUnderItsScopeSuffix(t *testing.T) {
 	h, passed := namesStage(t, nil,
 		leased("10.42.0.50", "aa:bb:cc:dd:ee:01", "My Laptop", 1, 3600),
@@ -109,8 +102,6 @@ func TestNamesAnswersALeaseUnderItsScopeSuffix(t *testing.T) {
 	}
 }
 
-// TestNamesAnswersPTRInsideAScope: the reverse of the same lease, named
-// under its scope's suffix.
 func TestNamesAnswersPTRInsideAScope(t *testing.T) {
 	h, passed := namesStage(t, nil,
 		leased("10.42.0.50", "aa:bb:cc:dd:ee:01", "My Laptop", 1, 3600),
@@ -167,10 +158,6 @@ func TestNamesUsesPoolClassDomain(t *testing.T) {
 	}
 }
 
-// TestNamesPassesOnWhatItHoldsNoLeaseFor is the whole of what this stage
-// must not do: a name nothing leases, a name under the wrong scope's suffix,
-// a spelling no lease was given, and an address nothing hands out all belong
-// to whatever comes next, untouched.
 func TestNamesPassesOnWhatItHoldsNoLeaseFor(t *testing.T) {
 	cases := []struct {
 		qname string
@@ -192,9 +179,6 @@ func TestNamesPassesOnWhatItHoldsNoLeaseFor(t *testing.T) {
 	}
 }
 
-// TestNamesYieldsToAStaticZoneRecord: explicit configuration beats inferred
-// state, so a name a zone holds a record for is passed on even when a lease
-// would have answered it.
 func TestNamesYieldsToAStaticZoneRecord(t *testing.T) {
 	var asked []string
 	zc := func(name string) bool {
@@ -216,9 +200,6 @@ func TestNamesYieldsToAStaticZoneRecord(t *testing.T) {
 	if len(asked) != 2 {
 		t.Fatalf("the zone was asked %v, want both leased names", asked)
 	}
-	// A name no lease answers is not one this stage has an opinion on, so
-	// the zone is not asked about it: that lookup would otherwise sit in
-	// front of every forwarded query.
 	asked = nil
 	ask(t, h, "unknown.home.lan", dns.TypeA)
 	if len(asked) != 0 {
@@ -226,10 +207,6 @@ func TestNamesYieldsToAStaticZoneRecord(t *testing.T) {
 	}
 }
 
-// TestNamesAnswersNODATAForAnotherTypeOnALeasedName: a name this server hands
-// out is this server's name for every type, not just A. Forwarding the AAAA
-// of a leased name sends an internal name to the public internet and answers
-// it with whatever is out there.
 func TestNamesAnswersNODATAForAnotherTypeOnALeasedName(t *testing.T) {
 	h, passed := namesStage(t, nil, leased("10.42.0.50", "aa:bb:cc:dd:ee:01", "My Laptop", 1, 3600))
 
@@ -260,10 +237,6 @@ func TestNamesAnswersNODATAForAnotherTypeOnALeasedName(t *testing.T) {
 	}
 }
 
-// TestNamesReadsScopesOffTheQueryPath: the scope list is read when the table
-// changes. Reading it on the
-// query path puts whatever the app does to answer them — a lock, a store
-// read — in front of every PTR this server sees.
 func TestNamesReadsScopesOffTheQueryPath(t *testing.T) {
 	e := newEngine(t, "3.0.3", alpineHooks)
 	m := namesManager(t, nil, managerInput(e.Socket()))
@@ -289,8 +262,6 @@ func TestNamesReadsScopesOffTheQueryPath(t *testing.T) {
 	}
 }
 
-// TestNamesTTLIsTheShorterOfFiveMinutesAndTheLease: a name must not outlive
-// the lease it came from, and a long lease must not pin one for hours.
 func TestNamesTTLIsTheShorterOfFiveMinutesAndTheLease(t *testing.T) {
 	h, _ := namesStage(t, nil,
 		leased("10.42.0.50", "aa:bb:cc:dd:ee:01", "long", 1, 3600),
@@ -309,9 +280,6 @@ func TestNamesTTLIsTheShorterOfFiveMinutesAndTheLease(t *testing.T) {
 	}
 }
 
-// TestNamesSkipsAnExpiredLease: Kea keeps an expired lease in its database
-// until it reclaims it, and the address may already be someone else's. It is
-// not a name this server hands out, in either direction.
 func TestNamesSkipsAnExpiredLease(t *testing.T) {
 	expired := leased("10.42.0.50", "aa:bb:cc:dd:ee:01", "ghost", 1, 60)
 	expired.CLTT = time.Now().Add(-10 * time.Minute).Unix()
@@ -326,9 +294,6 @@ func TestNamesSkipsAnExpiredLease(t *testing.T) {
 	}
 }
 
-// TestNamesAnswersAReservationWithNoLease: a reservation that has a hostname
-// is a name before anything has ever leased it, and it has no expiry to cap
-// the TTL with.
 func TestNamesAnswersAReservationWithNoLease(t *testing.T) {
 	e := newEngine(t, "3.0.3", alpineHooks)
 	in := managerInput(e.Socket())
@@ -351,10 +316,6 @@ func TestNamesAnswersAReservationWithNoLease(t *testing.T) {
 	}
 }
 
-// TestNamesLogsTheLeaseThatLostItsName: two leases in one scope whose
-// hostnames sanitise to the same label — the table keeps one, and the other
-// has to be findable, by MAC, in the log. Once per table, on the poll, never
-// on the query path.
 func TestNamesLogsTheLeaseThatLostItsName(t *testing.T) {
 	var buf bytes.Buffer
 	e := newEngine(t, "3.0.3", alpineHooks)

@@ -56,22 +56,10 @@ import {
   isBase64,
 } from "../lib/tsig";
 
-/**
- * What a secret looks like when it isn't being read.
- *
- * A fixed width rather than one bullet per character: the real secrets are
- * 44 characters for a 32-byte key and 88 for a 64-byte one, and masking to
- * their true length would leak the algorithm's key size and make the column
- * ragged for no gain. Exported so the tests assert on the same constant the
- * page renders.
- */
+/** Mask secrets at a fixed width to avoid revealing their length. */
 export const MASK = "•".repeat(24);
 
-/** One declaration of the column geometry, shared by the header, the create
- * row and every key row — the artboard's five, USED BY included. That column
- * was held back in Milestone D1 because nothing could yet reference a key:
- * no handler accepted `zones.tsig_key_id`, so it would have read "—" on every
- * row forever. D2 is what gives it something to count. */
+/** Share column widths across the header, editor and key rows. */
 const GRID = "grid grid-cols-[1fr_132px_316px_108px_116px] items-center gap-3.5 px-4";
 
 const keyFormSchema = z.object({
@@ -79,11 +67,7 @@ const keyFormSchema = z.object({
   // reason: both are `dns.CanonicalName` on the other side — see
   // lib/dns-name.ts.
   name: dnsNameSchema("Enter a domain name, e.g. xfer.example.com"),
-  // Free-form rather than a z.enum over TSIG_ALGORITHMS: the select's
-  // options already constrain this to what the server accepts, and an enum
-  // here would reject the passthrough option algorithmOptions() adds for a
-  // stored value this build doesn't know (see lib/tsig.ts) — turning "edit
-  // this key's name" into an un-submittable form.
+  // Allow stored algorithms unknown to this build so users can still rename the key.
   algorithm: z.string().min(1),
   secret: z
     .string()
@@ -94,18 +78,7 @@ const keyFormSchema = z.object({
 
 type KeyFormValues = z.infer<typeof keyFormSchema>;
 
-/**
- * The three inputs, identical in the create row and the edit row.
- *
- * The algorithm select is the one place the wire↔display mismatch is
- * settled, and it is settled by *not* converting: every option is valued
- * with the API's own string (trailing dot included — miekg's constants) and
- * only labelled without it. A fetched `hmac-sha512.` therefore selects its
- * option verbatim, and a Save that touched nothing else puts back exactly
- * what came out. Labels as values would leave a native select showing its
- * first option for every fetched key, and "edit a key's name" would silently
- * rewrite its algorithm to hmac-sha1.
- */
+/** The three inputs, identical in the create row and the edit row. */
 function KeyFields({
   form,
   algorithms,
@@ -192,14 +165,8 @@ function KeyFields({
 }
 
 /**
- * The create row: a band under the header rather than a dialog, matching
- * every other create affordance in the app (zones, clients, tokens).
- *
- * Generating is the default path and the field opens pre-filled, because a
- * hand-typed secret is usually a weak one and the server can only check that
- * a secret is base64, never that it is strong. "Paste an existing secret" is
- * the deliberate departure — used when the peer already holds a key and
- * dnsaur is the side being configured to match.
+ * The create row: a band under the header rather than a dialog, matching every other
+ * create affordance in the app (zones, clients, tokens).
  */
 function NewKeyRow({ onClose }: { onClose: () => void }) {
   const createKey = useCreateTSIGKey();
@@ -293,10 +260,6 @@ function NewKeyRow({ onClose }: { onClose: () => void }) {
               <FormField control={form.control} name="name" render={() => <FormMessage />} />
             ) : (
               canonical !== "" && (
-                // The server canonicalises every name it stores, and the key
-                // has to match the name the peer signs with — so what will
-                // actually be saved is said while it is being typed, not
-                // discovered in the row afterwards.
                 <span className="font-mono text-muted-foreground">Saved as {canonical}</span>
               )
             )}
@@ -307,8 +270,7 @@ function NewKeyRow({ onClose }: { onClose: () => void }) {
               <FormField control={form.control} name="secret" render={() => <FormMessage />} />
             ) : (
               <>
-                {/* A real button, not the artboard's `<a href="#">`: it
-                    changes what this row does rather than going anywhere. */}
+                {/* This control edits the row in place. */}
                 <button
                   type="button"
                   onClick={pasting ? fillGenerated : switchToPasting}
@@ -328,19 +290,7 @@ function NewKeyRow({ onClose }: { onClose: () => void }) {
   );
 }
 
-/**
- * The same row, in place, for an existing key. PUT is a full replace — the
- * server has no partial-patch shape for a TSIG key — so all three fields are
- * sent whether they were touched or not.
- *
- * The **name** is the exception once anything names this key. `allow_transfer`
- * and `notify_to` reference a key by its canonical name rather than its id, so
- * a rename silently detaches it from every zone that named it and the server
- * refuses one outright. Disabled rather than left to fail on click, on the same
- * terms as the delete confirm's own guard — and, like that guard, this is an
- * affordance and not the enforcement: it reads the zones list, so it is blind
- * whenever that list failed to load. The 409 below is what covers that.
- */
+/** PUT replaces the entire key. Preserve unchanged fields. */
 function EditKeyRow({
   tsigKey,
   usedBy,
@@ -451,17 +401,6 @@ function EditKeyRow({
   );
 }
 
-/**
- * How many zones sign their transfers with this key — the USED BY column.
- *
- * Counted client-side from the zones list rather than served as a field on
- * the key, because it already is one: every zone carries `tsig_key_id`, so
- * the answer is a fold over a list this dashboard fetches anyway, and an
- * endpoint for it would be a second source of the same truth to keep in step.
- *
- * "—" for an unused key rather than "0": the column is answering "what
- * depends on this", and nothing is not a quantity.
- */
 function UsedByCell({ count }: { count: number }) {
   return (
     <span
@@ -475,20 +414,7 @@ function UsedByCell({ count }: { count: number }) {
   );
 }
 
-/**
- * One key at rest.
- *
- * The secret is masked, and the two controls beside it are deliberately not
- * the same control: Copy is always available and never reveals, because
- * pasting the secret into the peer's config is the common task and reading
- * it aloud is the exception. The eye is that exception, and only one row can
- * be open at a time (see the page's `revealedId`) — the alternative is four
- * secrets accumulating on screen through a session.
- *
- * None of this is a security boundary. The API returns every secret on every
- * read, deliberately (see api/types.ts's TSIGKey), so masking governs what
- * sits on screen, nothing more.
- */
+/** Copy the secret without making it visible. */
 function KeyRow({
   tsigKey,
   usedBy,
@@ -540,13 +466,7 @@ function KeyRow({
         <CopyButton value={tsigKey.secret} label={`Copy the secret for ${tsigKey.name}`} />
       </span>
       <UsedByCell count={usedBy} />
-      {/* The artboard's `actionsOpacity`/`actionsEvents` — while one row is
-          being written, the others' actions are visibly not the thing to
-          click. Real `disabled` is what delivers that: `pointer-events-none`
-          on the wrapper stops the pointer and nothing else, so both buttons
-          kept their place in the tab order, still fired on Enter, and were
-          announced as available. `disabled:opacity-30` is the artboard's own
-          fade in place of rnui's 0.5. */}
+      {/* Disable competing actions during a key update. */}
       <span className="flex items-center justify-end gap-1">
         <Button
           type="button"
@@ -575,21 +495,7 @@ function KeyRow({
   );
 }
 
-/**
- * The delete confirm: a strip under the row it is about, not a modal.
- *
- * The thing being deleted stays on screen and in place while the question is
- * asked — which is the whole argument for an inline confirm over a dialog
- * that covers the list and names the key in prose.
- *
- * A key some zone signs with cannot be deleted at all: the server answers 409
- * (store.ErrInUse — tsigKeyStore.Delete refuses while any zone's tsig_key_id
- * names it), because removing it would leave that secondary unable to
- * authenticate its transfers with nothing on the zone to say why. So this
- * strip asks a different question in that case — it states the obstacle and
- * what to do about it — and the Delete button is disabled rather than left to
- * produce a 409 on click.
- */
+/** The delete confirm: a strip under the row it is about, not a modal. */
 function DeleteConfirm({
   tsigKey,
   usedBy,
@@ -639,52 +545,18 @@ function countLabel(count: number): string {
   return `${count} ${count === 1 ? "key" : "keys"}`;
 }
 
-/**
- * TSIG keys — the shared secrets that authenticate zone transfers (RFC
- * 8945). Both ends hold the same named key and sign every transfer message
- * with it; the secret has to be identical on the peer, which is why this
- * screen shows it at all.
- *
- * GET/POST/PUT/DELETE /tsig-keys via use-tsig-keys.ts. Changes take effect
- * on the next signed message — the DNS server reads keys from the store per
- * message, so nothing here needs a restart.
- */
+/** TSIG keys — the shared secrets that authenticate zone transfers (RFC 8945). */
 export function TSIGKeys() {
   const keys = useTSIGKeys();
   const zones = useZones();
   const deleteKey = useDeleteTSIGKey();
-  // Keys travel in the bundle, secrets included, so on a replica they are
-  // the main's to author. Revealing and copying a secret stays live: a
-  // replica holds the same key material and an operator may still need to
-  // read it out.
+  // Keys travel in the bundle, secrets included, so on a replica they are the main's
+  // to author.
   const managedBy = useManagedBy();
 
   /**
-   * How many zones name each key — the USED BY column, and the in-use delete
-   * guard that reads the same number.
-   *
-   * A zone can depend on a key three ways now. `tsig_key_id` is what a
-   * *secondary* signs its own pulls with; `allow_transfer` (D3) is who may
-   * pull *this* zone — a `key:` entry names a key the same way; and (D4,
-   * Task 12) `notify_to` is who this zone signs its own outbound NOTIFYs
-   * for, a third `key:`-shaped reference with its own grammar
-   * (lib/notify.ts). The store's delete guard refuses any of the three on
-   * the same terms (see tsigKeyStore.Delete / internal/store/tsigkeys.go's
-   * aclKeyRef and notifyKeyRef). `allow_transfer` and `notify_to` both name
-   * keys by their canonical *name*, not id, so `idByName` is what turns
-   * `aclKeyNames`'s and `notifyKeyNames`'s output back into the id this map
-   * is keyed by — the zones list carries names nowhere else. All three
-   * references are folded through one `Set` per zone before being added to
-   * the running counts, so a zone that names the same key more than one way
-   * still counts once: one 409 is one dependent, not two or three.
-   *
-   * The guard is an affordance, not the enforcement. The server refuses the
-   * delete with 409 whichever way this map came out (tsigKeyStore.Delete does
-   * it in one statement, so there is no check-then-act window there), which
-   * matters because this map can be wrong in one direction: if /zones failed
-   * to load, every key reads "—" and every Delete button is enabled. The
-   * onError below is what covers that case, so a key that turns out to be in
-   * use says so rather than reporting a generic failure.
+   * Count key usage across secondary transfers, transfer ACLs and NOTIFY targets
+   * before enabling deletion.
    */
   const usageByKeyID = useMemo(() => {
     const idByName = new Map<string, number>();
@@ -710,8 +582,6 @@ export function TSIGKeys() {
   // One at a time, by design: revealing a second row closes the first.
   const [revealedId, setRevealedId] = useState<number | null>(null);
 
-  // "Busy" in the artboard's sense: some row is being written. Every other
-  // row's actions dim and stop taking clicks while that's true.
   const busy = addOpen || editingId !== null || deletingId !== null;
 
   function openCreate() {
@@ -738,12 +608,6 @@ export function TSIGKeys() {
         if (revealedId === target.id) setRevealedId(null);
       },
       onError: (err) => {
-        // The guard above should have caught this, and does whenever the
-        // zones list is in hand — but a 409 can still arrive: /zones may have
-        // failed to load, or a zone may have started using this key since it
-        // did. The server's own message for it is "resource in use", which is
-        // true and says nothing about what to do, so this one is written
-        // here. Anything else keeps the generic failure.
         if (err instanceof ApiError && err.status === 409) {
           toast.error(`${target.name} is in use by a zone. Remove it from them first.`);
           return;
@@ -765,9 +629,8 @@ export function TSIGKeys() {
       </div>
     );
   } else if (keys.data === undefined) {
-    // isError with nothing in hand — the first load itself failed, so there
-    // is nothing to fall back to. A background failure with data still good
-    // takes the StaleDataAlert path below instead.
+    // isError with nothing in hand — the first load itself failed, so there is
+    // nothing to fall back to.
     body = (
       <div className="p-4">
         <Alert variant="destructive">
@@ -865,8 +728,7 @@ export function TSIGKeys() {
         </div>
       )}
 
-      {/* Only over rows. A column header above an empty state labels
-          nothing — the artboard gates it on having keys for that reason. */}
+      {/* Hide the header over the empty state. */}
       {hasKeys && (
         <div
           className={cn(

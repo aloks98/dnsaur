@@ -57,14 +57,6 @@ import { splitHostPort } from "../lib/hostport";
 import { rhfName } from "../lib/rhf-name";
 import { parseUpstreams } from "../lib/upstreams";
 
-// --- field model -------------------------------------------------------
-// One row per key in internal/api/settings_handlers.go's editableSettings
-// map — 27 keys, no more, no less (see the exhaustiveness note by
-// SETTING_GROUPS below). Each field's `schema` mirrors that map's check
-// function exactly, so a value accepted here is one PUT /settings will
-// also accept, and nothing rejected here would have been rejected there
-// either — see the schemas just below for the key-by-key mapping.
-
 interface SelectOption {
   value: string;
   /** The stored value, shown verbatim — these are the strings the API,
@@ -89,12 +81,7 @@ interface BaseField {
   schema: z.ZodType<string, string>;
 }
 
-/** The static one-liner under a field. On BaseField's subtypes rather than
- * on BaseField itself: the `upstreams` editor renders its own hint, which
- * tracks the transport currently on screen, and a description on that field
- * is never shown. Declared here, it was dead text that read as live
- * configuration; declared as a property those three kinds have and
- * UpstreamsSettingField does not, it cannot be written again. */
+/** The static one-liner under a field. */
 interface DescribedField extends BaseField {
   description: string;
 }
@@ -121,17 +108,6 @@ interface UpstreamsSettingField extends BaseField {
   kind: "upstreams";
 }
 
-/**
- * The six `serve.*` settings — no `label`/`description` beyond BaseField's,
- * because SettingRow never renders one of these: the Protocols group has a
- * `render` (below) that hands its whole body to
- * ../components/protocols-field.tsx instead, since a protocol's checkbox
- * and its "is it actually listening" reality are one fact told two ways,
- * not six independent label+input rows. This kind still carries a real
- * `schema`, so these six keys go through exactly the same defaults/dirty
- * tracking/diff-and-PUT machinery as every other setting on this page —
- * only the *rendering* is different.
- */
 interface OpaqueField extends BaseField {
   kind: "opaque";
 }
@@ -150,24 +126,10 @@ interface SettingGroup {
    * still supplies the schemas and defaults the generic form machinery
    * needs; this governs presentation only. */
   render?: (control: Control<SettingsFormValues>) => ReactNode;
-  /** The band is only shown on a box that runs a DHCP engine. `kea_socket`
-   * empty means there is nothing behind these five settings and no DHCP
-   * section in the nav either (lib/nav.ts), so a band of them would be five
-   * values nothing reads. The fields stay in ALL_FIELDS regardless — the
-   * exhaustiveness guarantee below is about editableSettings' key list, not
-   * about what is on screen, and a band nobody can see has nothing to
-   * make dirty. */
+  /** The band is only shown on a box that runs a DHCP engine. */
   needsDHCP?: boolean;
 }
 
-/** Mirrors editableSettings["upstreams"], which now runs the same grammar
- * this schema does: `internal/upstream/addr.go`'s ParseUpstreams, format
- * checking included (this stopped being a bare non-empty check earlier in
- * this milestone). `parseUpstreams` is the TypeScript mirror of that same
- * grammar (see ../lib/upstreams.ts), so this schema calls it directly rather
- * than re-deriving a second copy of its rules, and surfaces its rejection
- * reason verbatim — a value this accepts is one the server accepts, and a
- * value this rejects is one the server would 400. */
 const upstreamsSchema = z
   .string()
   .trim()
@@ -187,15 +149,6 @@ function oneOfSchema(values: readonly string[]) {
     .refine((value) => values.includes(value), "Pick one of the options.");
 }
 
-/** Mirrors editableSettings' nonNegInt(...): Go's
- * strconv.ParseInt(v, 10, 64) succeeding with a non-negative result — an
- * optional leading sign then digits only, no surrounding whitespace
- * tolerated (the value is trimmed first, so this only rejects internal
- * whitespace/non-digits, matching ParseInt exactly on the trimmed form).
- *
- * Checked in order so each rejection says the actual reason. One regex
- * covering all of them answered an emptied field with "Enter a whole
- * number", which describes the format rather than the problem. */
 const nonNegIntSchema = z
   .string()
   .trim()
@@ -208,15 +161,7 @@ const nonNegIntSchema = z
     if (!Number.isSafeInteger(n)) return fail("Too large.");
   });
 
-/** nonNegIntSchema with a floor the server also enforces.
- *
- * `minIntSchema(1)` mirrors editableSettings' positiveInt(...): zero refused,
- * for lists.refresh_hours, whose interval becomes a ticker and cannot be
- * built from 0, and stats.retention_days, where 0 would have the next prune
- * delete every hourly bucket there is. `minIntSchema(5)` mirrors
- * syncInterval: below a few seconds a replica's version probe costs the main
- * more than the drift it removes. Saying so in the form saves a round trip
- * to the same rejection. */
+/** nonNegIntSchema with a floor the server also enforces. */
 function minIntSchema(min: number) {
   return z
     .string()
@@ -235,7 +180,7 @@ const positiveIntSchema = minIntSchema(1);
 
 /** Mirrors editableSettings' portNumber for dhcp.ha_port: not an address
  * this box binds but the port in both peers' HA URLs, which Kea's own hook
- * opens (§6). The message is the server's own. */
+ * opens. The message is the server's own. */
 const portNumberSchema = z
   .string()
   .trim()
@@ -243,12 +188,10 @@ const portNumberSchema = z
     message: "Must be a port number, 1-65535.",
   });
 
-/** Mirrors editableSettings' domainSuffixOrEmpty for dhcp.domain: empty —
- * leases get no names at all — or a dotted suffix like `home.lan`. The
- * server's own grammar (validDomainLabels in zones_handlers.go): letters,
- * digits, hyphen and underscore per label, no empty label, and no trailing
- * dot, because this is a value the engine hands out as option 15 rather
- * than a name in a zone file. */
+/**
+ * Mirrors editableSettings' domainSuffixOrEmpty for dhcp.domain: empty — leases get
+ * no names at all — or a dotted suffix like `home.lan`.
+ */
 const domainSuffixOrEmptySchema = z
   .string()
   .trim()
@@ -256,12 +199,10 @@ const domainSuffixOrEmptySchema = z
     message: "Must be a domain suffix like home.lan, with no trailing dot.",
   });
 
-/** Mirrors editableSettings' interfaceList for serve.dhcp_interfaces: empty
- * — Kea binds every interface — or comma-separated names (`eth0`,
- * `eth0.10`). Whether a name exists on this box is not checked there and is
- * not checked here: an operator configuring a box before moving a cable is
- * not making a mistake, and the engine names the interface it could not
- * find. The rejection quotes the entry, the way the server's does. */
+/**
+ * Mirrors editableSettings' interfaceList for serve.dhcp_interfaces: empty — Kea
+ * binds every interface — or comma-separated names (`eth0`, `eth0.10`).
+ */
 const interfaceListSchema = z
   .string()
   .trim()
@@ -283,11 +224,10 @@ const interfaceListSchema = z
     }
   });
 
-/** Mirrors editableSettings' `boolean`: exactly "true" or "false", not
- * anything strconv.ParseBool would also accept. In practice the only
- * writer is protocols-field.tsx's checkbox, which never emits anything
- * else — this exists for defense (pre-existing data from an older/future
- * dnsaur version) rather than because the checkbox itself can go wrong. */
+/**
+ * Mirrors editableSettings' `boolean`: exactly "true" or "false", not anything
+ * strconv.ParseBool would also accept.
+ */
 const booleanSchema = z
   .string()
   .trim()
@@ -311,28 +251,15 @@ const listenAddrSchema = z
     }
   });
 
-/** Mirrors editableSettings' `absPathOrEmpty` for serve.tls.cert/key: empty
- * (no certificate configured yet) or an absolute path. Whether the file
- * exists or is readable — and whether it pairs with the other half — is a
- * question only the server can answer (validateCrossField, which needs
- * *both* paths); a rejected save surfaces that reason through this form's
- * fieldState instead of a client-side schema — see protocols-field.tsx's
- * certLine and settings.tsx's onSubmit. */
+/**
+ * Mirrors editableSettings' `absPathOrEmpty` for serve.tls.cert/key: empty (no
+ * certificate configured yet) or an absolute path.
+ */
 const absPathOrEmptySchema = z
   .string()
   .trim()
   .refine((v) => v === "" || v.startsWith("/"), "Must be an absolute path.");
 
-/** Mirrors editableSettings' peerURL for sync.peer_url: empty (this instance
- * is a main), or an absolute http/https URL naming the main it follows —
- * scheme and host and nothing else, because the pull loop joins
- * "/api/v1/sync/..." onto it and would silently drop anything more.
- *
- * A lone trailing slash is accepted here for the same reason the server
- * accepts it: handleSettingsPut strips it before the value is judged or
- * stored. The WHATWG parser always reports `"/"` for an http(s) URL with no
- * path, so this is the one shape where the two parsers' spelling differs and
- * "/" has to be read as "no path". */
 const peerURLSchema = z
   .string()
   .trim()
@@ -359,12 +286,6 @@ const peerURLSchema = z
     }
   });
 
-/** Mirrors editableSettings' hostPortOrEmpty for sync.primary_dns: empty (the
- * replica derives the address from its peer URL's host on port 53), or a
- * host:port this instance *dials* — which is why the host is required here
- * and optional in listenAddrSchema, where an empty one means every
- * interface. The grammar itself is lib/hostport.ts's reading of Go's
- * net.SplitHostPort, shared rather than re-derived. */
 const hostPortOrEmptySchema = z
   .string()
   .trim()
@@ -420,13 +341,9 @@ const SETTING_DEFAULTS: Record<string, string> = {
 };
 
 /**
- * Editable keys `GET /settings` deliberately never answers with — one
- * today, and it is a credential (docs/api.md's Settings entry: a read must
- * not be a way to copy the pull token out).
- *
- * The consequence is local to the save: a write-only key that saved has no
- * server value to move the baseline *to*, because what the server now holds
- * is unreadable from here. See onSubmit.
+ * Editable keys `GET /settings` deliberately never answers with — one today, and it
+ * is a credential (docs/api.md's Settings entry: a read must not be a way to copy
+ * the pull token out).
  */
 const WRITE_ONLY_KEYS = new Set(["sync.token"]);
 
@@ -454,14 +371,8 @@ const SETTING_GROUPS: SettingGroup[] = [
         key: "upstream.strategy",
         kind: "select",
         label: "Upstream strategy",
-        // Kept short on purpose — this sits in a narrow grid column, and a
-        // long run-on wraps into a ragged stack there. The per-strategy
-        // detail lives in the option labels below, so this only has to say
-        // what the setting decides and that changing it takes effect
-        // immediately (applySettings rebuilds the forwarder on every
-        // settings write — see internal/app/app.go). All three strategies
-        // are implemented in internal/upstream/forwarder.go; an earlier
-        // version of this line wrongly claimed only Race was.
+        // Kept short on purpose — this sits in a narrow grid column, and a long
+        // run-on wraps into a ragged stack there.
         description: "Which upstream answers a query. Takes effect immediately.",
         options: [
           { value: "race", label: "race", hint: "All at once, first good answer." },
@@ -606,10 +517,6 @@ const SETTING_GROUPS: SettingGroup[] = [
     title: "Protocols",
     description: "Encrypted DNS served to clients.",
     icon: Lock,
-    // Rendered wholesale by protocols-field.tsx (see SettingGroup.render's
-    // doc comment) — none of these six need restartRequired, since
-    // reconcileServing (internal/app/serve.go) applies every one of them
-    // live, on the same settings write that changed it.
     fields: [
       {
         key: "serve.dot.enabled",
@@ -654,16 +561,6 @@ const SETTING_GROUPS: SettingGroup[] = [
     title: "Sync",
     description: <SyncDescription />,
     icon: Link2,
-    // Rendered wholesale by sync-field.tsx (see SettingGroup.render's doc
-    // comment): most of what the band shows — the role, the registry, how
-    // far a replica has applied, the one-time pairing code — is not a
-    // setting at all. `sync.peer_url` and `sync.token` are listed here for
-    // their schemas and for the exhaustiveness guarantee above, but the
-    // band renders no control for either: pairing writes them together
-    // (POST /sync/follow) and promotion clears them together, and neither
-    // is valid without the other. None of the four need restartRequired:
-    // the pull loop re-reads every one of them on each pass
-    // (internal/confsync/replica.go).
     fields: [
       {
         key: "sync.peer_url",
@@ -728,7 +625,7 @@ const SETTING_GROUPS: SettingGroup[] = [
         kind: "int",
         label: "HA port",
         // Not a port dnsaur binds: Kea's HA hook opens its own listener on
-        // it, and it is the port in both peers' URLs (§6).
+        // it, and it is the port in both peers' URLs.
         description: "Where the two engines of a pair reach each other.",
         schema: portNumberSchema,
       },
@@ -744,53 +641,11 @@ const SETTING_GROUPS: SettingGroup[] = [
   },
 ];
 
-// No Storage/info section: there's no read-only endpoint (DB size, cache
-// occupancy, etc.) to source it from honestly — see hooks/use-stats.ts and
-// hooks/use-filters.ts for the full set of reads available today, and
-// docs/api.md for the full route list. Adding one here would mean either
-// fabricating numbers or wiring a fake "0 B" placeholder, both worse than
-// omitting it until a real endpoint exists.
-
 const ALL_FIELDS: SettingField[] = SETTING_GROUPS.flatMap((group) => group.fields);
 
 /**
- * The order a multi-key save has to go out in — the same six phases
- * `settingsPhases` (internal/api/settings_handlers.go) applies a map in.
- *
- * `PUT /api/v1/settings` also takes a map of keys, applied in that very
- * order server-side — but this page keeps sending one key per request, so a
- * save that is refused can report *which* field was refused and leave the
- * rest saved. A map is all-or-nothing, which is the wrong shape for a form
- * whose fields fail independently. (The Sync band's "Stop following" is the
- * one place that *wants* all-or-nothing, and it sends a map of its own —
- * see hooks/use-sync.ts.)
- *
- * One key per request means `validateCrossField`
- * (internal/api/settings_handlers.go) re-reads the store on every one of
- * them. So five of these keys are only valid against values *other*
- * requests in the same save are carrying, and firing them all at once means
- * each validator judges the others' values as they were before the save
- * started:
- *
- * - `serve.*.enabled = "true"` is checked against the stored certificate
- *   pair, so both paths must already be written.
- * - `serve.tls.cert` and `serve.tls.key` are checked as a pair, and the
- *   check is skipped entirely while either half is still empty — so
- *   writing them concurrently on a fresh install means *neither* request
- *   sees both values, and a mismatched pair stores with a 204.
- * - Blanking either path is refused while a protocol is enabled, so the
- *   disables have to land first.
- * - `sync.peer_url` set non-empty is refused unless a `sync.token` is
- *   already stored, and `sync.token` cleared is refused while a peer still
- *   is — so the token lands before a peer is set, and after one is cleared.
- *
- * Each phase is dispatched concurrently and awaited before the next
- * begins. The two certificate phases hold one key each precisely so the
- * second request reads what the first wrote; everything else in a phase is
- * genuinely independent and has no reason to be serialised.
- *
- * Not "one request at a time": that would put a round trip per changed
- * field on the wire for a save that touches nothing encrypted at all.
+ * Match settingsPhases in the API. Disable dependent listeners before changing
+ * credentials and enable them last.
  */
 const SAVE_PHASES: ((change: { apiKey: string; value: string }) => boolean)[] = [
   // 1. Disables first — a protocol being turned off, and a peer being
@@ -825,9 +680,7 @@ function isStagedFirst(apiKey: string): boolean {
   return apiKey === "serve.tls.cert" || apiKey === "serve.tls.key" || apiKey === "sync.token";
 }
 
-/** Stopping following a main — the promotion. It is a disable, so it belongs
- * in phase 1 beside the protocol ones rather than in phase 5 with everything
- * else: `sync.token` is refused while a peer is still configured. */
+/** Stopping following a main — the promotion. */
 function isClearingPeer(apiKey: string, value: string): boolean {
   return apiKey === "sync.peer_url" && value === "";
 }
@@ -842,36 +695,19 @@ function buildDefaults(settings: Settings): SettingsFormValues {
   return values;
 }
 
-// One schema for the whole form, keyed the same way the form is (sanitized
-// names, not API keys) so the resolver's issue paths land on the right
-// fields. Assembled from the field definitions rather than written out
-// again, which keeps the "exactly editableSettings' 27 keys" guarantee
-// above the single thing to maintain.
 const SETTINGS_SCHEMA = z.object(
   Object.fromEntries(ALL_FIELDS.map((field) => [rhfName(field.key), field.schema])),
 );
 
-/**
- * Whether a whole section waits for a restart.
- *
- * Read off the fields rather than declared on the group: `restartRequired`
- * is a property of the setting, and a group whose fields disagreed would be
- * a design problem to notice rather than one to paper over with a group
- * flag. Today every group is all-or-nothing.
- */
+/** Whether a whole section waits for a restart. */
 function groupNeedsRestart(group: SettingGroup): boolean {
   return group.fields.length > 0 && group.fields.every((f) => f.restartRequired);
 }
 
 /**
- * The keys that describe *this box* rather than the configuration it shares
- * — the TypeScript mirror of store.LocalSettingKey
- * (internal/store/bundle.go's localPrefixes).
- *
- * A replica may still write these; every other key belongs to the main it
- * follows and answers 409. Derived from the keys rather than declared per
- * group so a setting moving between bands cannot leave the two disagreeing
- * about who owns it.
+ * The keys that describe *this box* rather than the configuration it shares — the
+ * TypeScript mirror of store.LocalSettingKey (internal/store/bundle.go's
+ * localPrefixes).
  */
 const LOCAL_SETTING_PREFIXES = ["instance.", "serve.", "sync."];
 
@@ -879,18 +715,7 @@ function isLocalKey(key: string): boolean {
   return LOCAL_SETTING_PREFIXES.some((p) => key.startsWith(p));
 }
 
-/**
- * A one-of choice as a list of rows, not a select.
- *
- * These three settings each change what dnsaur *does* with a query, and
- * every option needs a line of explanation — which a select can only show
- * one at a time, after opening it. Laid out, the choice is comparable
- * without interacting with it.
- *
- * Native radios inside a fieldset: correct semantics, arrow-key navigation
- * and grouping come free, and the visible square is a sibling driven by
- * `peer-checked` rather than a div pretending to be an input.
- */
+/** A one-of choice as a list of rows, not a select. */
 function SettingRadioList({
   field,
   value,
@@ -939,14 +764,6 @@ function SettingRadioList({
   );
 }
 
-/**
- * One setting: what it is called, what it is set to, and — when it has been
- * touched — what it used to be.
- *
- * The key is printed beside the label because it is what the API, the
- * config file and the docs all call this thing, and an admin reading any of
- * those needs to be able to find it here.
- */
 function SettingRow({
   field,
   control,
@@ -971,16 +788,7 @@ function SettingRow({
               {fieldState.isDirty && <span aria-hidden className="ml-auto size-1.5 bg-warning" />}
             </div>
 
-            {/* OpaqueField (the Protocols group's six settings) renders as
-                nothing here — never actually reached, since that group's
-                `render` hands its whole body to protocols-field.tsx
-                instead of mapping its fields through SettingRow (see
-                SettingGroup.render and SettingsForm below). Handled
-                explicitly anyway so this dispatch stays exhaustive over
-                SettingField, rather than silently falling into the
-                generic Input branch below, which OpaqueField (no
-                label/description/placeholder to show) has nothing to
-                offer. */}
+            {/* The Protocols group renders its own controls. */}
             {field.kind === "select" ? (
               <SettingRadioList field={field} value={rhfField.value} onChange={rhfField.onChange} />
             ) : field.kind === "upstreams" ? (
@@ -1000,15 +808,8 @@ function SettingRow({
               </FormControl>
             )}
 
-            {/* The description stays put — it says what the setting does,
-                which is worth knowing whether or not the field has been
-                touched. Only an error displaces it. UpstreamsField and the
-                Protocols group's OpaqueField fields are the exceptions:
-                the former's own hint tracks the transport currently
-                selected, which a static per-field description can't, and
-                the latter isn't rendered by SettingRow at all (see just
-                above) — neither kind has a `description` to render (see
-                DescribedField). */}
+            {/* The description stays put — it says what the setting does, which is
+                worth knowing whether or not the field has been touched. */}
             {fieldState.error ? (
               <FormMessage />
             ) : field.kind === "upstreams" || field.kind === "opaque" ? null : (
@@ -1044,13 +845,6 @@ function SettingsSkeleton() {
 
 // --- save bar --------------------------------------------------------------
 
-/**
- * What is unsaved, and when it will take effect.
- *
- * The second half is the point. Half these settings apply the moment they
- * are written and half wait for a restart, so "3 unsaved changes" alone
- * leaves an admin unsure whether saving is the end of the job.
- */
 function SaveBar({
   hotCount,
   restartCount,
@@ -1122,16 +916,9 @@ function SettingsForm({ settings }: { settings: Settings }) {
   // request of its own — the same read the nav's DHCP section is gated on.
   const dhcpEnabled = useDHCPEnabled();
   const { hash } = useLocation();
-  // The baseline — what the server last confirmed, per field — is state,
-  // because render compares against it: the changed count, the per-field
-  // dots and the leave guard are all derived from it. As a ref it could move
-  // without a render and leave all three describing the previous one.
-  //
-  // The ref beside it is the same value for the two places that must see the
-  // latest one without making it a dependency: the refetch effect and the
-  // submit below. A baseline dependency on that effect would re-run it the
-  // moment a save moved the baseline — against a `settings` still holding
-  // the pre-save value, which it would then dutifully put back.
+  // The baseline — what the server last confirmed, per field — is state, because
+  // render compares against it: the changed count, the per-field dots and the leave
+  // guard are all derived from it.
   const [baseline, setBaseline] = useState(() => buildDefaults(settings));
   const baselineRef = useRef(baseline);
   const moveBaseline = useCallback((next: SettingsFormValues) => {
@@ -1145,13 +932,9 @@ function SettingsForm({ settings }: { settings: Settings }) {
     defaultValues: baseline,
   });
 
-  // Watched rather than read from formState.dirtyFields: RHF marks a field
-  // dirty against its *default*, which the save below deliberately moves
-  // per-field on partial success. Comparing to the same baseline the submit
-  // diffs against keeps the bar, the per-field dots and the payload
-  // agreeing with each other — trimmed the same way, because the submit
-  // sends a trimmed value and a bar counting the raw one calls a trailing
-  // space a change and then leaves Save with nothing to send.
+  // Watched rather than read from formState.dirtyFields: RHF marks a field dirty
+  // against its *default*, which the save below deliberately moves per-field on
+  // partial success.
   const values = useWatch({ control: form.control });
   const changedFields = ALL_FIELDS.filter(
     (f) => (values[rhfName(f.key)] ?? "").trim() !== (baseline[rhfName(f.key)] ?? ""),
@@ -1159,20 +942,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const restartCount = changedFields.filter((f) => f.restartRequired).length;
   const hotCount = changedFields.length - restartCount;
 
-  /**
-   * Take what the server now says for every field nobody is editing.
-   *
-   * `settings` arrives again on every refetch, and this form is never
-   * remounted, so without this the baseline stayed whatever the first load
-   * said: a key saved from another tab was fetched, compared against a stale
-   * baseline, and discarded — leaving this tab showing the old value under
-   * "All changes saved", and unable to save even the old value back, since
-   * the diff against that baseline came out empty.
-   *
-   * Per field rather than a whole-form reset, and only where the field is
-   * clean: a value being typed here is the one thing a background refetch
-   * must not take away.
-   */
+  /** Take what the server now says for every field nobody is editing. */
   useEffect(() => {
     const fromServer = buildDefaults(settings);
     const moved: SettingsFormValues = { ...baselineRef.current };
@@ -1192,14 +962,6 @@ function SettingsForm({ settings }: { settings: Settings }) {
   /**
    * Land on the band a fragment names — the top bar's replica chip links to
    * `/settings#sync`.
-   *
-   * The browser cannot do this itself: its own fragment handling runs on
-   * navigation, long before this form has rendered a single band, and it
-   * scrolls the document rather than the overflow container the bands live
-   * in. Keyed on the hash alone because SettingsForm is mounted only once
-   * `GET /settings` has answered (see SettingsPage) — mounting *is* the
-   * data-readiness half — and re-running it on every background refetch
-   * would yank a reader back here mid-scroll.
    */
   useEffect(() => {
     if (hash === "") return;
@@ -1220,13 +982,8 @@ function SettingsForm({ settings }: { settings: Settings }) {
 
   async function onSubmit(submitted: SettingsFormValues) {
     const base = baselineRef.current;
-    // Diff against ALL_FIELDS (the authoritative key list), not
-    // Object.entries(values) — RHF's `name` is a dot-path, so `values`
-    // also holds react-hook-form's own bookkeeping shape for any
-    // dotted-path collisions; walking the known fields instead sidesteps
-    // that entirely and recovers each field's real (dotted) API key
-    // straight from its definition rather than from the sanitized RHF
-    // name.
+    // Compare only known keys because the form library also expands dotted names
+    // into nested objects.
     const changed = ALL_FIELDS.map((field) => {
       const name = rhfName(field.key);
       const value = (submitted[name] ?? "").trim();
@@ -1234,9 +991,6 @@ function SettingsForm({ settings }: { settings: Settings }) {
     }).filter(({ name, value }) => value !== (base[name] ?? ""));
     if (changed.length === 0) return;
 
-    // Phase by phase, in SAVE_PHASES order, with an await between each.
-    // Results land back in `changed`'s own order, so everything below still
-    // reads position i as change i.
     const settled: PromiseSettledResult<void>[] = [];
     const pending = new Set(changed.map((_, i) => i));
     const runPhase = async (indices: number[]) => {
@@ -1254,10 +1008,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
     for (const belongsToPhase of SAVE_PHASES) {
       await runPhase([...pending].filter((i) => belongsToPhase(changed[i])));
     }
-    // SAVE_PHASES covers every key today. Sweeping whatever it did not is
-    // what keeps that from being load-bearing: a key added to ALL_FIELDS
-    // and not to a phase still gets saved, rather than silently reporting
-    // success for a request nobody made.
+    // SAVE_PHASES covers every key today.
     await runPhase([...pending]);
 
     const nextBaseline = { ...base };
@@ -1265,44 +1016,25 @@ function SettingsForm({ settings }: { settings: Settings }) {
     settled.forEach((result, i) => {
       const { apiKey, name, value } = changed[i];
       if (result.status === "fulfilled") {
-        // A write-only key goes back to empty rather than to what was
-        // typed: the box is how the operator supplies a *new* value, and
-        // empty is how they say "leave the stored one alone". Keeping the
-        // typed value as the baseline would leave the page displaying a
-        // credential it can no longer prove is current, and would make the
-        // natural next gesture — clearing the box — a save the server
-        // refuses.
+        // A write-only key goes back to empty rather than to what was typed: the box
+        // is how the operator supplies a *new* value, and empty is how they say
+        // "leave the stored one alone".
         nextBaseline[name] = WRITE_ONLY_KEYS.has(apiKey) ? "" : value;
       } else {
         failedKeys.push(apiKey);
       }
     });
     moveBaseline(nextBaseline);
-    // keepValues: true — only the baseline (dirty comparison) moves;
-    // fields that failed to save keep the admin's attempted value in
-    // place, still marked dirty, ready to retry.
-    // reset()'s default keepErrors: false clears everything, including any
-    // stale certificate error from a previous attempt — the setError calls
-    // just below then repopulate only what is still actually failing.
     form.reset(nextBaseline, { keepValues: true });
 
-    // `keepValues` is the exception a write-only key needs undone: its
-    // baseline just went to empty, so leaving the typed value in the box
-    // would report a permanent unsaved change nobody can clear. This is
-    // the one place that can put both halves back together, because the
-    // background refetch below cannot — the server answers nothing for
-    // this key either way, so it has no change of its own to notice.
+    // Clear write-only inputs after a successful save so the blank baseline does not
+    // create a false dirty state.
     settled.forEach((result, i) => {
       const { apiKey, name } = changed[i];
       if (result.status !== "fulfilled" || !WRITE_ONLY_KEYS.has(apiKey)) return;
       form.resetField(name, { defaultValue: "" });
     });
 
-    // serve.tls.cert/serve.tls.key's rejection needs to survive past the
-    // toast below: protocols-field.tsx's certificate line is what answers
-    // "did I type the right path" (spec's own framing for it), and it can
-    // only do that with the server's real reason in hand. Every other
-    // field's failure is reported by the toast alone — see failedKeys.
     settled.forEach((result, i) => {
       if (result.status !== "rejected") return;
       const { apiKey, name } = changed[i];
@@ -1349,25 +1081,8 @@ function SettingsForm({ settings }: { settings: Settings }) {
         <div className="min-h-0 flex-1 overflow-y-auto">
           {SETTING_GROUPS.filter((group) => !group.needsDHCP || dhcpEnabled).map((group) => {
             const restart = groupNeedsRestart(group);
-            // A synced key on a replica belongs to the main, so the row is
-            // shown with its value and none of its controls. A disabled
-            // <fieldset> rather than a `disabled` prop threaded through
-            // every input, radio and nested editor — that is the one thing
-            // the element is for, and it cannot miss a control the way a
-            // hand-maintained list would.
-            //
-            // Per field, not per band. The DHCP band is why: four keys the
-            // main owns beside serve.dhcp_interfaces, which names this box's
-            // own NICs and never travels in a bundle. A band that renders
-            // itself gets nothing here — the two that do (Protocols, Sync)
-            // are `serve.`/`sync.` throughout, so every key in them is this
-            // box's and none of them is ever disabled.
-            //
-            // Wrapped only when it is actually managed, never as an
-            // always-present `disabled={false}`: `display: contents` on a
-            // fieldset is the one part of this a browser has historically
-            // been allowed to ignore, and an unmanaged instance — which is
-            // most of them — should not be able to find that out.
+            // A synced key on a replica belongs to the main, so the row is shown
+            // with its value and none of its controls.
             const body = group.render
               ? group.render(form.control)
               : group.fields.map((field) =>
@@ -1455,19 +1170,6 @@ function SettingsForm({ settings }: { settings: Settings }) {
   );
 }
 
-/**
- * The one band on this page that does something now instead of saving a
- * value, which is why it is not a SETTING_GROUPS entry: nothing here is a
- * key, so it has no dirty state and no place in the unsaved-changes count.
- *
- * The path is the whole answer. The file stays on the server's disk — no
- * endpoint serves it — so copying it somewhere that isn't this machine is
- * the operator's next move, and they need to know where it went.
- *
- * A postgres install is answered 409 by the server with the tool to run
- * instead, and that sentence is shown as the server wrote it: "couldn't
- * back up" would drop the only actionable half of it.
- */
 function BackupBand() {
   const backup = useBackup();
 

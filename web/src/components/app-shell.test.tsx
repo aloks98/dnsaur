@@ -11,16 +11,6 @@ import type { ResolverStatus } from "../api/types";
 import { AppShell } from "./app-shell";
 import { SettingsPage } from "../pages/settings";
 
-// Everything wrong with the running server used to stack under the top bar,
-// one page-wide `role="alert"` strip per fact, on every screen. Ten facts
-// later that was three bars eating the top of every page and an operator who
-// had stopped reading them. They are now one cell in the top bar — the
-// resolver readout, which becomes a count — and a panel of links under it.
-//
-// This file covers both halves of the move: what the cell says, and what the
-// panel lists. The facts themselves (their text, ids, targets and ordering
-// bands) are pinned in lib/serving.test.ts.
-
 const OFF_SERVING: ResolverStatus["serving"] = {
   dot: { enabled: false, listening: false, addr: "" },
   doh: { enabled: false, listening: false, addr: "" },
@@ -44,10 +34,7 @@ function renderOnOtherRoute() {
     <Routes>
       <Route element={<AppShell />}>
         <Route index element={<h1>Some other page</h1>} />
-        {/* Stand-ins for the two bands the panel's rows link to. Without a
-            matching route a click on a row leaves the router with nothing to
-            render — the shell included — and the assertion after it would be
-            about an empty document rather than about the panel. */}
+        {/* Stand-ins for the two bands the panel's rows link to. */}
         <Route path="settings" element={<h1>Settings</h1>} />
         <Route path="dhcp" element={<h1>Scopes</h1>} />
       </Route>
@@ -71,14 +58,7 @@ function cell(name: string | RegExp): Promise<HTMLElement> {
   return screen.findByRole("button", { name });
 }
 
-/**
- * Opens the panel and hands back its rows.
- *
- * `fireEvent.click` rather than userEvent's full pointer sequence, for the
- * reason top-nav.test.tsx gives about the same base-ui machinery: under
- * jsdom there is no geometry to hit-test, so the pointerdown half trips the
- * popover's own outside-click detection and closes it again.
- */
+/** Opens the panel and hands back its rows. */
 async function openPanel(name: string | RegExp): Promise<HTMLElement> {
   fireEvent.click(await cell(name));
   return screen.findByRole("dialog");
@@ -88,9 +68,6 @@ function rows(panel: HTMLElement): HTMLElement[] {
   return within(panel).getAllByRole("link");
 }
 
-/** Swaps what the server reports and refetches, rather than waiting out the
- * 5s trouble poll: what these tests are about is that the screen follows
- * the status, not how often the status is asked for. */
 async function reportInstead(
   result: { queryClient: QueryClient },
   status: Partial<ResolverStatus>,
@@ -113,11 +90,6 @@ test("nothing wrong: the cell is the resolver readout and the shell shows no ale
   const result = renderOnOtherRoute();
 
   expect(screen.getByText("Some other page")).toBeInTheDocument();
-  // There's no fetch-backed element in this tree to key a findBy* off (the
-  // dummy route renders synchronously), so the wait is on the
-  // resolver-status query itself reaching success. A bare setTimeout here
-  // would pass on a slow machine because the response had not landed yet —
-  // which is the one way a negative assertion can be green and mean nothing.
   await settledStatus(result);
 
   expect(screen.getByRole("status")).toHaveTextContent(/dns ok/i);
@@ -144,8 +116,7 @@ test("one fact: the cell counts it, tinted amber, and the panel is not opened fo
 });
 
 // The one red fact: every query is going out in the clear because the stored
-// `upstreams` value would not parse. It is the only one that earns an
-// interruption, and it takes the whole cell with it.
+// `upstreams` value would not parse.
 test("a red fact turns the cell red and is announced assertively", async () => {
   mockResolverStatus({
     encryption_downgraded: true,
@@ -217,9 +188,8 @@ test("six facts: the count, the order, and a link to the band that fixes each", 
   const panel = await openPanel("6 issues");
   expect(panel).toHaveTextContent("6 open · 1 red");
 
-  // Red first, then the facts that wait on the operator, then the ones that
-  // end without anyone doing anything. Every row carries NEW: the panel has
-  // not been opened before, so nothing on it has been seen yet.
+  // Red first, then the facts that wait on the operator, then the ones that end
+  // without anyone doing anything.
   expect(rows(panel).map((row) => row.textContent)).toEqual([
     'Encryption is off — upstreams could not be parsed, unexpected character ";" at position 14NEWSettings › Upstreams →',
     "DNS-over-TLS is enabled but not listeningNEWSettings › Protocols →listen tcp :853: bind: permission denied",
@@ -283,9 +253,7 @@ test("a fact that clears loses its row, and at zero the cell goes back to DNS OK
   const panel = await openPanel("2 issues");
   expect(rows(panel)).toHaveLength(2);
 
-  // The engine answered again. Refetching explicitly rather than waiting out
-  // the 5s trouble poll: what is being tested is that the row follows the
-  // status, not how often the status is asked for.
+  // The engine answered again.
   mockResolverStatus({
     certificate: { not_after: "2026-09-17T00:00:00Z", expiring_soon: true },
   });
@@ -319,9 +287,6 @@ test("DNS down wins the cell, and the facts are still one click away", async () 
   expect(rows(panel)[0]).toHaveTextContent("TLS certificate expires in");
 });
 
-// Pinned from settings.test.tsx: Settings does not mount any of this itself,
-// but it has to show there, because Settings renders inside the shell
-// exactly like every other screen.
 test("the cell is the same on the Settings route, via the shell rather than the page", async () => {
   mockResolverStatus({ encryption_downgraded: true, reason: 'missing "#name"' });
 
@@ -338,10 +303,6 @@ test("the cell is the same on the Settings route, via the shell rather than the 
   expect(rows(panel)[0]).toHaveTextContent(/Encryption is off/);
 });
 
-// The Scopes page carries the engine's own status line with Apply again
-// beside it, and the strip used to drop the facts that line repeated. The
-// panel does not: nothing stacks above the page any more, so there is no
-// second copy to suppress — and the row is what takes you to the line.
 test("the Scopes route lists the DHCP facts like every other route", async () => {
   mockResolverStatus({
     dhcp: dhcpStatus({
@@ -389,10 +350,6 @@ test("a box with no engine, a healthy one, and a plaintext peer get no cell", as
 
 // --- regressions ----------------------------------------------------------
 
-// The panel unmounts with its last row, and `open` used to outlive it: the
-// next fact to arrive mounted the popover *already open*, which is the one
-// thing the boards say never happens — and the reader's focus went with the
-// unmount rather than back to the cell.
 test("the panel does not come back open when a new fact arrives after the last one cleared", async () => {
   mockResolverStatus({ certificate: EXPIRING });
 
@@ -408,9 +365,8 @@ test("the panel does not come back open when a new fact arrives after the last o
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
-// A fact that cleared and came back is a new arrival, and `reorder` already
-// treated it as one — it took a fresh place at the bottom of its band. The
-// tag has to agree, or the row moved with nothing on it saying why.
+// A fact that cleared and came back is a new arrival, and `reorder` already treated
+// it as one — it took a fresh place at the bottom of its band.
 test("a fact that clears and comes back is NEW again", async () => {
   mockResolverStatus({ certificate: EXPIRING });
 
@@ -431,9 +387,7 @@ test("a fact that clears and comes back is NEW again", async () => {
   expect(within(await openPanel("1 issue")).getAllByText("NEW")).toHaveLength(1);
 });
 
-// A live region only announces what actually changes in the DOM. The same
-// fault clearing and coming back carries the same words, and re-rendering an
-// identical string changes nothing — which left the second arrival silent.
+// A live region only announces what actually changes in the DOM.
 test("the same fact arriving twice is announced twice, and a cleared red fact leaves no alert", async () => {
   mockResolverStatus({ certificate: EXPIRING });
 
@@ -471,9 +425,8 @@ test("leaving the panel by a row still clears NEW", async () => {
   expect(within(await openPanel("2 issues")).queryByText("NEW")).not.toBeInTheDocument();
 });
 
-// Below the boards' 640px the panel is a bottom sheet rather than a popover
-// anchored to a cell that is most of the bar. Same rows either way, so what
-// is pinned here is that the width picks the other container at all.
+// Below the boards' 640px the panel is a bottom sheet rather than a popover anchored
+// to a cell that is most of the bar.
 test("on a phone the same rows arrive in a bottom sheet", async () => {
   vi.spyOn(window, "matchMedia").mockImplementation(
     (query: string) =>
@@ -501,9 +454,8 @@ test("on a phone the same rows arrive in a bottom sheet", async () => {
   ]);
 });
 
-// The certificate fixture expires on 17 Sep 2026, and both the day count and
-// the "expired" wording are measured from today, so today is pinned. Only
-// Date is faked: testing-library's waitFor keeps its real timers.
+// The certificate fixture expires on 17 Sep 2026, and both the day count and the
+// "expired" wording are measured from today, so today is pinned.
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-09-16T00:00:00Z"));

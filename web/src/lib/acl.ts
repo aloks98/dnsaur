@@ -1,26 +1,4 @@
-/**
- * A client-side port of `allow_transfer`'s grammar — the rules
- * `internal/zones/acl.go`'s `ParseACL` applies to the same string, ported so
- * the zone detail page's Allow transfer field can reject a malformed entry
- * before a round trip, and so the TSIG keys screen can count a key's usage
- * (`aclKeyNames`) without a second endpoint for it.
- *
- * **This is not the source of truth.** `internal/zones/acl.go`'s `ParseACL`
- * and `ValidateACL` validate `allow_transfer` independently at write time,
- * and `ACLAllows` is what actually decides whether a transfer request
- * matches an entry — nothing here is consulted by the DNS server at all. A
- * bug in this file can make the field too strict (blocking a value the
- * server would accept) or too lax (letting a bad one reach the server for a
- * 400), but it can never open or close a transfer the Go parser would
- * decide differently. Where the two disagree, the Go parser is right and
- * this file has a bug — see that file for the format itself:
- *
- *   10.0.0.0/24        a prefix
- *   192.168.1.5        a single address
- *   key:secondary-ns2  a request signed under that TSIG key
- *
- * comma-separated, whitespace tolerated, empty meaning deny.
- */
+/** Keep transfer ACL validation consistent with the Go parser. */
 
 const ACL_KEY_PREFIX = "key:";
 /** RFC 1035 §3.1's ceiling on a domain name, which `validACLKeyName`
@@ -48,14 +26,7 @@ function genericError(field: string): EntryResult {
   };
 }
 
-/**
- * Parses `s` into the entries a transfer request would be matched against.
- * An empty string is valid and means deny — the field's own empty state.
- *
- * A blank field between commas (a trailing comma, or repeated ones) is
- * skipped rather than rejected, mirroring `ParseACL`: it names no peer, so
- * there is nothing to be wrong about.
- */
+/** Parses `s` into the entries a transfer request would be matched against. */
 export function parseACL(s: string): ACLParseResult {
   const entries: ACLEntry[] = [];
   for (const raw of s.split(",")) {
@@ -68,12 +39,6 @@ export function parseACL(s: string): ACLParseResult {
   return { ok: true, entries };
 }
 
-/** Every canonical TSIG key name `s` names, in the order they appear — the
- * TSIG keys screen's usage count, and this field's own "does this ACL name
- * a key at all" check. An unparseable value names none: both of those
- * callers already have their own account of the error (the field's own
- * `parseACL`, the store's 409), and this one has nothing to add to it —
- * mirrors `ACLKeys`'s own reasoning in acl.go. */
 export function aclKeyNames(s: string): string[] {
   const result = parseACL(s);
   if (!result.ok) return [];
@@ -101,19 +66,9 @@ function parseKeyEntry(field: string): EntryResult {
 }
 
 /**
- * A stricter version of the guards `keyNameSchema` (pages/tsig-keys.tsx)
- * applies, for the same underlying reason `validACLKeyName` states in
- * acl.go: a liberal domain-name check alone accepts "ns 2". `,` and `:` are
- * refused too — this format's own delimiters — even though a `,` can never
- * actually reach here (`parseACL` already split on it): failing closed
- * rather than open if that splitting ever changes.
- *
- * Exported for `lib/notify.ts`, whose own key check reuses this rather than
- * a second copy — `validNotifyKeyName` in notifyto.go is a byte-for-byte
- * duplicate of `validACLKeyName` in acl.go (its own comment says so), so the
- * TS side mirrors that by sharing one function instead of two that could
- * drift apart from each other even while each stays faithful to its Go
- * original.
+ * A stricter version of the guards `keyNameSchema` (pages/tsig-keys.tsx) applies,
+ * for the same underlying reason `validACLKeyName` states in acl.go: a liberal
+ * domain-name check alone accepts "ns 2".
  */
 export function isValidACLKeyName(name: string): boolean {
   if (name === "" || name.length > MAX_DOMAIN_NAME_LENGTH) return false;
@@ -123,23 +78,10 @@ export function isValidACLKeyName(name: string): boolean {
   return labels.every((label) => label !== "" && label.length <= MAX_LABEL_LENGTH);
 }
 
-/** Lowercase, trailing dot — `dns.CanonicalName`'s spelling, the same
- * normalisation `lib/tsig.ts`'s `canonicalKeyName` already gives a typed
- * TSIG key name (see `normalizeTSIGName`, internal/api/tsigkeys_handlers.go).
- * `name` is already validated non-empty by the caller.
- *
- * Exported for `lib/notify.ts`'s own key names — `dns.CanonicalName` is the
- * one normalisation, reused rather than reimplemented a third time. */
 export function canonicalDomainName(name: string): string {
   const lower = name.toLowerCase();
   return lower.endsWith(".") ? lower : `${lower}.`;
 }
-
-// ── Addresses and prefixes ──────────────────────────────────────────────
-//
-// There is no IP-address type in the standard library, so this is a small,
-// direct port of net/netip's two calls acl.go actually uses:
-// ParseAddr (a bare host) and ParsePrefix (address + "/" + mask length).
 
 type AddressResult =
   | { family: "v4"; bytes: [number, number, number, number] }
@@ -157,10 +99,6 @@ function parseAddressEntry(field: string): EntryResult {
 function parseCIDREntry(field: string): EntryResult {
   const cidr = parseCIDR(field);
   if (!cidr) return genericError(field);
-  // A v4-mapped *prefix* is refused rather than silently rewritten:
-  // ::ffff:10.0.0.0/120 and 10.0.0.0/24 are the same range in two
-  // spellings, and unmapping one into the other would mean the value read
-  // back is not the value written — mirrors parseACLEntry's own comment.
   if (cidr.family === "v6" && isV4Mapped(cidr.groups)) {
     return {
       ok: false,
@@ -170,12 +108,6 @@ function parseCIDREntry(field: string): EntryResult {
   return { ok: true, entry: { kind: "prefix", value: formatCIDR(cidr) } };
 }
 
-/**
- * Exported for `lib/notify.ts`'s own host check — `validPrimaryHost`
- * (primaries.go, reused by notifyto.go) tries `netip.ParseAddr` first on
- * exactly the same terms ACL's bare-address branch does, so this is that
- * one `ParseAddr` port shared rather than written twice.
- */
 export function parseAddress(s: string): AddressResult | null {
   const v4 = parseIPv4(s);
   if (v4) return { family: "v4", bytes: v4 };
@@ -219,11 +151,8 @@ export function parseIPv4(s: string): [number, number, number, number] | null {
 }
 
 /**
- * The eight 16-bit groups of an IPv6 address, expanding a single `::` run
- * and an optional trailing embedded IPv4 tail (`::ffff:10.0.0.5`). `null`
- * for anything that isn't a well-formed address — including a bare "1.2.3.4"
- * shaped input, which the caller only reaches for here after `parseIPv4`
- * has already failed on it.
+ * The eight 16-bit groups of an IPv6 address, expanding a single `::` run and an
+ * optional trailing embedded IPv4 tail (`::ffff:10.0.0.5`).
  */
 function parseIPv6Groups(s: string): number[] | null {
   if (s === "" || s.includes("%")) return null;
@@ -316,10 +245,7 @@ function maskV4(
   return [(masked >>> 24) & 0xff, (masked >>> 16) & 0xff, (masked >>> 8) & 0xff, masked & 0xff];
 }
 
-/** Lowercase hex groups, uncompressed. Not RFC 5952's canonical
- * (compressed) spelling — nothing here re-canonicalises what the server
- * already stores (see this file's own top comment), so an entry's `value`
- * only has to be valid, not pretty. */
+/** Lowercase hex groups, uncompressed. */
 function formatIPv6(groups: number[]): string {
   return groups.map((g) => g.toString(16)).join(":");
 }

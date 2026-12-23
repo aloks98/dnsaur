@@ -12,15 +12,6 @@ import type { QueryEntry } from "../api/types";
 import { getLiveTailStatus, setLiveTailPaused } from "../lib/live-tail";
 import { QueryLog, renderCounts } from "./queries";
 
-// The table is virtualized (@tanstack/react-virtual, via rnui's
-// DataGridTableVirtual) — it sizes its visible row window from the scroll
-// container's offsetWidth/offsetHeight (see @tanstack/virtual-core's
-// `getRect`), not from getBoundingClientRect. jsdom has no layout engine and
-// always reports 0 for both, which makes the virtualizer compute an empty
-// visible range and render no rows at all. Stub a generous fixed viewport
-// (and getBoundingClientRect too, since the filter row's date popover also
-// reads it) so every test in this file gets a real, non-empty set of
-// rendered rows to assert against — scoped to this file, not global setup.
 beforeAll(() => {
   for (const prop of [
     "offsetHeight",
@@ -61,16 +52,7 @@ beforeEach(() => {
 // whole file and "was never called" assertions can never fail.
 afterEach(() => vi.restoreAllMocks());
 
-/**
- * The page alone — deliberately not mounted alongside components/top-nav.tsx.
- *
- * The tail's pause flag is shared module state (lib/live-tail.ts), and the
- * page now carries its own mode readout and PAUSE/RESUME TAIL toggle, so
- * nothing here needs the shell rendered to be exercised. The cross-component
- * half of that contract — "a pause set anywhere is observed here" — is
- * asserted directly against the store instead, which is both stronger and
- * doesn't tie this file to the chrome's markup.
- */
+/** The page alone — deliberately not mounted alongside components/top-nav.tsx. */
 function renderQueryLog(route = "/queries") {
   return renderWithProviders(
     <>
@@ -92,9 +74,8 @@ function urlSearch() {
 }
 
 /**
- * A row as it arrives on the *stream*: `id` 0, because
- * internal/qlog/qlog.go publishes to the SSE hub before the batched insert
- * assigns a primary key. Tests that want a database row pass an explicit id.
+ * A row as it arrives on the *stream*: `id` 0, because internal/qlog/qlog.go
+ * publishes to the SSE hub before the batched insert assigns a primary key.
  */
 function entry(overrides: Partial<QueryEntry> = {}): QueryEntry {
   return {
@@ -158,14 +139,7 @@ function rowFor(domain: string): HTMLElement {
 
 // --- the live tail -----------------------------------------------------------
 
-// Every row on the stream carries id 0 (see `entry`). Keying rows on
-// `entry.id` collapses the whole live tail onto one identity — react-table's
-// row model, React's list keys, the virtualizer's item keys, the "is this
-// the selected row" comparison and the per-row action status all see "0" for
-// every row. The rows still *render* (React only warns about duplicate
-// keys), so the way that shows up is per-row state smearing across the whole
-// table: selecting one row marks all of them. Emitting rows the way the
-// server really does is what makes this a guard rather than a comment.
+// Every row on the stream carries id 0 (see `entry`).
 test("live rows keep separate identities even though they all arrive with id 0", async () => {
   const user = userEvent.setup();
   renderQueryLog();
@@ -203,9 +177,8 @@ test("pausing holds the stream without dropping what's on screen, and resuming d
   act(() => source.emit(entry({ q_name: "kept.example.com" })));
   expect(await screen.findByText("kept.example.com")).toBeInTheDocument();
 
-  // The design's one filled control on this screen, labelled with what it
-  // will do rather than with the state it is in.
-  // The toggle itself is chrome (row 2); pausing is the store flip it performs.
+  // The design's one filled control on this screen, labelled with what it will do
+  // rather than with the state it is in.
   act(() => setLiveTailPaused(true));
   await waitFor(() => expect(getLiveTailStatus().paused).toBe(true));
 
@@ -227,10 +200,8 @@ test("pausing holds the stream without dropping what's on screen, and resuming d
   expect(screen.getAllByText("kept.example.com")).toHaveLength(1);
 });
 
-// The flag lives in a module-level store precisely so the chrome's own cell
-// and this page observe one value (lib/live-tail.ts). Setting it from
-// outside React is what the chrome's toggle ultimately does, so this covers
-// the wiring without depending on the shell's markup.
+// The flag lives in a module-level store precisely so the chrome's own cell and this
+// page observe one value (lib/live-tail.ts).
 test("a pause set from outside the page (the chrome's cell) stops the tail here too", async () => {
   renderQueryLog();
 
@@ -258,11 +229,6 @@ test("a dropped stream is reported as reconnecting", async () => {
   await waitFor(() => expect(getLiveTailStatus().streamState).toBe("reconnecting"));
 });
 
-// api/sse.ts gives up after MAX_CONSECUTIVE_FAILURES (6) errors with no
-// successful open in between, because EventSource.onerror carries no status
-// code and an expired session is indistinguishable from a network blip.
-// Retrying forever would leave a dead tab spinning "Reconnecting…" — so the
-// terminal state has to be reachable, visible, and recoverable by hand.
 test("a stream that gives up says so and offers a manual reconnect", async () => {
   vi.useFakeTimers();
   try {
@@ -315,11 +281,6 @@ test("a fresh install is told the tail is waiting rather than shown an empty tab
 
 // --- seeding the tail with real history --------------------------------------
 
-// The stream only carries queries answered *after* it was subscribed, so a
-// server with a million logged queries used to open on "Listening — queries
-// appear here…" and stay there until the next lookup. On a busy resolver
-// that is a second or two; on a quiet one it is minutes, and it reads as a
-// broken or empty install rather than as a tail.
 test("opening in live mode shows the recent history instead of an empty tail", async () => {
   const urls: string[] = [];
   server.use(
@@ -350,13 +311,6 @@ test("opening in live mode shows the recent history instead of an empty tail", a
   expect(screen.getByText("history-newest.example.com")).toBeInTheDocument();
 });
 
-// The seed request and the subscription start together, so a query answered
-// in between goes out on the stream (id 0, because internal/qlog/qlog.go
-// publishes before the batched insert assigns a key) *and* comes back in the
-// seed page with a real id once the logger's batch lands. lib/query-rows.ts's
-// rowKey cannot catch that — it hands live rows a synthetic `live<n>` key and
-// database rows a `q<id>` one, two namespaces that never collide — so the
-// same query would render twice, once per source.
 test("a query the stream already delivered is not repeated by the seed", async () => {
   const overlapping = entry({ q_name: "overlap.example.com", at: 1_700_000_000_000 });
   let release: () => void = () => {};
@@ -391,9 +345,7 @@ test("a query the stream already delivered is not repeated by the seed", async (
   expect(screen.getAllByText("overlap.example.com")).toHaveLength(1);
 });
 
-// Seeding is once per mount, not once per `enabled` edge. Pausing and
-// resuming flips `enabled`, and re-running the seed there would append a
-// second copy of history underneath rows that are already on screen.
+// Seeding is once per mount, not once per `enabled` edge.
 test("resuming after a pause does not seed a second copy of the history", async () => {
   let seedRequests = 0;
   server.use(
@@ -421,9 +373,6 @@ test("resuming after a pause does not seed a second copy of the history", async 
   expect(screen.getAllByText("seeded-once.example.com")).toHaveLength(1);
 });
 
-// A homelab instance reached over a flaky link shouldn't lose its live tail
-// because one history request failed — the stream is unaffected, so the page
-// falls back to exactly the behaviour it had before seeding existed.
 test("a failed seed leaves the live tail working", async () => {
   server.use(
     http.get("/api/v1/queries", () => HttpResponse.json({ error: "boom" }, { status: 500 })),
@@ -439,15 +388,8 @@ test("a failed seed leaves the live tail working", async () => {
 
 // --- the mode readout --------------------------------------------------------
 
-// The two modes are not interchangeable: the live tail is the SSE stream and
-// carries rows with no id at all, the filtered view is `GET /queries` paged
-// by id. Which one is running changes what the footer means, whether OLDER
-// does anything, and how far behind the table can be — so the page says
-// which it is rather than leaving it to be inferred from whether rows move.
-// The readout itself lives in the chrome (components/top-nav.tsx) — row 2
-// owns that cell in the design. What this page is responsible for is
-// *publishing* which mode is running, since only it knows whether a filter
-// is active. That's what's asserted here.
+// The two modes are not interchangeable: the live tail is the SSE stream and carries
+// rows with no id at all, the filtered view is `GET /queries` paged by id.
 test("the page publishes which mode is running, and switches when a filter takes over", async () => {
   renderQueryLog();
   await firstSource();
@@ -480,12 +422,6 @@ test("the table carries the eight columns the log is read by", async () => {
   ]);
 });
 
-// CLIENT IP and HOSTNAME are separate columns because they answer different
-// questions and come from different places: the IP is on the row, the
-// hostname is `client_id` looked up in GET /clients. A row whose client was
-// deleted since (or which matched no client at all, `client_id` 0) has no
-// hostname to show — and inventing one, or reusing the IP, would claim the
-// log knows something it doesn't.
 test("hostname resolves through client_id, and says nothing rather than guessing when it can't", async () => {
   server.use(
     http.get("/api/v1/clients", () =>
@@ -519,13 +455,6 @@ test("hostname resolves through client_id, and says nothing rather than guessing
   expect(within(rowFor("anon.example.com")).getByText("—")).toBeInTheDocument();
 });
 
-// Spec §8.2: a row carries `hostname`, the DHCP lease table's name for
-// `client_ip`, joined on as the row is read. It fills the column for every
-// device nobody has bothered to register — which is most of them.
-//
-// The registered name still wins: it is a decision, and the lease name is a
-// report. An operator who called a box "Kitchen display" does not want the
-// column to start saying "esp32-7f2a" the moment DHCP is turned on.
 test("a lease hostname fills the column, and a registered client name outranks it", async () => {
   server.use(
     http.get("/api/v1/clients", () =>
@@ -571,10 +500,6 @@ test("a lease hostname fills the column, and a registered client name outranks i
   expect(within(rowFor("leased.example.com")).getByText("attic-pi")).toBeInTheDocument();
 });
 
-// A client's name is not validated server-side and may be empty
-// (ui-contract §3.4), and the Add-client form allows it. An empty string in
-// the lookup map is a hit, so the `?? UNKNOWN` fallback never fires and the
-// cell renders blank — which reads as a broken table, not as "no name".
 test("a client with an empty name leaves the hostname unknown, not blank", async () => {
   server.use(
     http.get("/api/v1/clients", () =>
@@ -593,10 +518,6 @@ test("a client with an empty name leaves the hostname unknown, not blank", async
   expect(within(rowFor("nameless.example.com")).getByText("—")).toBeInTheDocument();
 });
 
-// `q_name` is `""` when the query carried no question (ui-contract §3.1).
-// The domain cell rendered an empty button — "Why was  forwarded?" — and the
-// quick rule posted an empty pattern, which the server answers 400 to after
-// the UI has already promised to block it.
 test("a row with no question name says so and offers no rule to write", async () => {
   const user = userEvent.setup();
   let posted = false;
@@ -622,9 +543,8 @@ test("a row with no question name says so and offers no rule to write", async ()
   expect(posted).toBe(false);
 });
 
-// duration_ms is time.Duration.Milliseconds() — truncated whole
-// milliseconds — so a sub-millisecond cache hit is logged as 0. Rendering
-// that as "0" claims an instantaneous resolve that nothing measured.
+// duration_ms is time.Duration.Milliseconds() — truncated whole milliseconds — so a
+// sub-millisecond cache hit is logged as 0.
 test("a sub-millisecond query renders as <1, not 0", async () => {
   const user = userEvent.setup();
   renderQueryLog();
@@ -680,10 +600,6 @@ test("the table is virtualized: rows far past the scroll window aren't mounted u
   filterByType();
 
   expect(await screen.findByText("host-0.example.com")).toBeInTheDocument();
-  // With an ~800px stubbed viewport and ~29px rows (plus overscan), only
-  // some of the 50 rows are mounted at scroll-top — the last one must not
-  // be in the DOM yet if virtualization is actually active (a plain,
-  // non-virtualized table would mount all 50).
   expect(screen.queryByText("host-49.example.com")).not.toBeInTheDocument();
 
   const viewport = document.querySelector('[data-slot="scroll-area-viewport"]');
@@ -695,22 +611,8 @@ test("the table is virtualized: rows far past the scroll window aren't mounted u
 
 // --- the bounded scroll box --------------------------------------------------
 
-// This one is a class-name assertion on purpose, and it is the only kind
-// available: the bug it guards is pure layout, and jsdom computes none.
-//
-// What went wrong in a real browser: rnui's DataGridScrollArea puts the
-// className it is given on base-ui's ScrollArea.Root and wraps that in its
-// own bare `<div class="relative">`, while DataGridContainer is a plain block
-// `div`. So a `flex-1` handed to the scroll area landed on the child of a
-// non-flex parent and did nothing — the Root sized to its content, its
-// `size-full` viewport resolved 100% of an auto height to that same content
-// height, and clientHeight came out equal to scrollHeight (measured: 26132 vs
-// 26132, 1001 rows mounted, nothing scrollable). The virtualizer's window was
-// therefore the entire list, DataGridTableVirtual saw its last row mounted and
-// called onFetchMore on a loop, and the log paged itself to OFFSET 2300 with
-// nobody touching it. After: 718 vs 2932, 38 rows mounted, offsets stop at 0.
-//
-// The three classes below are the whole fix, so assert they are still there.
+// This one is a class-name assertion on purpose, and it is the only kind available:
+// the bug it guards is pure layout, and jsdom computes none.
 test("the rows scroll inside a bounded box rather than growing the box to fit them", async () => {
   renderQueryLog();
   const source = await firstSource();
@@ -725,10 +627,6 @@ test("the rows scroll inside a bounded box rather than growing the box to fit th
   expect(container!.className).toContain("flex-1");
   expect(container!.className).toContain("min-h-0");
 
-  // ...and the scroll Root has to resolve a *definite* height, which means a
-  // box we own in between: `flex min-h-0 flex-1` (so it has one) with the
-  // Root at `h-full` (so it takes it). `h-full` against an auto-height
-  // ancestor is what silently produced the content-sized box before.
   const root = document.querySelector('[data-slot="data-grid-scroll-area"]');
   expect(root).not.toBeNull();
   expect(root!.className).toContain("h-full");
@@ -739,13 +637,7 @@ test("the rows scroll inside a bounded box rather than growing the box to fit th
   expect(bounding.className).toContain("flex-1");
 });
 
-// The runaway's second half. DataGridTableVirtual asks for the next page from
-// an effect whose deps include both its virtual-item array (a fresh array
-// every render) and the onFetchMore callback, and its own isFetchingMore /
-// hasMore guards are react-query flags that are a render behind the call. On
-// top of that, query-core's fetchNextPage defaults to cancelRefetch, so a
-// second call while the first is in flight *cancels and re-issues* rather
-// than being dropped. Several pages could therefore go out for one gesture.
+// The runaway's second half.
 test("asking for more repeatedly while a page is in flight fetches it once", async () => {
   const urls: string[] = [];
   server.use(pagedHandler((offset) => (offset === 0 ? page(0, 100) : page(100, 12)), urls));
@@ -767,10 +659,6 @@ test("asking for more repeatedly while a page is in flight fetches it once", asy
   expect(urls.some((u) => u.includes("offset=112"))).toBe(false);
 });
 
-// hasMore === false is the end of the results, and the page must not ask
-// again — the footer's own control is disabled there, but the grid's
-// infinite-scroll effect still fires on every render, so the callback itself
-// has to refuse.
 test("no further pages are requested once the results are exhausted", async () => {
   const urls: string[] = [];
   // A short first page is the end of the results straight away.
@@ -815,9 +703,6 @@ test("typing a domain substring searches on q and renders the matches", async ()
   expect(await screen.findByText("ads.example")).toBeInTheDocument();
 });
 
-// The hint is literally true, and has to stay that way: escapeLike in
-// internal/store/search.go *strips* % and _ rather than escaping them,
-// because the escape syntax isn't portable across the two SQL dialects.
 test("the search box says what the server actually does with % and _", async () => {
   renderQueryLog();
   await firstSource();
@@ -829,10 +714,6 @@ test("the search box says what the server actually does with % and _", async () 
   expect(hint).toHaveTextContent("substring of q_name — % and _ are ignored");
 });
 
-// There is no `allowed` in the Go enum (internal/dnssrv/pipeline.go) at
-// all: an allow rule only *skips* blocking, so the row is logged with
-// whatever the downstream stage produced. Offering it as a filter would
-// advertise a query that always returns zero rows.
 test("the decision filter offers the six decisions the resolver writes, and never 'allowed'", async () => {
   renderQueryLog();
   await firstSource();
@@ -870,9 +751,6 @@ test("picking a decision calls GET /queries?decision=… and renders the results
   expect(await screen.findByText("blocked-domain.example")).toBeInTheDocument();
 });
 
-// `type` is an exact, uppercase match server-side (docs/ui-contract.md §2.7),
-// so a free-text box here was a licence to type "a" and be told, truthfully
-// but uselessly, that there are no matches.
 test("the type filter offers the record types the resolver answers in bulk", async () => {
   const urls: string[] = [];
   server.use(
@@ -902,12 +780,6 @@ test("the type filter offers the record types the resolver answers in bulk", asy
   expect(await screen.findByText("svc.example")).toBeInTheDocument();
 });
 
-// `client` is an *exact* match on client_ip, so the options can only be IPs
-// — and a client whose matcher is a CIDR (which the API accepts) can never
-// equal a single logged address. Offering it would be the `allowed` mistake
-// again: a filter that looks like it narrows the search and returns nothing,
-// forever. Those clients still name their rows, because HOSTNAME resolves
-// through client_id rather than through the matcher.
 test("the client filter lists exact-IP clients as '<ip> <name>' and filters on the IP", async () => {
   const urls: string[] = [];
   server.use(
@@ -945,10 +817,6 @@ test("the client filter lists exact-IP clients as '<ip> <name>' and filters on t
   expect(await screen.findByText("tablet.example")).toBeInTheDocument();
 });
 
-// `qlog.privacy=anon` masks the last octet on the way in
-// (internal/qlog/qlog.go's anonymize), so a stored `client_ip` never equals
-// any client's exact-IP matcher and `client=` can only ever return nothing.
-// Offering the filter anyway advertises a query that cannot match.
 test("the client filter is closed and says why when client IPs are masked", async () => {
   server.use(
     http.get("/api/v1/settings", () => HttpResponse.json({ "qlog.privacy": "anon" })),
@@ -1011,9 +879,7 @@ async function openTimeRange(user: ReturnType<typeof userEvent.setup>) {
 }
 
 // `from`/`to` are inclusive unix-millisecond bounds applied only when > 0
-// (internal/store/search.go). A picked *day* is a whole day, not an instant:
-// sending the day's midnight as both bounds would return only queries logged
-// in the first millisecond of it.
+// (internal/store/search.go).
 test("picking a day filters on that whole day and switches the page to paged mode", async () => {
   const user = userEvent.setup();
   const urls: string[] = [];
@@ -1088,13 +954,9 @@ function collectQueryUrls(urls: string[], rows: QueryEntry[] = []) {
   );
 }
 
-// The exact arithmetic, pinned to the millisecond in a named zone — a day is
-// local midnight to local 23:59:59.999, and `from`/`to` are inclusive
-// (internal/store/search.go applies `at >= from AND at <= to`). A UTC/local
-// mix or an off-by-one-day would show up here and nowhere else: on this date
-// UTC midnight is 1773532800000, a full 19_800_000 ms away from the correct
-// answer, and either mistake returns a nearly-empty page for a day that
-// certainly had traffic.
+// The exact arithmetic, pinned to the millisecond in a named zone — a day is local
+// midnight to local 23:59:59.999, and `from`/`to` are inclusive
+// (internal/store/search.go applies `at >= from AND at <= to`).
 test("a picked day is exactly local midnight to the last millisecond of that day", async () => {
   await inTimeZone("Asia/Kolkata", async () => {
     const user = userEvent.setup();
@@ -1120,9 +982,6 @@ test("a picked day is exactly local midnight to the last millisecond of that day
   });
 });
 
-// The same day in a zone west of UTC. Different absolute milliseconds for the
-// same calendar date is the whole point: the bounds follow the *browser's*
-// local day, which is the day the user picked off the calendar.
 test("the day bounds follow the browser's own zone, not UTC", async () => {
   await inTimeZone("America/New_York", async () => {
     const user = userEvent.setup();
@@ -1144,9 +1003,8 @@ test("the day bounds follow the browser's own zone, not UTC", async () => {
   });
 });
 
-// "before Tuesday" is an open-ended lower bound, the mirror of the `after`
-// case above. Sending a `from` as well would silently turn it into "on
-// Tuesday".
+// "before Tuesday" is an open-ended lower bound, the mirror of the `after` case
+// above.
 test("the 'before' operator sends only an upper bound", async () => {
   const user = userEvent.setup();
   const urls: string[] = [];
@@ -1165,8 +1023,6 @@ test("the 'before' operator sends only an upper bound", async () => {
 });
 
 // `between` is emitted mid-selection too, with only the first end picked.
-// That has to read as "from there onwards" — and in particular must not be
-// completed with an upper bound left over from a previous selection.
 test("a half-finished 'between' is an open-ended range, not the previous one", async () => {
   const user = userEvent.setup();
   const urls: string[] = [];
@@ -1192,16 +1048,9 @@ test("a half-finished 'between' is an open-ended range, not the previous one", a
   expect(lastRange(urls)?.has("to")).toBe(false);
 });
 
-// The defect behind "if I select the time filter, I see only few rows".
-//
-// rnui's useDateSelector calls clearSelection() from setFilterType, so
-// changing the operator tells this page "nothing is picked". The page used to
-// answer that by spreading a *partial* patch over its filters — and a key that
-// is merely absent cannot remove one that is already there. So the previous
-// day's `from`/`to` stayed applied while the trigger stopped naming them: the
-// log went on returning one day's worth of rows with nothing on screen saying
-// why, and the only way out was Clear filters. The same hole capped "after the
-// 15th" at the end of the 15th, and floored "before the 15th" at its start.
+// The defect behind "if I select the time filter, I see only few rows". rnui's
+// useDateSelector calls clearSelection() from setFilterType, so changing the
+// operator tells this page "nothing is picked".
 test("changing the operator releases the bounds instead of applying them invisibly", async () => {
   const user = userEvent.setup();
   const urls: string[] = [];
@@ -1224,11 +1073,6 @@ test("changing the operator releases the bounds instead of applying them invisib
   await waitFor(() => expect(getLiveTailStatus().filtered).toBe(false));
   expect(screen.queryByRole("button", { name: /is 2026-03-15/i })).not.toBeInTheDocument();
 
-  // And picking a day under `after` is genuinely open-ended: the `to` from
-  // the earlier `is` must not come back with it.
-  // A different day, because base-ui autofocuses the box when the popover
-  // opens and the picker only rewrites its text while unfocused — re-typing
-  // the identical string would fire no change event at all.
   urls.length = 0;
   fireEvent.change(screen.getByPlaceholderText(/select date/i), {
     target: { value: "2026-03-16" },
@@ -1239,9 +1083,6 @@ test("changing the operator releases the bounds instead of applying them invisib
   expect(lastRange(urls)?.has("to")).toBe(false);
 });
 
-// `qlog.retention_days` defaults to 90 (docs/ui-contract.md §5), so a period
-// longer than a month selects a window the pruner has already emptied, and a
-// year picker offering 2015 offers a decade of guaranteed-empty results.
 test("the period and year choices stay inside what retention can actually hold", async () => {
   const user = userEvent.setup();
   renderQueryLog();
@@ -1262,11 +1103,7 @@ test("the period and year choices stay inside what retention can actually hold",
 test("clearing filters returns to the live tail and forgets the picked range", async () => {
   const user = userEvent.setup();
   server.use(
-    // Only the *filtered* search answers with the paged row. The live tail
-    // seeds itself from this same endpoint (see LIVE_TAIL_SEED), so a handler
-    // that answered every call identically could no longer tell "the paged
-    // result is still on screen" from "the tail seeded its history" — which
-    // is the whole assertion below.
+    // Only the *filtered* search answers with the paged row.
     http.get("/api/v1/queries", ({ request }) => {
       const url = new URL(request.url);
       return HttpResponse.json(
@@ -1381,17 +1218,9 @@ test("the footer describes the live tail rather than a page while streaming", as
   expect(screen.queryByText(/ordered by id/i)).not.toBeInTheDocument();
 });
 
-// internal/store/search.go pages with `ORDER BY id DESC LIMIT ? OFFSET ?`,
-// and the next offset is the running row count — so any query logged between
-// the page-1 and page-2 fetches shifts every row down and page 2 re-returns
-// the tail of page 1. Un-deduplicated, those reach react-table and the
-// virtualizer as duplicate keys: React logs a duplicate-key warning and the
-// same domain renders twice at the boundary.
 test("rows re-returned by an offset shift render once, not twice", async () => {
   const urls: string[] = [];
-  // Page 1: ids 0-99. Five new queries land before page 2 is asked for, so
-  // offset=100 now points five rows earlier in the shifted result set and
-  // re-returns ids 95-99 ahead of the genuinely new rows.
+  // Page 1: ids 0-99.
   server.use(pagedHandler((offset) => (offset === 0 ? page(0, 100) : page(95, 12)), urls));
 
   renderQueryLog();
@@ -1416,10 +1245,8 @@ test("rows re-returned by an offset shift render once, not twice", async () => {
   expect(await screen.findByText("hit-106.example.com")).toBeInTheDocument();
 });
 
-// query-core flips `status` to "error" on a failed *background* refetch even
-// though `data` is intact. This page used to render nothing at all for that
-// case: a table that had quietly stopped refreshing looked exactly like one
-// that was up to date.
+// query-core flips `status` to "error" on a failed *background* refetch even though
+// `data` is intact.
 test("a failed next-page fetch keeps the rows already in hand and says they may be stale", async () => {
   const user = userEvent.setup();
   let failNextPage = true;
@@ -1513,10 +1340,8 @@ test("selecting a row explains the decision and shows the raw record", async () 
   expect(within(rail).getByText("rule_id").nextElementSibling).toHaveTextContent(/^5$/);
 });
 
-// The rules query exists to explain a *selected* row, and which group's
-// rules to ask for is a property of that row. With nothing selected the page
-// fell back to group 1 and fetched a ruleset it had no use for, on a screen
-// that opens on every page load.
+// The rules query exists to explain a *selected* row, and which group's rules to ask
+// for is a property of that row.
 test("no ruleset is fetched until a row is selected", async () => {
   const asked: string[] = [];
   server.use(
@@ -1542,9 +1367,6 @@ test("no ruleset is fetched until a row is selected", async () => {
   await waitFor(() => expect(asked).toHaveLength(1));
 });
 
-// A rule can be deleted between the query being logged and the row being
-// inspected, and the rail must say so rather than rendering a blank
-// explanation under a title that promises one.
 test("a rule that no longer exists is reported as such, not silently omitted", async () => {
   const user = userEvent.setup();
   server.use(http.get("/api/v1/groups/:id/rules", () => HttpResponse.json([])));
@@ -1610,9 +1432,6 @@ test("the inspector resolves rules from the row's own group, not group 1", async
   expect(ruleRequests).toContain("3");
 });
 
-// The rail is always mounted, so the risk the old drawer had — showing the
-// previously clicked row — is now "does picking a second row actually
-// replace the first".
 test("picking another row replaces what the inspector shows", async () => {
   const user = userEvent.setup();
   renderQueryLog();
@@ -1669,9 +1488,6 @@ test("the primary action blocks a resolved row and writes into that row's client
   expect(await within(inspector()).findByText("Blocked")).toBeInTheDocument();
 });
 
-// A blocked row needs the opposite rule, so the one primary action follows
-// the row rather than making the user pick between two buttons that are
-// never both useful.
 test("the primary action offers an allow for a blocked row", async () => {
   const user = userEvent.setup();
   let body: unknown;
@@ -1759,11 +1575,8 @@ test("a row whose client can't be resolved refuses the action instead of faking 
   expect(successSpy).not.toHaveBeenCalled();
 });
 
-// groupForEntry answers null both for a client this instance no longer knows
-// about *and* for a /clients request that hasn't landed. Leaving the action
-// live in the second case fails the click with "this client's group is
-// unknown" — a message about a deleted client, which is neither true nor
-// actionable when the real cause is a failed sibling request.
+// groupForEntry answers null both for a client this instance no longer knows about
+// *and* for a /clients request that hasn't landed.
 test("the quick rule is held closed while the client list is unavailable", async () => {
   const posted: string[] = [];
   server.use(
@@ -1829,14 +1642,7 @@ test("copy row json puts the whole record on the clipboard", async () => {
 
 // --- the memo boundary -------------------------------------------------------
 
-// The tail commits a batch up to ten times a second. `memo` on the filter bar
-// and the inspector only holds if every prop they get is referentially stable
-// across those commits — one inline arrow in the page, a `useCallback`
-// closing over a react-query result object instead of its stable `mutate`, or
-// a freshly-built list of client options per render, and the boundary
-// silently stops working. Nothing on screen changes when it breaks, so the
-// render counters (see pages/queries.tsx) are the only thing that can catch
-// it.
+// The tail commits a batch up to ten times a second.
 test("live tail traffic re-renders neither the filter bar nor the inspector", async () => {
   const user = userEvent.setup();
   renderQueryLog();
@@ -1876,11 +1682,6 @@ test("changing a filter does re-render the filter bar", async () => {
   await waitFor(() => expect(renderCounts.filterBar).toBeGreaterThan(before));
 });
 
-// The rail is a panel, not a detail view bolted to the selection: closing it
-// should give the table the full width even while a row stays highlighted,
-// and picking a row should bring it back without hunting for a re-open
-// control. Those are two pieces of state, and conflating them was the bug —
-// "Close" only cleared the selection and left a 384px empty panel behind.
 test("the inspector rail closes, and picking a row brings it back", async () => {
   renderQueryLog();
   const source = await firstSource();
@@ -1904,12 +1705,8 @@ test("the inspector rail closes, and picking a row brings it back", async () => 
   expect(await screen.findByRole("heading", { name: /why this decision/i })).toBeInTheDocument();
 });
 
-// Response.Upstream is the canonical entry, which for DoT is
-// `tls://<addr>#<name>` — 37 characters into a 128px truncating cell. Shown
-// whole, every Cloudflare DoT row read as the same `tls://1.1.1.1:85…`
-// prefix and the two upstreams could not be told apart, which is the one
-// thing this column is for. The address is what differs per row; the full
-// canonical form stays on the cell's title and in the inspector rail.
+// Response.Upstream is the canonical entry, which for DoT is `tls://<addr>#<name>` —
+// 37 characters into a 128px truncating cell.
 test("the Upstream column shows the address and keeps the canonical entry on hover", async () => {
   renderQueryLog();
   const source = await firstSource();
@@ -1932,9 +1729,8 @@ test("the Upstream column shows the address and keeps the canonical entry on hov
   expect(two).toHaveAttribute("title", "tls://1.0.0.1:853#cloudflare-dns.com");
 });
 
-// A blocklist is a hundred thousand names; "Matched example.com hosts" says
-// which file, not which line of it. The stored entry is the only thing that
-// tells the operator the list is over-matching on a parent domain.
+// A blocklist is a hundred thousand names; "Matched example.com hosts" says which
+// file, not which line of it.
 test("the rail names the list entry that matched, not just the list", async () => {
   const user = userEvent.setup();
   renderQueryLog();
@@ -1959,10 +1755,8 @@ test("the rail names the list entry that matched, not just the list", async () =
   expect(within(alert).getByText("ads.example", { selector: "code" })).toBeInTheDocument();
 });
 
-// Allowing the *domain* leaves every sibling under the over-matching entry
-// blocked, and the operator has to come back for each one. The entry is the
-// pattern that actually fired, so allowing it un-blocks the whole subtree in
-// one click — which is the point of showing it.
+// Allowing the *domain* leaves every sibling under the over-matching entry blocked,
+// and the operator has to come back for each one.
 test("allowing the matched entry writes a rule for the entry, not the domain", async () => {
   const user = userEvent.setup();
   const posted: unknown[] = [];
@@ -1999,10 +1793,6 @@ test("allowing the matched entry writes a rule for the entry, not the domain", a
   expect(successSpy).toHaveBeenCalledWith("Allowed ads.example");
 });
 
-// The entry action only earns its place when it differs from the domain
-// button beside it: a rule that matched the queried name exactly is already
-// what "Allow domain" writes, and a second button writing the same pattern is
-// a choice with no consequence.
 test("no entry action when the matched entry is the queried name itself", async () => {
   const user = userEvent.setup();
   renderQueryLog();
@@ -2023,9 +1813,6 @@ test("no entry action when the matched entry is the queried name itself", async 
   ).not.toBeInTheDocument();
 });
 
-// The dashboard's panels deep-link into this screen (pages/dashboard.tsx's
-// ALL arrow), so a filter named in the URL has to be the filter the page
-// opens with — not a default the arriving link then has to be re-typed over.
 test("a filter named in the URL is applied on arrival", async () => {
   const urls: string[] = [];
   server.use(

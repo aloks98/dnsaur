@@ -7,23 +7,14 @@ import (
 
 type statsStore struct{ s *sqlStore }
 
-// StatsWatermarkKey names the settings row recording how far into query_log
-// the rollup has counted. It is written by Rollup itself, inside the same
-// transaction as the counters it describes, and read by whoever drives the
-// rollup to know where to resume — see Rollup.
+// StatsWatermarkKey names the settings row recording how far into query_log the
+// rollup has counted.
 const StatsWatermarkKey = "stats.watermark"
 
 const upsertStat = ` ON CONFLICT (bucket, metric, key) DO UPDATE SET value = stats_hourly.value + excluded.value`
 
-// Rollup folds every query_log row after afterID into the hourly counters
-// and returns the id it counted up to.
-//
-// The counters are additive, so a row counted twice is counted wrong for as
-// long as its bucket is kept. That makes "how far we got" part of the same
-// write: it is stored under StatsWatermarkKey inside this transaction, so a
-// batch is either counted and recorded or neither. Recording it afterwards,
-// in a second statement, left a window where a committed batch had no
-// record of itself and the next call added it again.
+// Rollup folds every query_log row after afterID into the hourly counters and
+// returns the id it counted up to.
 func (st *statsStore) Rollup(ctx context.Context, afterID int64) (int64, error) {
 	tx, err := st.s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -66,13 +57,8 @@ func (st *statsStore) Rollup(ctx context.Context, afterID int64) (int64, error) 
 	return lastID, tx.Commit()
 }
 
-// PruneBefore deletes every hourly bucket that starts before
-// bucketBeforeSec (a unix second, the unit stats_hourly.bucket is in).
-//
-// Nothing used to delete from this table: a row per hour per queried name
-// and per client accumulates for as long as the instance runs, while the
-// query log it is derived from is pruned on its own schedule. Chunked for
-// the same reason the query-log prune is — see deleteInChunks.
+// PruneBefore deletes every hourly bucket that starts before bucketBeforeSec (a unix
+// second, the unit stats_hourly.bucket is in).
 func (st *statsStore) PruneBefore(ctx context.Context, bucketBeforeSec int64) (int64, error) {
 	return deleteInChunks(ctx, pruneChunk, func(ctx context.Context, limit int64) (int64, error) {
 		// By primary key, not by rowid or ctid: the table has no id column,

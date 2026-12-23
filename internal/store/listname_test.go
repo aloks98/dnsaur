@@ -6,12 +6,6 @@ import (
 	"testing"
 )
 
-// TestDeriveListName pins the naming rule, including the two real URLs the
-// feature exists for. A derived name has to be deterministic and short enough
-// for a table cell — a dropdown of 90-character GitHub URLs is what it
-// replaces — and it must distinguish lists that share a host, a repo and even
-// a filename, which is why the GitHub owner and the path below the ref are
-// what get used rather than host + last segment.
 func TestDeriveListName(t *testing.T) {
 	for _, tc := range []struct{ url, want string }{
 		// The two the owner actually subscribes to.
@@ -50,10 +44,6 @@ func TestDeriveListNameIsBounded(t *testing.T) {
 	}
 }
 
-// TestListNameStoredAndRenamed: a list must never reach the UI without a
-// label, whether the admin supplied one, left it blank, or subscribed before
-// the column existed. Blank on rename means "back to the default", not "no
-// name" — an empty string would leave menus and toasts with nothing to print.
 func TestListNameStoredAndRenamed(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()

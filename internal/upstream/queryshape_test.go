@@ -18,13 +18,6 @@ var malformedShapes = []struct {
 	msg  func() *dns.Msg
 }{
 	{
-		// A twelve-byte packet whose header claims QDCOUNT 1 with nothing
-		// after it. miekg accepts it — its accept function only reads the
-		// header — and unpack returns a Msg with no Question at all;
-		// dnssrv/transfers_test.go's TestAHeaderOnlyQueryReachesThePipeline‐
-		// WithNoQuestion pins that it arrives here. Every stage above the
-		// forwarder falls through on an empty qname, so the forwarder is the
-		// first one that has to have an opinion.
 		name: "no question",
 		msg: func() *dns.Msg {
 			m := new(dns.Msg)
@@ -33,11 +26,6 @@ var malformedShapes = []struct {
 		},
 	},
 	{
-		// QDCOUNT 2. The accept function rejects this on :53, but the DoH
-		// entry point has no equivalent gate, so it reaches the pipeline
-		// there. Only the first question could ever be answered, and
-		// forwarding a message whose second question nothing will look at is
-		// worse than refusing it.
 		name: "two questions",
 		msg: func() *dns.Msg {
 			m := query("first.example")
@@ -50,13 +38,6 @@ var malformedShapes = []struct {
 }
 
 // A malformed question section is answered FORMERR and never forwarded.
-//
-// FORMERR rather than SERVFAIL because that is what the layer directly below
-// already answers for the same defect: miekg's DefaultMsgAcceptFunc rejects
-// any QDCOUNT other than 1 with FORMERR before Server.serve runs
-// (dnssrv/transfers_test.go pins it for a two-question AXFR). SERVFAIL would
-// tell the client dnsaur failed; the message is the thing that is wrong, and
-// a client that retries it gets the same answer forever.
 func TestAMalformedQuestionSectionIsRefusedUnderEveryStrategy(t *testing.T) {
 	for _, strategy := range []string{"race", "failover", "fastest"} {
 		for _, shape := range malformedShapes {
@@ -109,12 +90,6 @@ func (panickingExchanger) Exchange(context.Context, *dns.Msg) (*dns.Msg, error) 
 
 func (panickingExchanger) Close() error { return nil }
 
-// A panic below the seam must not take the process down.
-//
-// dnssrv.Recover wraps the handler's own goroutine, and under "race" the
-// exchange runs in one this package spawns — so a panic there is not
-// recovered by anything above and the process exits. Refusing a question-less
-// message closes today's way of reaching one; this closes the class.
 func TestRaceContainsAPanicFromAnExchanger(t *testing.T) {
 	f, err := New(Config{Upstreams: []string{"127.0.0.1:1"}, Strategy: "race", Timeout: 200 * time.Millisecond})
 	if err != nil {
@@ -160,14 +135,6 @@ func recv(t *testing.T, seen chan *dns.Msg) *dns.Msg {
 }
 
 // The outbound query is built from the question, not copied from the client.
-//
-// Three separate failures fall out of copying the client's whole message, and
-// one shape change removes all of them: a client's TSIG RR travels upstream,
-// where miekg's client refuses to send it (ErrSecret) and each refusal is a
-// health strike against an upstream that is fine; a client's EDNS options
-// (ECS, cookies, NSID) leave the network, and the answer they shaped is
-// cached under (qname, qtype) for every other client; and a message with no
-// question at all reaches an exchanger that indexes Question[0].
 func TestTheUpstreamQueryIsBuiltFromTheQuestionAlone(t *testing.T) {
 	addr, seen := captureUpstream(t)
 	f, err := New(Config{Upstreams: []string{addr}, Strategy: "failover", Timeout: time.Second})
@@ -270,9 +237,8 @@ func TestTheUpstreamQueryCopiesTheClientsDOBit(t *testing.T) {
 	}
 }
 
-// The outbound ID is minted here, not taken from the client, so an off-path
-// attacker who can see or guess the client's ID still cannot guess ours. The
-// reply must come back wearing the client's ID all the same.
+// The outbound ID is minted here, not taken from the client, so an off-path attacker
+// who can see or guess the client's ID still cannot guess ours.
 func TestTheUpstreamQueryUsesAFreshID(t *testing.T) {
 	addr, seen := captureUpstream(t)
 	f, err := New(Config{Upstreams: []string{addr}, Strategy: "failover", Timeout: time.Second})

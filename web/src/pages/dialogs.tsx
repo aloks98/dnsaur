@@ -29,35 +29,13 @@ import {
   Input,
 } from "@e412/rnui-react";
 
-/**
- * The two dialogs every list-shaped screen needs, in one place.
- *
- * They live under pages/ rather than components/ on purpose: both are
- * compositions of rnui primitives with this app's copy and mutation
- * conventions baked in, not new primitives.
- */
+/** The two dialogs every list-shaped screen needs, in one place. */
 
 interface RenameValues {
   name: string;
 }
 
-/**
- * Ask for one name and do something with it — rename a group, clone a zone.
- *
- * It is named for its first caller rather than generalised into a
- * `TextPromptDialog`: every use so far asks for a name, validates it with the
- * caller's own schema, and posts it, and a second component for the same
- * three things would be the drift this one exists to prevent. What varies is
- * the copy, which is all props.
- *
- * `targetId` is the reset key, and the reason this exists. Both screens used
- * to mount their rename dialog unconditionally and let `useForm` capture
- * `defaultValues` once — at mount, when there was no target — so the field
- * opened empty on the first rename and, from then on, held whatever had last
- * been typed into it. Renaming "Kids" to "Children" and then opening
- * "Office" showed "Children". Re-seeding whenever the target changes is what
- * makes the field describe the thing being renamed.
- */
+/** Ask for one name and do something with it — rename a group, clone a zone. */
 export function RenameDialog({
   targetId,
   title,
@@ -147,13 +125,7 @@ export function RenameDialog({
   );
 }
 
-/**
- * Confirm a destructive action.
- *
- * The solid destructive class list rather than rnui's `destructive` Button
- * variant: that one is tinted, which would make deleting read softer than
- * the confirms it sits beside.
- */
+/** Confirm a destructive action. */
 export function ConfirmDeleteDialog({
   open,
   onOpenChange,

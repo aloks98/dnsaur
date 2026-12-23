@@ -69,9 +69,7 @@ const GRID =
 
 // --- engine status line ----------------------------------------------------
 
-/** The dot's colour and the line's, per state. `transparent` is not an
- * option here: the muted square is what keeps the line's text from shifting
- * left when the state changes. */
+/** The dot's colour and the line's, per state. */
 type EngineTone = "quiet" | "bad";
 
 interface EngineLine {
@@ -81,19 +79,7 @@ interface EngineLine {
   rejected: boolean;
 }
 
-/**
- * The status line above the table (spec §8.4), as its exact words.
- *
- * Pure, and exported, because it is four states plus a replica case and
- * every one of them is a sentence an operator reads literally — a switch
- * buried in JSX is a switch nobody can test one branch at a time.
- *
- * `ha.peer` is what the partner calls itself, as the engine talking to it
- * reports the name. It is `omitempty`, and an engine whose `status-get` does
- * not carry one leaves the clause out rather than inventing a peer from the
- * config-sync side — a different fact that merely usually refers to the same
- * box.
- */
+/** The status line above the table, as its exact words. */
 export function engineLine(status: DHCPStatus | undefined, isReplica: boolean): EngineLine | null {
   if (!status?.enabled) return null;
   if (status.engine === "unreachable") {
@@ -138,9 +124,8 @@ function EngineStatusLine({ line, canApply }: { line: EngineLine; canApply: bool
       >
         {line.text}
       </output>
-      {/* Nothing retries a refused configuration on a timer, so this is the
-          only way back — and it is offered exactly where the refusal is
-          quoted. Still refused on a replica: the render is a config write. */}
+      {/* Nothing retries a refused configuration on a timer, so this is the only way
+          back — and it is offered exactly where the refusal is quoted. */}
       {line.rejected && (
         <Button
           type="button"
@@ -181,9 +166,7 @@ interface ScopeFormValues extends ClientOptionFields {
   reservations_only: boolean;
 }
 
-/** The Client options fields a scope and a class share, as form strings.
- * Both dialogs render them with ClientOptionSections and convert them with
- * the two functions below it. */
+/** The Client options fields a scope and a class share, as form strings. */
 export interface ClientOptionFields {
   domain_search: string;
   ntp_servers: string;
@@ -219,18 +202,6 @@ function v4Range(cidr: string): [number, number] | null {
   return [first, first + size - 1];
 }
 
-/**
- * What is wrong with each pool row, in the board's words, or undefined.
- *
- * Only the four states the board names, and only once a row's addresses
- * parse: a half-typed address is not yet wrong. Everything else — the
- * network and broadcast addresses, an address that never parses — is the
- * server's to say, and its 422 lands on the row it names.
- *
- * `classes` is the current list (undefined while loading, when no class is
- * called unknown); `names` also remembers classes this dialog has seen and
- * the list has since lost.
- */
 export function poolRowErrors(
   rows: readonly PoolRow[],
   cidr: string,
@@ -267,14 +238,7 @@ export function poolRowErrors(
   });
 }
 
-/**
- * A mini-table row nobody has filled in at all. The `+` button appends an
- * empty one, so a form saved without ever typing into it is not an error —
- * it is a row the operator declined to use, and it is dropped on the way out
- * (see toInput). Half of one is a different thing and is refused, loudly:
- * an option with a code and no bytes is a configuration the engine will take
- * and nobody meant.
- */
+/** A mini-table row nobody has filled in at all. */
 function isBlankRow(a: string, b: string): boolean {
   return a.trim() === "" && b.trim() === "";
 }
@@ -317,13 +281,8 @@ export const clientOptionsShape = {
 };
 
 /**
- * Client-side validation: a name, a subnet, and the pool rows — the board
- * draws their four states live, so they are checked here too (see
- * poolRowErrors). Everything else — the gateway inside the cidr, the option
- * codes the renderer already emits by name, the overlap with another enabled
- * scope — is a claim about other rows or about netip arithmetic, and the
- * server is the one that can make it. Its message lands as a toast rather
- * than being approximated here (see lib/schemas.ts's framing).
+ * Client-side validation: a name, a subnet, and the pool rows — the board draws
+ * their four states live, so they are checked here too (see poolRowErrors).
  */
 function scopeFormSchema(
   classes: ReadonlySet<number> | undefined,
@@ -431,9 +390,7 @@ export function clientOptionsToInput(values: ClientOptionFields): ClientOptionsW
   };
 }
 
-/** The request body. Every field is sent, on a create and on a merge alike:
- * this form owns all of them, so an omitted key would mean "keep what you
- * had" about a box the operator has just emptied on purpose. */
+/** The request body. */
 function toInput(values: ScopeFormValues): ScopeInput {
   return {
     name: values.name.trim(),
@@ -483,13 +440,7 @@ export function Field({
   );
 }
 
-/**
- * A labelled switch, in the one shape the form uses for all three.
- *
- * `aria-labelledby` against the visible text rather than a wrapping
- * `<label>`: base-ui's Switch is a span plus a hidden input, and a label
- * wrapping both names two controls with one word.
- */
+/** A labelled switch, in the one shape the form uses for all three. */
 function SwitchRow({
   label,
   checked,
@@ -515,12 +466,7 @@ function SwitchRow({
 const TAB_NETWORK = "basics";
 const TAB_OPTIONS = "options";
 
-/**
- * Which fields live on the Client options tab, so a refusal can pull its own
- * tab into view. A message on a panel the operator is not looking at is a
- * Save that did nothing and said nothing — which is exactly what this form
- * did before the tabs existed.
- */
+/** Switch to Client options when validation fails on that tab. */
 const OPTIONS_TAB_FIELDS = new Set<string>([
   "domain_search",
   "ntp_servers",
@@ -541,10 +487,6 @@ function tabForErrors(fields: readonly string[]): string | null {
   return TAB_NETWORK;
 }
 
-/** One group on the Client options tab: a mono uppercase head over a rule,
- * and the fields under it. The board's one-line leads under each head are
- * sample text — the field labels are the copy (docs/dashboard.md carries the
- * explanation). */
 export function OptionsSection({ head, children }: { head: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2.5">
@@ -557,10 +499,8 @@ export function OptionsSection({ head, children }: { head: string; children: Rea
 }
 
 /**
- * The four Client options sections a scope and a class share: names and
- * time, routing, PXE boot and generic options. Read from the surrounding
- * <Form>, so either dialog's form can hold them. `inherit` is the class
- * dialog's: a blank field there means "the scope's", and every field says so.
+ * The four Client options sections a scope and a class share: names and time,
+ * routing, PXE boot and generic options.
  */
 export function ClientOptionSections({ inherit = false }: { inherit?: boolean }) {
   const form = useFormContext<ClientOptionFields>();
@@ -888,11 +828,7 @@ export function useRowErrorIds(rowError: (index: number) => string | undefined) 
   return { errorId, describedBy };
 }
 
-/**
- * The Pools table on the Network tab. `errors` is poolRowErrors' answer for
- * the rows as typed; a refusal the schema or the server pinned on a row
- * shows when there is no live one.
- */
+/** The Pools table on the Network tab. */
 function PoolsTable({
   form,
   errors: live,
@@ -1020,11 +956,6 @@ function useClassNames(classes: DHCPClass[] | undefined): ReadonlyMap<number, st
   return names;
 }
 
-/**
- * Create and edit in one dialog, as the board draws them: the fields are
- * the same and a second component for the same eighteen boxes would be the
- * drift this avoids. `scope` null is the create case.
- */
 function ScopeDialog({
   scope,
   onCreated,
@@ -1048,19 +979,13 @@ function ScopeDialog({
   const [pools, cidr] = useWatch({ control: form.control, name: ["pools", "cidr"] });
   const poolErrors = poolRowErrors(pools, cidr, classIds, names);
   const poolsInvalid = poolErrors.some((e) => e !== undefined);
-  // Controlled, because a refusal has to be able to change it: see
-  // tabForErrors. Network is where a new scope starts — it is the half
-  // without which there is no scope at all.
+  // Controlled, because a refusal has to be able to change it: see tabForErrors.
   const [tab, setTab] = useState<string>(TAB_NETWORK);
 
   function onSubmit(values: ScopeFormValues) {
     const body = toInput(values);
     const sent = poolIndexes(values);
     const onError = (err: unknown) => {
-      // A refusal naming `pools[i]` belongs on that row, in the server's
-      // words — and an overlap on its partner too, since the server names
-      // the earlier row and the live check marks the later one. Everything
-      // else is a toast.
       const match =
         err instanceof ApiError
           ? /^pools\[(\d+)\](?:.* overlaps pools\[(\d+)\])?/.exec(err.message)
@@ -1251,9 +1176,7 @@ function ScopeRow({
   usage: { pool_size: number; leased: number } | undefined;
   reservations: number;
   managed: boolean;
-  /** Created by this session, and not yet superseded by another create.
-   * A scope sorts by id, so a new one lands at the bottom of a long list
-   * with nothing saying which of them you just wrote. */
+  /** Created by this session, and not yet superseded by another create. */
   isNew: boolean;
   onEdit: () => void;
   onDelete: () => void;
@@ -1322,11 +1245,8 @@ function ScopeRow({
             {reservations} {reservations === 1 ? "reservation" : "reservations"}
           </Link>
         ) : (
-          // A link, not a form: the Reservations page owns that form, and
-          // this scope's filter is already in the URL when it opens.
-          // `nativeButton={false}` is what tells base-ui the rendered element
-          // is an anchor, so a replica's disabled state reaches the
-          // accessibility tree as `aria-disabled` — an <a> has no `disabled`.
+          // A link, not a form: the Reservations page owns that form, and this
+          // scope's filter is already in the URL when it opens.
           <Button
             size="sm"
             variant="ghost"
@@ -1527,12 +1447,6 @@ export function DHCPScopes() {
   );
 }
 
-/**
- * How many reservations each scope holds, for the column that links to
- * them. Reads the same query the Reservations page does — react-query
- * dedupes, so this is a subscription rather than a second fetch, and a
- * reservation added there shows up here without a reload.
- */
 function useReservationCounts(): Map<number, number> {
   const { data } = useReservations();
   const counts = new Map<number, number>();

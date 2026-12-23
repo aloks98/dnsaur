@@ -13,17 +13,12 @@ import { formatDuration } from "../../lib/format";
 /** The board's six columns, head and rows alike. */
 const GRID = "grid grid-cols-[200px_190px_1fr_130px_130px_150px] items-center gap-3.5 px-4";
 
-/** What a row with no expiry shows. `expires_at: 0` is a reservation
- * nothing has leased yet — the operator pinned the address and no client
- * has asked for it — which is a row with no countdown, not a row expiring
- * now. The app's own "nothing here" glyph rather than a sentence. */
+/** A reservation without an active lease has no expiry. */
 const NO_EXPIRY = "—";
 
 /**
- * "22h 3m" until the lease lapses, or the em dash for a reservation nothing
- * has leased. Shared `formatDuration`, so this column reads the same way
- * the zones screen's next-transfer column does rather than inventing a
- * second duration grammar.
+ * "22h 3m" until the lease lapses, or the em dash for a reservation nothing has
+ * leased.
  */
 export function expiresIn(expiresAt: number, now: number = Date.now()): string {
   if (expiresAt === 0) return NO_EXPIRY;
@@ -47,7 +42,7 @@ function LeaseRow({
   const reserve = useReserveLease();
   // A reservation nothing has leased: the operator pinned the address and no
   // client has asked for it, so there is nothing to hand back — the engine
-  // answers lease4-del with "no such lease" (§8.3).
+  // answers lease4-del with "no such lease".
   const nothingToRelease = lease.expires_at === 0;
 
   return (
@@ -61,9 +56,8 @@ function LeaseRow({
         )}
       </span>
       <span className="truncate font-mono text-[13px] text-muted-foreground">{lease.mac}</span>
-      {/* A device that offered no name at all — no option 12, no FQDN, and
-          no reservation to borrow one from. Italic and muted so the column
-          still scans as names rather than as one more value. */}
+      {/* A device that offered no name at all — no option 12, no FQDN, and no
+          reservation to borrow one from. */}
       <span
         className={cn(
           "truncate text-[13px]",
@@ -117,16 +111,6 @@ function LeaseRow({
   );
 }
 
-/**
- * DHCP › Leases. The engine's own table as of the last poll, refreshed on
- * the same interval the server rebuilds it (hooks/use-dhcp.ts), with the two
- * per-row actions.
- *
- * Reservations nothing has leased yet are in this list too, with no expiry:
- * a reserved device has a name and an address before its first lease, and
- * leaving those rows out would make the page disagree with the Reservations
- * screen about which devices exist.
- */
 export function DHCPLeases() {
   const leases = useLeases();
   const scopes = useScopes();

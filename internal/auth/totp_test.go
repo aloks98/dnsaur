@@ -42,15 +42,6 @@ func TestTOTPEnableConfirmLogin(t *testing.T) {
 	}
 }
 
-// TestTOTPCodeCannotBeReplayed is RFC 6238 §5.2: a code that has logged in
-// once must never log in again. The library's Validate is stateless and its
-// window spans the neighbouring steps, so a code read over someone's
-// shoulder (or lifted from a proxy log, or replayed from a captured request
-// body) stayed usable for up to 90 seconds.
-//
-// The clock is fixed, so the second attempt is the *same* code within the
-// same step — the replay itself, not a different code that happens to look
-// like one.
 func TestTOTPCodeCannotBeReplayed(t *testing.T) {
 	ctx := context.Background()
 	svc := New(&memUsers{}, newMemTokens())
@@ -103,12 +94,6 @@ func TestTOTPCodeCannotBeReplayed(t *testing.T) {
 	}
 }
 
-// TestTOTPChangeRevokesOtherSessions covers the other half of a
-// second-factor change: turning TOTP on (or off) is what someone does after
-// deciding their account may be compromised, and it meant nothing at all
-// while every session already minted stayed valid. The session that made
-// the change survives — being logged out of the tab you just used is a
-// bug, not security.
 func TestTOTPChangeRevokesOtherSessions(t *testing.T) {
 	ctx := context.Background()
 	svc := New(&memUsers{}, newMemTokens())

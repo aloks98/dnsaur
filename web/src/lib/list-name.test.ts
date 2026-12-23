@@ -1,12 +1,6 @@
 import { expect, test } from "vitest";
 import { deriveListName } from "./list-name";
 
-/**
- * The same table of URLs as Go's TestDeriveListName
- * (internal/store/listname_test.go). This file exists to catch the one real
- * hazard of mirroring the rule in two languages: the Add-list dialog
- * promising one default while the server stores another.
- */
 test("derives the same names the server does", () => {
   const cases: [string, string][] = [
     [

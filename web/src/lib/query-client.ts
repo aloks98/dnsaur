@@ -7,24 +7,8 @@ function isUnauthorized(error: unknown): boolean {
 }
 
 /**
- * Global recovery from a session that dies *mid-session* — logged out in
- * another tab, token revoked, server restarted against a fresh DB.
- *
- * Without this, `me` is fetched once per page load and never revalidated
- * (retry: false, no refetchInterval), so it stays `isSuccess` forever while
- * every panel below the auth gate quietly 401s: the app looks signed in and
- * broken at the same time, and only a manual reload escapes.
- *
- * So: any 401 from any query or mutation revalidates `me` once. If `me` still
- * succeeds the 401 was specific to that one request and nothing else happens;
- * if it now fails, App's gate flips to Login on its own (no
- * window.location.assign — a reload would lose in-flight UI state and can't be
- * tested) and every other cached query is dropped so none of the previous
- * session's data survives into whoever signs in next.
- *
- * Deliberately does NOT re-enter while a revalidation is in flight, nor once
- * `me` is already pending/errored: a dead session produces a burst of 401s
- * (one per mounted panel), and all but the first have nothing left to do.
+ * Global recovery from a session that dies *mid-session* — logged out in another
+ * tab, token revoked, server restarted against a fresh DB.
  */
 function makeUnauthorizedHandler() {
   let client: QueryClient | null = null;

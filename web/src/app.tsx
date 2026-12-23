@@ -50,17 +50,7 @@ function FullPageSpinner() {
   );
 }
 
-/**
- * Rendered once useMe() has failed. Distinguishes a real "please sign in"
- * state from "the API is unreachable" two ways: `me` failing with anything
- * but a 401 is itself an unreachable server (a 401 is the only answer that
- * says the session is gone), and a 401 whose `setup` fetch also fails is a
- * backend that can't be reached at all.
- *
- * Retry re-asks both. Refetching `setup` alone left the operator wherever
- * that answer put them — the login form, with a session cookie that was
- * valid the whole time.
- */
+/** Rendered once useMe() has failed. */
 function UnauthenticatedGate({ apiUnreachable }: { apiUnreachable: boolean }) {
   const qc = useQueryClient();
   const setupState = useSetupState();
@@ -92,18 +82,8 @@ export function App() {
   const { theme } = useTheme();
 
   return (
-    // Wraps the tree rather than sitting beside the Toaster below, which is
-    // the one thing about this provider that is not a formality: it hands
-    // its delay down through context, so one mounted as a sibling of the
-    // routes would be inert and every tooltip in the app would quietly keep
-    // Base UI's own default.
     <TooltipProvider delay={TOOLTIP_DELAY_MS}>
-      {/* The outer net. AppShell has its own per-route boundary (so one
-          broken page keeps the chrome usable), but that one covers only the
-          Outlet: the always-mounted top nav and command palette, and the
-          entire unauthenticated branch below, sit outside it. React 19
-          unmounts the whole root on an uncaught render error, so without
-          this any throw in those places is a white page with no way back. */}
+      {/* Catch failures outside the shell's per-route error boundary. */}
       <ErrorBoundary>
         <Suspense fallback={<FullPageSpinner />}>
           {me.isPending ? (
@@ -115,10 +95,8 @@ export function App() {
               <Route element={<AppShell />}>
                 <Route index element={<Dashboard />} />
                 <Route path="queries" element={<QueryLog />} />
-                {/* Filtering's three panels are routes, not local tab state,
-                  so each is deep-linkable and survives a reload. `/filtering`
-                  itself is only an entry point — it forwards to the first
-                  panel rather than rendering a fourth, empty thing. */}
+                {/* Filtering's three panels are routes, not local tab state, so each
+                    is deep-linkable and survives a reload. */}
                 <Route path="filtering" element={<FilteringLayout />}>
                   <Route index element={<Navigate to="/filtering/lists" replace />} />
                   <Route path="lists" element={<ListsTab />} />
@@ -129,12 +107,7 @@ export function App() {
                   <Route index element={<ZonesList />} />
                   <Route path=":id" element={<ZoneDetail />} />
                 </Route>
-                {/* DHCP's four screens. `/dhcp` is Scopes itself rather
-                  than a redirecting index — the section has a first screen,
-                  and the nav hides the whole group on a box with no engine
-                  (lib/nav.ts). The routes stay mounted either way: an
-                  operator who follows an old link to one gets the screen
-                  saying the engine is gone, not the not-found page. */}
+                {/* DHCP's four screens. */}
                 <Route path="dhcp">
                   <Route index element={<DHCPScopes />} />
                   <Route path="leases" element={<DHCPLeases />} />
@@ -146,10 +119,7 @@ export function App() {
                   authenticate zone transfers, not a Settings section. */}
                 <Route path="tsig-keys" element={<TSIGKeys />} />
                 <Route path="account" element={<Account />} />
-                {/* A real screen, not a redirect. Silently rewriting an
-                  unknown URL to `/` meant a broken link and a working one
-                  looked identical — the page you asked for never existed and
-                  nothing said so. */}
+                {/* A real screen, not a redirect. */}
                 <Route path="*" element={<NotFound />} />
               </Route>
             </Routes>

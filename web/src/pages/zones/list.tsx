@@ -72,18 +72,8 @@ import { lastTransferError, pullsFromAMaster, pullState, transferErrorLead } fro
 import { ZONE_TYPE_VARIANT } from "./zone-type-variant";
 
 /**
- * The types the create row's select offers, which is exactly the set the API
- * accepts (handleZoneCreate in internal/api/zones_handlers.go — anything else
- * is a 400).
- *
- * Milestone D2 widened this from `primary` alone; D6 finishes it. The rule
- * has never changed: an option appears here when the server will actually
- * build the zone it names. `internal` is the only one left out, and always
- * will be — it is the RFC 6303 set seeded at migration and is refused on
- * create and patch alike.
- *
- * Order matters a little: the two that hold a zone come first, then the two
- * that claim a suffix and route it.
+ * The types the create row's select offers, which is exactly the set the API accepts
+ * (handleZoneCreate in internal/api/zones_handlers.go — anything else is a 400).
  */
 const CREATABLE_TYPES = [
   "primary",
@@ -92,9 +82,7 @@ const CREATABLE_TYPES = [
   "forwarder",
 ] as const satisfies readonly Zone["type"][];
 
-/** The clone dialog's one field. Same rule the create row applies to the
- * same value, and for the same reason: the server decides, this only saves a
- * round trip that would always 400. */
+/** The clone dialog's one field. */
 const cloneSchema = z.object({
   name: dnsNameSchema("Enter a domain name, e.g. example.com"),
 });
@@ -105,47 +93,19 @@ const addZoneSchema = z
     // lib/dns-name.ts.
     name: dnsNameSchema("Enter a domain name, e.g. example.com"),
     type: z.enum(CREATABLE_TYPES),
-    /**
-     * Comma-separated `host[:port]`. Deliberately free text beyond "not
-     * blank": zones.ValidatePrimaries is the real check and it accepts IP
-     * literals, bracketed IPv6, and bare hostnames with per-entry ports, so a
-     * second implementation of that grammar here would only drift from it.
-     * The server's own message lands on the field when it disagrees.
-     */
+    /** Comma-separated `host[:port]`. */
     primaries: z.string(),
     /**
      * Where a forwarder sends the queries it claims — a separate key from
-     * `primaries` above, because they are separate columns and the server
-     * 400s each on the type the other belongs to. One shared field would be
-     * posted under the wrong name half the time.
-     *
-     * Same free-text reasoning, and one difference that matters: unlike
-     * `primaries` this may legitimately be **empty**. A forwarder with no
-     * upstreams still claims its suffix and answers SERVFAIL beneath it
-     * rather than falling through (§9.11.5), which the server accepts
-     * deliberately — so there is no rejection here to mirror.
+     * `primaries` above, because they are separate columns and the server 400s each
+     * on the type the other belongs to.
      */
     forward_to: z.string(),
-    /**
-     * The chosen key's **id**, as the select's string value; "" is no key.
-     *
-     * Id, not name — this is the one place the artboard is actively
-     * dangerous. It draws this select valued by key name (`xfer.e412.in.`),
-     * but the API field is `tsig_key_id`, so a name-valued select needs a
-     * name→id lookup at submit time and silently attaches the *wrong key* the
-     * moment that lookup misses (two keys, a rename between fetch and
-     * submit). Valuing the option with the id is the same fix lib/tsig.ts
-     * applies to the algorithm select: carry the API's own value, and let the
-     * label be the only thing that is for humans.
-     */
+    /** The chosen key's **id**, as the select's string value; "" is no key. */
     tsig_key_id: z.string(),
   })
   .superRefine((values, ctx) => {
-    // The server refuses a secondary or a stub with no primaries, and it is
-    // right to: one that names nowhere to pull from can never transfer or
-    // fetch, so it would claim its whole suffix and answer SERVFAIL for it
-    // forever. Caught here only to save the round trip, and phrased as the
-    // thing to type rather than as "required".
+    // Without a primary, the zone would answer SERVFAIL for its entire suffix.
     if (pullsFromAMaster(values.type) && values.primaries.trim() === "") {
       ctx.addIssue({
         code: "custom",
@@ -165,55 +125,14 @@ const ADD_ZONE_DEFAULTS: AddZoneValues = {
   tsig_key_id: "",
 };
 
-/** One declaration of the column geometry, shared by the header, the create
- * row and every zone row — matching the artboard's grid exactly.
- *
- * STATUS is 192px rather than the 168px this started at, which is the
- * artboard's own number and the width the column needs now that it holds the
- * warning sub-line as well as the status word (see StatusCell). The 24px
- * comes off NAME, the only flexible column. */
 const GRID = "grid grid-cols-[1fr_108px_192px_116px_84px_116px_92px] items-center gap-3.5 px-4";
 
-/** "17 days" — the age inside an expired secondary's sentence ("No transfer
- * for 17 days, past the SOA expiry"), and never the artboard's literal `17d`,
- * which is a mock's number and wrong for every other zone. lib/format.ts's
- * relativeTime abbreviates ("17d ago"); this line spells the unit out, so it
- * gets its own tiny formatter rather than a flag on the shared one. Only
- * ever fed a real refreshed_at (secondary zones only), so it doesn't need
- * relativeTime's "never"/zero-sentinel handling. */
 function daysAgo(epochMs: number): string {
   const days = Math.max(0, Math.floor((Date.now() - epochMs) / 86_400_000));
   return `${days} ${days === 1 ? "day" : "days"}`;
 }
 
-/**
- * What the STATUS cell says, which for a zone whose contents arrive from
- * somewhere else is a different question from "is it enabled".
- *
- * A secondary holds its primary's data on loan and a stub holds an NS set it
- * fetched. Both **claim their suffix outright**, and both have states in which
- * they hold nothing while `enabled` is still true in the database: a secondary
- * that has never transferred or has expired (Zone.Serving,
- * internal/zones/answer.go), a stub that has never fetched. Every name beneath
- * such a zone gets SERVFAIL and none of them falls through to the default
- * resolvers — for a split-horizon zone, falling through is the public internet
- * answering for an internal name, which is why the claim is kept rather than
- * dropped. So a cell that read `enabled` alone would call a suffix-wide outage
- * healthy, in green. That is the bug this function exists to prevent, and it
- * said "secondary" for a milestone after `stub` learned to pull.
- *
- * The artboard makes this the pulled zone's whole column, and it is right to:
- * the pull state *is* the thing worth knowing about a zone that is a copy.
- *
- * A **forwarder is deliberately not here**: it stores no attempt at all (see
- * pullsFromAMaster), so its "Enabled" means enabled and nothing more — which
- * is what its tooltip says out loud.
- *
- * Disabled is checked first, for every type. A zone the admin switched off is
- * not answering because they switched it off, and the scheduler skips it
- * entirely — reporting its pull state instead would be pointing at a
- * consequence and calling it the cause.
- */
+/** Include transfer status for zones that pull data from a master. */
 function zoneStatus(zone: Zone): { dot: string; text: string; label: string } {
   const muted = { dot: "bg-muted-foreground", text: "text-muted-foreground" };
   const bad = { dot: "bg-destructive", text: "font-semibold text-destructive-foreground" };
@@ -227,11 +146,7 @@ function zoneStatus(zone: Zone): { dot: string; text: string; label: string } {
   const fetches = zone.type === "stub";
 
   switch (pullState(zone)) {
-    // One label for both, because it is one fact: the zone holds nothing it
-    // may speak for and answers SERVFAIL. *Which* of the two it is belongs in
-    // the tooltip, which has room to say it. (`expired` is a secondary's
-    // alone — pullState never returns it for a stub, which is the whole
-    // reason a stub goes through pullState and not transferState.)
+    // Both states cause SERVFAIL. The tooltip explains why. Only secondaries can expire.
     case "never":
     case "expired":
       return { ...bad, label: "Not answering" };
@@ -256,37 +171,16 @@ function zoneStatus(zone: Zone): { dot: string; text: string; label: string } {
   }
 }
 
-/** A forwarder's status cell says "Enabled" and means it, so this says what
- * it does *not* mean. Its upstreams' reachability is live and nothing about
- * it is stored — there is no column to read and the list would have to invent
- * one. The apostrophe is U+2019, taken from the artboard. */
+/** Enabled routes can still have unreachable upstreams. */
 const FORWARDER_STATUS_TIP = "Upstream health isn’t tracked.";
 
 /**
- * The warning under a pulled zone that is not in good standing, or null when
- * it is — for either type that pulls, with every noun switched on which.
- *
- * The cause comes from the zone row (`last_error`), not from anything this
- * page remembers, which is what lets it be here at all: the scheduler's own
- * record of a failure is process-local, so a row built on that would go blank
- * after a restart for a zone that is still failing.
- *
- * Three separate values rather than one sentence, because they are drawn in
- * three places and two of them have no length bound in common. `when` and
- * `cause` are the status cell's own sub-line: when it was last tried, and
- * what the server said, which is the longest string on the row and the only
- * thing that gives way when it runs out of width. `label` and `note` are the
- * tooltip's —
- * the artboard renders neither inline, and the row is not made to depend on
- * them: it already carries the alarm in weight, colour, dot, edge mark, tint
- * and that sub-line.
+ * The warning under a pulled zone that is not in good standing, or null when it is —
+ * for either type that pulls, with every noun switched on which.
  */
 /**
- * The pull action's label, which follows the type and nothing else: a stub
- * *fetches* an NS set, a secondary *transfers* a copy. Split out of
- * pullWarning because the menu item is offered on `secondary || stub` while
- * the warning only exists when one of them is in trouble — one source for the
- * verb, so the two can never disagree about what a stub does.
+ * The pull action's label, which follows the type and nothing else: a stub *fetches*
+ * an NS set, a secondary *transfers* a copy.
  */
 function pullVerbFor(zone: Zone): { retry: string; retrying: string } {
   const fetches = zone.type === "stub";
@@ -361,30 +255,7 @@ function pullWarning(zone: Zone): {
   }
 }
 
-/**
- * The Records column: a per-zone request rather than a field on Zone itself
- * (the API has no record-count field — see api/types.ts). Same shape as
- * filtering/groups-clients.tsx's GroupListsCell, which reads a per-group
- * query the same way for the same reason: the list endpoint doesn't carry
- * it, and the count is still worth showing without turning this page into a
- * records browser. Grouped with `.toLocaleString()`, unlike Serial beside it
- * — the artboard draws that distinction deliberately (a serial is an opaque
- * counter, not a quantity).
- *
- * **Asked for only once the row is on screen.** Eighty zones meant eighty
- * requests on load, for a number most of them are scrolled past without ever
- * being read — and every record write invalidates the whole `zoneRecords`
- * tree, so each one cost eighty more. Deferring to an IntersectionObserver
- * keeps the column (dropping it to a lighter signal would mean dropping the
- * count, and there is no lighter signal on the row to replace it with) while
- * paying for it only where it is actually read. The real fix is
- * `record_count` on `GET /zones`, which is a server change and not this
- * one's to make.
- *
- * A browser without IntersectionObserver falls back to asking immediately:
- * the count is the point, and "on screen" is a question that environment
- * cannot answer.
- */
+/** Request each zone's record count when its row becomes visible. */
 function RecordsCell({ zoneId }: { zoneId: number }) {
   const cell = useRef<HTMLSpanElement>(null);
   const [onScreen, setOnScreen] = useState(false);
@@ -410,28 +281,7 @@ function RecordsCell({ zoneId }: { zoneId: number }) {
   );
 }
 
-/**
- * The one type-dependent field: where this zone's queries go, under whichever
- * name the chosen type calls it.
- *
- * One cell, and one column of the grid, but **two form keys** — and that is
- * the correction the artboard needs. It draws a single `needsPrimaries` field
- * covering secondary, stub *and* forwarder, which would post `primaries` for
- * a forwarder and be refused every time: checkZoneTransferConfig 400s
- * "primaries applies to secondary and stub zones only" on one, and 400s
- * `forward_to` on everything that is not one. They are different columns
- * because they are different things — a master to pull a zone or an NS set
- * from, versus upstreams to send live queries to — so the label, the
- * placeholder and the key all switch together.
- *
- * The artboard puts this in the STATUS column — a column a zone that does not
- * exist yet has nothing to put in anyway — so the row keeps one grid rather
- * than reflowing when the type changes.
- *
- * `type` is a plain prop rather than a `form.watch` of its own, so
- * list.test.tsx can render this cell directly with any type instead of having
- * to drive the select first.
- */
+/** Use the destination field appropriate to the selected zone type. */
 export function UpstreamField({
   type,
   control,
@@ -463,24 +313,8 @@ export function UpstreamField({
 }
 
 /**
- * The TSIG key select, in the SERIAL column and for the two types that pull
- * from a master.
- *
- * A stub signs its SOA/NS queries with the key exactly as a secondary signs
- * its transfer requests — a master that requires TSIG on ordinary queries
- * would otherwise refuse the fetch — and the server allows `tsig_key_id` on
- * precisely those two. A forwarder signs nothing: it sends plain queries, not
- * transfers, and the field is 400ed on it.
- *
- * Options are valued by **id**, labelled by name — see the schema's
- * `tsig_key_id` comment for why the artboard's name-valued select is a
- * silent-wrong-key bug rather than a style choice.
- *
- * Fetches the key list itself, so nothing is requested until one of those two
- * is actually being created. An instance with no keys still gets the select,
- * showing only "No TSIG": an unsigned pull is a legitimate configuration (a
- * master on a trusted LAN), so there is nothing here to guide anyone out of,
- * and a control that vanishes is a control someone goes looking for.
+ * The TSIG key select, in the SERIAL column and for the two types that pull from a
+ * master.
  */
 export function TSIGKeyField({
   type,
@@ -523,30 +357,6 @@ function TSIGKeySelect({ control }: { control: Control<AddZoneValues> }) {
   );
 }
 
-/**
- * The create row's hint line: column 1 for a primary ("SOA defaults are
- * filled in."), columns 3 and 4 under the two fields the other types show —
- * matching the artboard rather than pinning everything to column 1. A field's
- * validation error takes over its own column when there is one.
- *
- * Column 1's hint is a primary's alone. The other three types have no SOA to
- * default: a secondary's and a stub's arrive with the pull and are
- * overwritten by the next one, and a forwarder answers from no records for an
- * SOA to head.
- *
- * **Both errors are read here rather than passed in**, and that is a
- * correction rather than a preference. They used to arrive as props
- * (`nameError`, `primariesError`) chosen by the caller, which was harmless
- * while one field could produce one — and stopped being harmless the moment
- * this cell grew a second upstream field. A caller selecting
- * `errors.primaries` and a cell rendering `<FormField name="primaries">` are
- * two places to make the same mistake, on the one type that has nowhere else
- * to show the error. Asking the form for the error on the field this cell is
- * about to render collapses both into one and cannot disagree with itself.
- *
- * Same note as UpstreamField: `type` is a prop rather than read from the
- * form, so this cell can be rendered directly in a test.
- */
 export function CreateRowHint({
   type,
   control,
@@ -577,11 +387,7 @@ export function CreateRowHint({
       <span>
         {forwarder || pulls ? (
           upstreamError ? (
-            // Nothing rejects a forwarder's upstreams *today* — they may
-            // legitimately be empty, and no grammar is checked here — so this
-            // branch is only ever reached for `primaries` at the moment. It
-            // is written for both anyway, because the alternative is a cell
-            // that silently drops the first `forward_to` rule anyone adds.
+            // Forwarders can have no upstreams. Only primaries currently produce validation errors here.
             <FormField control={control} name={upstreamField} render={() => <FormMessage />} />
           ) : (
             <span className="text-muted-foreground">
@@ -601,11 +407,9 @@ export function CreateRowHint({
 }
 
 /**
- * The create row: one persistent band, not a dialog — matching the create
- * affordance already used for groups and clients (see
- * filtering/groups-clients.tsx's AddGroupRow). Closes on success rather
- * than resetting and staying open the way the client row does — adding a
- * zone is a one-off act, not "add four in a row" the way DNS records are.
+ * The create row: one persistent band, not a dialog — matching the create affordance
+ * already used for groups and clients (see filtering/groups-clients.tsx's
+ * AddGroupRow).
  */
 function AddZoneRow({ onClose }: { onClose: () => void }) {
   const createZone = useCreateZone();
@@ -621,11 +425,7 @@ function AddZoneRow({ onClose }: { onClose: () => void }) {
   const type = useWatch({ control: form.control, name: "type" });
 
   function onSubmit(values: AddZoneValues) {
-    // Every type-dependent field is sent only for the types it applies to and
-    // omitted otherwise, never sent empty: the server refuses each of them on
-    // a zone that has no use for it, deliberately, rather than storing
-    // configuration nothing will read (checkZoneTransferConfig in
-    // zones_handlers.go).
+    // Omit inapplicable fields. The API rejects them even when empty.
     const upstreams = pullsFromAMaster(values.type)
       ? {
           primaries: values.primaries.trim(),
@@ -727,36 +527,7 @@ function AddZoneRow({ onClose }: { onClose: () => void }) {
   );
 }
 
-/**
- * The STATUS cell: the status word, the sub-line underneath it when a pulled
- * zone is in trouble, and — for the two rows that have something to explain —
- * the trigger of the tooltip that explains it.
- *
- * The sub-line lives **here**, in this one column, rather than in a band
- * across the foot of the row. That is the artboard's arrangement and it is
- * the right one: a warned row is two lines tall inside a single cell, so
- * every other column on it stays on the same baseline as its neighbours' and
- * the eye can still run down SERIAL or MODIFIED without stepping over
- * anything. A full-width band under the row put the failure under the *name*
- * instead of under the status it belongs to, and pushed the alarm out of the
- * column an operator is scanning.
- *
- * A real Tooltip rather than the artboard's `title=`, for the reason any
- * `title` is replaced: it is unstyleable, slow, and appears at the pointer
- * rather than at the thing it is about. The two rows that get one are a
- * pulled zone in trouble (the label and the sentence, which are drawn nowhere
- * else) and a forwarder (whose green means less than it looks).
- *
- * It stays **supplementary**. Everything that says "this needs a human" is in
- * the row already — the weight and colour of this label, the dot beside it,
- * the edge mark and tint of the row, and the sub-line under it. A row that
- * only read correctly on hover would still lie at a glance across forty of
- * them, which is the bug this whole treatment exists to fix.
- *
- * A row with nothing to say is not a trigger at all: no help cursor, no tab
- * stop, no popup. Forty tooltips that say "Enabled" is how a tooltip stops
- * being read.
- */
+/** Show the status and any transfer issue together. */
 function StatusCell({
   zone,
   status,
@@ -773,10 +544,7 @@ function StatusCell({
   const body = (
     <span className="flex min-w-0 flex-col gap-0.5">
       <span className={cn("text-sm", status.text)}>{status.label}</span>
-      {/* The sub-line: when it was last tried, then what went wrong. The
-          label and the sentence about the consequence are the tooltip's —
-          everything here is a fact with a date on it, and the cell keeps both
-          of those whatever the tooltip does. */}
+      {/* The sub-line: when it was last tried, then what went wrong. */}
       {warning && (
         <span
           data-testid="zone-pull-warning"
@@ -790,15 +558,9 @@ function StatusCell({
           <span data-testid="zone-pull-attempt" className="shrink-0 whitespace-nowrap">
             {warning.when}
           </span>
-          {/* The server's own words, and the one thing in this cell with no
-              bound on its length — so it is the only thing here that gives
-              way when the column runs out of width.
-
-              No `title` here. It used to carry the untruncated message, which
-              put a second hover surface inside the cell the Tooltip already
-              wraps: both fired, at different moments, in different styles,
-              saying different things. The full message is in the Tooltip
-              above, and the zone's own page prints it too. */}
+          {/* The server's own words, and the one thing in this cell with no bound on
+              its length — so it is the only thing here that gives way when the column
+              runs out of width. */}
           {warning.cause && (
             <span data-testid="zone-pull-error" className="min-w-0 truncate opacity-80">
               {warning.cause.lead}
@@ -820,10 +582,8 @@ function StatusCell({
 
   return (
     <Tooltip>
-      {/* A span, not the default button: this is a cell of a table, and the
-          hover is help rather than an action. `tabIndex` is what keeps it
-          reachable without a mouse — Base UI opens on focus as well as on
-          hover — and only rows that carry a tooltip take a tab stop. */}
+      {/* A span, not the default button: this is a cell of a table, and the hover is
+          help rather than an action. */}
       <TooltipTrigger
         data-testid="zone-status"
         render={<span />}
@@ -833,19 +593,13 @@ function StatusCell({
         {dot}
         {body}
       </TooltipTrigger>
-      {/* align="start" and 380px are the artboard's, not the component's
-          defaults (center, max-w-xs = 320px): the popup left-edge-aligns to
-          the status it is about, and the extra 60px is what stops the expired
-          sentence wrapping "past the SOA / expiry". */}
+      {/* Align the popup with the status cell. */}
       <TooltipContent
         data-testid="zone-status-tip"
         role="tooltip"
         align="start"
-        // bg-tooltip rather than the component's bg-foreground, which flips
-        // with the mode and put a near-white slab on a near-black page. The
-        // arrow is styled separately inside the component and inherits none
-        // of this, so it is reached by the only handle it offers: it is the
-        // one descendant carrying data-side.
+        // bg-tooltip rather than the component's bg-foreground, which flips with the
+        // mode and put a near-white slab on a near-black page.
         className="max-w-[380px] bg-tooltip text-tooltip-foreground [&_[data-side]]:bg-tooltip [&_[data-side]]:fill-tooltip"
       >
         {warning ? (
@@ -854,10 +608,7 @@ function StatusCell({
               {warning.label}
             </span>
             <span className="text-[12.5px] leading-[1.4] text-pretty">{warning.note}</span>
-            {/* The server's own words, in full. The sub-line under the status
-                truncates them to whatever the column has left, and this is
-                the only place in the list that does not — so it belongs in
-                the one hover surface rather than in a second one. */}
+            {/* The server's own words, in full. */}
             {warning.cause && (
               <span
                 data-testid="zone-status-tip-cause"
@@ -879,14 +630,6 @@ function StatusCell({
   );
 }
 
-/**
- * One zone. `internal` zones are read-only — no actions menu at all —
- * because they are the RFC 6303 zones that stop junk queries (localhost, the
- * reverse-mapping arpa zones, …) reaching the root servers, seeded in a
- * later milestone rather than managed by hand. The Actions cell says so
- * outright (`BUILT-IN`) rather than merely omitting the control, so an admin
- * scanning the column never wonders whether it failed to render.
- */
 function ZoneRow({
   zone,
   onClone,
@@ -900,25 +643,19 @@ function ZoneRow({
   const isInternal = zone.type === "internal";
   const status = zoneStatus(zone);
   const warning = pullWarning(zone);
-  // Zone *definitions* travel in the bundle, so on a replica clone, enable,
-  // disable and delete are the main's. Pulling is not: a copy fetching its
-  // current version is this box's own operational act (spec §7).
+  // Zone *definitions* travel in the bundle, so on a replica clone, enable, disable
+  // and delete are the main's.
   const managedBy = useManagedBy();
   const pullVerb = pullVerbFor(zone);
   const refreshZone = useRefreshZone();
   const updateZone = useUpdateZone();
-  // One endpoint, two words for it: POST /zones/{id}/refresh takes either
-  // type that pulls (the server's own gate — "only secondary and stub zones
-  // pull from a master"), and a stub fetches an NS set rather than
-  // transferring a zone.
   const fetches = zone.type === "stub";
 
   function onPullNow() {
     refreshZone.mutate(zone.id, {
       onSuccess: () => toast.success(`${zone.name} ${fetches ? "fetched" : "transferred"}`),
-      // The server's text names every primary it tried and why each refused
-      // — see useRefreshZone. There is no band on this row to hold it, so it
-      // goes to a toast rather than being thrown away for a shorter message.
+      // The server's text names every primary it tried and why each refused — see
+      // useRefreshZone.
       onError: (err) =>
         toast.error(
           err instanceof ApiError
@@ -930,10 +667,8 @@ function ZoneRow({
 
   /**
    * Enable or disable, ported verbatim from the zone detail page's own
-   * `onToggleEnabled` (detail.tsx) — same PATCH of `{ enabled }`, same two
-   * toasts, and deliberately the same *absence* of a confirmation. Disabling
-   * is one click to undo and destroys nothing, so a dialog in front of it
-   * would only train people to dismiss the one that guards the delete.
+   * `onToggleEnabled` (detail.tsx) — same PATCH of `{ enabled }`, same two toasts,
+   * and deliberately the same *absence* of a confirmation.
    */
   function onToggleEnabled() {
     updateZone.mutate(
@@ -966,8 +701,7 @@ function ZoneRow({
             <span className="truncate">{zone.name}</span>
           </span>
         ) : (
-          // Zone detail (Task 12) owns SOA fields and records — see
-          // pages/zones/detail.tsx.
+          // Zone detail owns SOA fields and records.
           <span className="flex min-w-0 items-center gap-1.5">
             <Link
               to={`/zones/${zone.id}`}
@@ -1000,32 +734,16 @@ function ZoneRow({
           <Badge variant={ZONE_TYPE_VARIANT[zone.type]}>{zone.type}</Badge>
         </span>
         <StatusCell zone={zone} status={status} warning={warning} />
-        {/* No thousands grouping — a serial is an opaque counter, not a
-            quantity, and the artboard draws that line deliberately. */}
+        {/* Display the serial without digit grouping. */}
         <span className="text-right font-mono text-sm">{zone.soa_serial}</span>
         <RecordsCell zoneId={zone.id} />
         <span className="text-right font-mono text-xs">{relativeTime(zone.modified_at)}</span>
         <span className="flex items-center justify-end">
           {isInternal ? (
-            // 9.5px, not text-xs (12px) — matches the Expired badge's own
-            // text-[9.5px] below and the artboard's spec for this cell.
             <span className="font-mono text-[9.5px] tracking-widest text-muted-foreground uppercase">
               Built-in
             </span>
           ) : (
-            /**
-             * One kebab rather than a row of icon buttons — the artboard's
-             * own shape, and what lets three actions of very different weight
-             * (fetch, toggle, delete) share a 92px cell without a red trash
-             * can sitting permanently under the pointer.
-             *
-             * Nothing is lost by dropping the pencil that used to be here: it
-             * was a Link to the detail page, never a rename, and the zone's
-             * name in the first column is the same link.
-             *
-             * **Rename is deliberately absent** though the artboard draws it:
-             * no rename exists anywhere in this app or its API.
-             */
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -1042,24 +760,7 @@ function ZoneRow({
                 <EllipsisVertical />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                {/* The pull action, on `secondary || stub` — the API's own
-                    gate (pullsFromAMaster in zones_handlers.go, which answers
-                    everything else 400 "only secondary and stub zones pull
-                    from a master"), and the same one the detail page's
-                    "Refresh now" uses.
-
-                    Not gated on the zone being in trouble. An earlier draft
-                    tied this to `warning`, because that was the condition the
-                    band it replaced appeared under — but that was an artifact
-                    of the band, not a rule: "go and get the current version
-                    now" is a reasonable thing to ask of a copy that is
-                    perfectly healthy, and the detail page has always allowed
-                    it. Gating it here would have meant the same zone offering
-                    the action on one screen and withholding it on the other.
-
-                    A forwarder is outside the gate: it has no master and
-                    nothing to fetch, so the item would be a no-op that
-                    returns an error. */}
+                {/* Only secondary and stub zones have a master to refresh from. */}
                 {pullsFromAMaster(zone.type) && (
                   <>
                     <DropdownMenuItem onClick={onPullNow} disabled={refreshZone.isPending}>
@@ -1102,25 +803,6 @@ function ZoneRow({
   );
 }
 
-/**
- * The collapsed-by-default row between the user's own zones and the RFC
- * 6303 built-ins (see internal/store/builtins.go) — 15 of them, seeded so
- * loopback and the reverse-mapping arpa ranges stop reaching the root
- * servers, and enough to bury the one or two zones a user actually cares
- * about if they rendered inline. Built on rnui's Collapsible (already used
- * for the zone detail page's SOA band — see detail.tsx's SoaBand) rather
- * than a hand-rolled clickable div: CollapsibleTrigger renders a real
- * `<button>`, which is Enter/Space-operable and carries `role="button"`
- * without any of that having to be wired up by hand here. The panel is
- * unmounted (not merely hidden) while closed — rnui's default — so the
- * built-in rows genuinely aren't in the DOM until asked for.
- *
- * No trailing "Show"/"Hide" word (deviation from the artboard, recorded in
- * the redesign notes) — the caret already carries the state and the row
- * is evidently clickable, so the word would only repeat it. Nothing lost
- * for assistive tech either: the count label is the button's own
- * accessible name and `aria-expanded` carries the state regardless.
- */
 function BuiltinsDisclosure({ zones }: { zones: Zone[] }) {
   const [open, setOpen] = useState(false);
   return (
@@ -1148,14 +830,6 @@ function BuiltinsDisclosure({ zones }: { zones: Zone[] }) {
   );
 }
 
-/**
- * Zones — the authoritative DNS zones this instance serves, replacing the
- * old flat Local DNS override table (see api/types.ts's Zone doc). A name
- * inside an enabled zone is answered or refused, never forwarded.
- *
- * GET/POST/DELETE /zones via use-zones.ts's hooks (no inline edit here —
- * enabling/disabling and SOA changes live on the zone detail page, Task 12).
- */
 export function ZonesList() {
   const zones = useZones();
   const deleteZone = useDeleteZone();
@@ -1171,11 +845,7 @@ export function ZonesList() {
   const [cloneTarget, setCloneTarget] = useState<Zone | null>(null);
 
   const all = useMemo(() => zones.data ?? [], [zones.data]);
-  // The header count and the empty state must count only the user's own
-  // zones — the 15 RFC 6303 built-ins (internal/store/builtins.go) are
-  // always present, so counting `all` would say "15 zones" on a fresh
-  // install and `all.length === 0` could never be true, meaning the "No
-  // zones yet" guidance would never show.
+  // Exclude built-ins so a fresh install shows the empty state.
   const { mine, builtins } = useMemo(() => {
     const mine: Zone[] = [];
     const builtins: Zone[] = [];
@@ -1196,10 +866,8 @@ export function ZonesList() {
   }
 
   /**
-   * The name rules are the server's, so a refusal is shown in its own words
-   * and the dialog stays open on the value that was typed. The only rule
-   * checked here is the shape of a domain name, which saves a round trip that
-   * would always 400 — the same division AddZoneRow draws.
+   * The name rules are the server's, so a refusal is shown in its own words and the
+   * dialog stays open on the value that was typed.
    */
   function onConfirmClone(name: string) {
     if (!cloneTarget) return;
@@ -1236,12 +904,6 @@ export function ZonesList() {
       </div>
     );
   } else {
-    // Rows and the empty state are mutually exclusive, so the disclosure
-    // sits between them unconditionally: with rows it trails them (the
-    // artboard's own order); with none, it leads the empty state instead
-    // of trailing it — the empty state is `h-full` (it centers in
-    // whatever height it's given), so trailing it here would push "N
-    // built-in zones" entirely below the fold.
     body = (
       <>
         {mine.length > 0 &&

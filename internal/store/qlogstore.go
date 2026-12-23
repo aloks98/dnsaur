@@ -8,27 +8,14 @@ import (
 
 type queryLogStore struct{ s *sqlStore }
 
-// pruneChunk is how many rows one retention DELETE removes, and pruneYield
-// how long the loop waits before the next one.
-//
-// SQLite runs on a single connection (see Open), so a DELETE is not merely
-// slow, it is exclusive: dropping a 90-day query log to 7 days is millions
-// of rows in one statement, tens of seconds during which every query-log
-// flush waits on the same connection and is discarded when its 5s timeout
-// expires. Bounded deletes with a pause between them give those writers the
-// connection back; the prune is a daily background job, so trading a little
-// wall-clock for that is free.
-//
-// pruneChunk is a var only so tests can exercise the loop with a handful of
-// rows rather than a hundred thousand.
+// pruneChunk is how many rows one retention DELETE removes, and pruneYield how long
+// the loop waits before the next one.
 var pruneChunk int64 = 10000
 
 const pruneYield = 10 * time.Millisecond
 
-// deleteInChunks calls deleteOne — one bounded DELETE — until a pass comes
-// back short, which means there was nothing left for it to find. It returns
-// what every completed pass deleted, including when a later one fails: those
-// rows really are gone, and reporting 0 would put a wrong number in the log.
+// deleteInChunks calls deleteOne — one bounded DELETE — until a pass comes back
+// short, which means there was nothing left for it to find.
 func deleteInChunks(ctx context.Context, chunk int64, deleteOne func(context.Context, int64) (int64, error)) (int64, error) {
 	var total int64
 	for {

@@ -23,9 +23,7 @@ const (
 	alpineHooks = "/usr/lib/kea/hooks"
 )
 
-// baseInput is one enabled scope with one reservation on a single box. Every
-// field carries a value distinct from every other, so a golden that swapped
-// two of them (pool start for pool end, own DNS for partner) would not match.
+// baseInput is one enabled scope with one reservation on a single box.
 func baseInput() dhcp.RenderInput {
 	return dhcp.RenderInput{
 		Scopes: []store.Scope{{
@@ -53,10 +51,7 @@ func pairPeers() []dhcp.Peer {
 	}
 }
 
-// paired and pairedStandby are the two boxes of one pair. Both hand out the
-// main's address first and the standby's second — the list is the caller's,
-// in hand-out order — and each box spells its own entry "", so the two inputs
-// differ only in which entry is empty, in this-server-name, and in version.
+// paired and pairedStandby are the two boxes of one pair.
 func paired() dhcp.RenderInput {
 	in := baseInput()
 	in.Interfaces = []string{"eth0", "eth0.10"}
@@ -76,9 +71,6 @@ func pairedStandby() dhcp.RenderInput {
 	return in
 }
 
-// twoScopes overrides everything a scope may override, keeps a second scope
-// on the settings' defaults, and disables a third that owns a reservation of
-// its own: neither the subnet nor its reservation may reach the engine.
 func twoScopes() dhcp.RenderInput {
 	in := baseInput()
 	in.Scopes = []store.Scope{
@@ -109,11 +101,6 @@ func twoScopes() dhcp.RenderInput {
 	return in
 }
 
-// optionsFull sets every option column a scope has: the search list, NTP,
-// two static routes (two, so the separator between them is pinned as well as
-// the "dest - router" inside one), PXE's three fields, two generic options,
-// and match-client-id off. Every value is distinct, so an option rendered
-// from the wrong column would not match.
 func optionsFull() dhcp.RenderInput {
 	in := baseInput()
 	sc := &in.Scopes[0]
@@ -129,10 +116,6 @@ func optionsFull() dhcp.RenderInput {
 	return in
 }
 
-// reservationsOnly keeps the scope's pool columns filled in and asks for
-// reservations only anyway — the store allows either — so the golden says
-// the subnet reaches Kea with no pools at all rather than only that an empty
-// pool renders to nothing.
 func reservationsOnly() dhcp.RenderInput {
 	in := baseInput()
 	in.Scopes[0].ReservationsOnly = true
@@ -153,7 +136,7 @@ func TestRenderGolden(t *testing.T) {
 		// the DNS list does not. 2.6.3 has no http control socket.
 		{"paired-standby", pairedStandby()},
 		{"two-scopes-overrides", twoScopes()},
-		// Every scope option at once (§5.2), and a subnet that hands out
+		// Every scope option at once, and a subnet that hands out
 		// nothing but its reservations.
 		{"options-full", optionsFull()},
 		{"reservations-only", reservationsOnly()},
@@ -202,10 +185,6 @@ func golden(t *testing.T, name string, got map[string]any) {
 	}
 }
 
-// Two classes, one with a pool of its own and one with none. The class's
-// options are rendered twice: on its pool, where Kea ranks them above the
-// subnet's, and on the class, for a member drawing from the scope's other
-// pool. The class with no pool renders on the class alone.
 func TestRenderClassesAndPools(t *testing.T) {
 	in := baseInput()
 	// Listed out of id order: the rendered order is the ids'.
@@ -229,9 +208,6 @@ func TestRenderClassesAndPools(t *testing.T) {
 		t.Errorf("test = %v", first["test"])
 	}
 	pools := cfg["subnet4"].([]any)[0].(map[string]any)["pools"].([]any)
-	// Kea hands a client the first pool that admits it, so the open pool
-	// is closed to the class that owns a pool here — and only to that one:
-	// pxe-uefi owns none, and its members still draw from it.
 	if open := pools[0].(map[string]any); open["client-class"] != "dnsaur-open-1" || len(open) != 2 {
 		t.Errorf("the pool with no class renders %v, want its range and the guard", open)
 	}
@@ -329,9 +305,6 @@ func TestRenderGuardsTheOpenPools(t *testing.T) {
 	}
 }
 
-// Three pools around two gaps, no classes: no client-classes key at all, the
-// pools in the order listed. The same scope asking for reservations only
-// renders none of them.
 func TestRenderPoolsMulti(t *testing.T) {
 	in := baseInput()
 	in.Scopes[0].Pools = []store.Pool{
@@ -357,9 +330,6 @@ func TestRenderPoolsMulti(t *testing.T) {
 	}
 }
 
-// The store refuses both of these; the renderer refuses them too, because
-// the first would hand Kea an expression the operator never wrote and the
-// second a pool restricted to a class Kea has never heard of.
 func TestRenderRefusesMatcherKeaCannotParse(t *testing.T) {
 	in := baseInput()
 	in.Classes = []store.Class{{ID: 1, Name: "odd", Matchers: []string{"vendor:it's"}}}
@@ -397,11 +367,6 @@ func hasOption(list any, name, data string) bool {
 	return false
 }
 
-// The control socket's key is spelled differently either side of 2.7.2, and
-// an engine refuses the spelling it does not know, taking the whole config
-// with it — so the boundary is pinned on both sides, as is the rule that only
-// one of the two keys is ever rendered. A string comparison would pass
-// "3.0.3" and fail "10.0.0" and "2.7.10".
 func TestRenderGatesTheControlSocketSpellingOnTheVersion(t *testing.T) {
 	for version, plural := range map[string]bool{
 		"2.6.3":  false,
@@ -443,9 +408,6 @@ func TestRenderGatesTheControlSocketSpellingOnTheVersion(t *testing.T) {
 	}
 }
 
-// §5.3: the empty entry means "this box's address on this scope's segment",
-// which is not simply the first address the host has. It keeps its place in
-// the list wherever the caller put it.
 func TestRenderEmptyDNSEntryUsesTheScopeLocalAddress(t *testing.T) {
 	// Loopback first, then an address on another segment: only the third
 	// prefix is inside the scope, so "take the first address" does not pass.
@@ -502,7 +464,7 @@ func TestRenderEmptyDNSEntryUsesTheScopeLocalAddress(t *testing.T) {
 }
 
 // What the hand-out order is for: a client that renews against the other box
-// must be told the same resolvers in the same order (§5.3).
+// must be told the same resolvers in the same order.
 func TestRenderPairHandsOutTheSameDNSServers(t *testing.T) {
 	main, err := dhcp.Render(paired())
 	if err != nil {
@@ -536,9 +498,6 @@ func TestRenderRefusesWhenNoLocalAddressFits(t *testing.T) {
 	}
 }
 
-// oneControlSocket is Kea 3.0's rule, which every rendered config obeys: the
-// two spellings of the key are alternatives, and a config carrying both is
-// refused with "duplicate control-socket entries".
 func oneControlSocket(t *testing.T, cfg map[string]any) {
 	t.Helper()
 	_, singular := cfg["control-socket"]
@@ -580,14 +539,6 @@ func option(t *testing.T, cfg map[string]any, subnet int, name string) string {
 	return ""
 }
 
-// TestRenderRefusesAPeerURLWithNoHost is §6's other dead end, and it is the
-// one a two-box deployment falls into by not changing anything: dns_listen
-// defaults to ":53", so the box's own peer entry is built from a host that
-// does not exist and the hook is handed "http://:8000/".
-//
-// Kea would refuse that config itself, which is one way to find out. This
-// refuses it here instead, because the message an operator can act on names
-// dns_listen, and the engine's does not.
 func TestRenderRefusesAPeerURLWithNoHost(t *testing.T) {
 	in := paired()
 	in.DNSServers = []string{"10.42.0.2", "10.42.0.3"}
@@ -596,9 +547,6 @@ func TestRenderRefusesAPeerURLWithNoHost(t *testing.T) {
 		{Name: "replica", URL: "http://10.42.0.3:8000/", Role: "standby"},
 	}
 
-	// What the operator is actually looking at, and what to put there. The
-	// message ends up on the DHCP page and in the log; an instance id in it
-	// names nothing anyone can act on.
 	in.OwnListen = "0.0.0.0:5353"
 	in.LocalAddrs = []netip.Prefix{
 		netip.MustParsePrefix("127.0.0.1/8"), netip.MustParsePrefix("192.168.150.40/24"),
@@ -633,9 +581,6 @@ func TestRenderRefusesAPeerURLWithNoHost(t *testing.T) {
 	}
 }
 
-// The socket-name rendered back is the one the engine's own configuration
-// carries when the manager learned it, not the path this box dials: across
-// a bind mount they differ, and Kea refuses to move its socket.
 func TestRenderKeepsTheSocketWhereTheEngineHasIt(t *testing.T) {
 	in := baseInput()
 	in.Socket = "/srv/kea-host/kea.sock"

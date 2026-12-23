@@ -11,12 +11,6 @@ import type {
 } from "../api/types";
 import { settingsKeys, useResolverStatus, useSettings } from "./use-settings";
 
-// DHCP (spec §8.3/§8.4) — scopes and reservations are synced configuration,
-// leases are the engine's own table, and the status object is what every
-// other screen reads to know whether any of it exists. See docs/api.md's
-// DHCP entry for the routes and internal/api/dhcp_handlers.go for the
-// shapes.
-
 export const dhcpKeys = {
   status: ["dhcp", "status"] as const,
   scopes: ["dhcp", "scopes"] as const,
@@ -25,17 +19,7 @@ export const dhcpKeys = {
   leases: ["dhcp", "leases"] as const,
 };
 
-/**
- * The poll both live reads run at, from `dhcp.lease_poll_seconds`.
- *
- * The server rebuilds its lease table on exactly this interval and reads
- * `status-get` on the same tick (spec §7), so asking more often than the
- * setting says would only re-read numbers that cannot have moved. The
- * default mirrors internal/app/app.go's seeded value; the floor mirrors the
- * setting's own validator (`atLeast(2)` in internal/api/settings_handlers.go),
- * so a row someone emptied or set to nonsense cannot turn this into a busy
- * loop.
- */
+/** The poll both live reads run at, from `dhcp.lease_poll_seconds`. */
 const DEFAULT_POLL_SECONDS = 10;
 const MIN_POLL_SECONDS = 2;
 
@@ -46,16 +30,7 @@ export function useLeasePollMs(enabled = true): number {
   return Math.max(seconds, MIN_POLL_SECONDS) * 1000;
 }
 
-/**
- * GET /dhcp/status — the engine's state, polled on the lease cadence.
- *
- * Flat polling rather than useResolverStatus' settle window, and for a
- * reason that is in the API: **every DHCP write renders synchronously** and
- * answers whatever the engine said (docs/api.md), so there is no reconcile
- * landing a second later for a settle window to catch. What does move on
- * its own is the engine's side — a partner that comes back, a table that
- * ages — and that moves on this poll, not on the operator's.
- */
+/** GET /dhcp/status — the engine's state, polled on the lease cadence. */
 export function useDHCPStatus() {
   const pollMs = useLeasePollMs();
   return useQuery({
@@ -66,13 +41,9 @@ export function useDHCPStatus() {
 }
 
 /**
- * Whether this box has an engine at all, off the status the shell already
- * holds — so the nav and the command palette can drop the whole DHCP
- * section without a request of their own.
- *
- * An unanswered status reads as "off", which is the answer that changes
- * nothing: a section that flickered in on every slow poll would be worse
- * than one that appears a beat late.
+ * Whether this box has an engine at all, off the status the shell already holds — so
+ * the nav and the command palette can drop the whole DHCP section without a request
+ * of their own.
  */
 export function useDHCPEnabled(): boolean {
   return useResolverStatus().data?.dhcp?.enabled ?? false;
@@ -112,21 +83,7 @@ export function useLeases() {
   });
 }
 
-/**
- * The lease table as a lookup, for the screens that are not about DHCP: an
- * address (or a `mac:` matcher's address) to the name the device gave
- * itself.
- *
- * A read-time join and nothing more — spec §8.2 — so a client row shows
- * whoever holds that address *now*, and shows nothing once the lease
- * lapses. Both spellings are in the one map because a client matcher is one
- * or the other and the caller should not have to know which.
- *
- * Gated on the engine existing, unlike `useLeases`: most instances have no
- * DHCP at all, and every DHCP route but the status answers 404 there. It
- * shares `useLeases`' cache entry, so a dashboard that has both open makes
- * one request.
- */
+/** Resolve names from current leases, including clients matched by MAC. */
 export function useLeaseHostnames(): Map<string, string> {
   const enabled = useDHCPEnabled();
   // The interval too: reading it is a `GET /settings`, and a screen that is
@@ -147,18 +104,6 @@ export function useLeaseHostnames(): Map<string, string> {
   return byKey;
 }
 
-/**
- * What every DHCP write moves.
- *
- * The status goes with all of them because the render happens inside the
- * write: a scope the engine refuses leaves the row stored and the refusal
- * in `GET /dhcp/status`, so a screen that re-read only the rows would show
- * a saved scope and an engine line still describing the previous attempt.
- *
- * `resolver/status` too, since it carries a copy of that same object for
- * the top bar's status panel — without this the panel spent up to a poll
- * contradicting the page that had just fixed it.
- */
 function invalidateDHCP(qc: QueryClient, ...keys: readonly (readonly string[])[]): void {
   for (const key of keys) void qc.invalidateQueries({ queryKey: key });
   void qc.invalidateQueries({ queryKey: dhcpKeys.status });
@@ -193,10 +138,6 @@ export function useUpdateScope() {
   });
 }
 
-/**
- * A scope's reservations go with it server-side, and its leases stop being
- * handed out, so both lists are re-read alongside the scopes.
- */
 export function useDeleteScope() {
   const qc = useQueryClient();
   return useMutation({
@@ -268,17 +209,7 @@ export function useDeleteReservation() {
   });
 }
 
-/**
- * DELETE /dhcp/leases/{ip} — `lease4-del` on this box's own engine, and the
- * one DHCP write that is **not** refused on a replica: a lease belongs to
- * the engine rather than to the configuration, and Kea's HA propagates the
- * release to the partner.
- *
- * The row goes the moment the engine accepts: the server drops it from its
- * own table rather than waiting for the next poll to rebuild one without it
- * (internal/dhcp's Manager.Release), so the invalidation below re-reads a
- * table the release is already out of.
- */
+/** Replicas can release leases because Kea synchronizes lease state directly. */
 export function useReleaseLease() {
   const qc = useQueryClient();
   return useMutation({
@@ -298,16 +229,7 @@ export function useReserveLease() {
   });
 }
 
-/**
- * POST /dhcp/apply — "Apply again". Nothing retries a refused configuration
- * on a timer, so this is the only way to re-send one after fixing what the
- * engine complained about.
- *
- * It answers with the status object that render left behind, which is
- * written straight into the cache: reading the result out of the
- * invalidated refetch instead would show the state *before* this apply
- * landed for as long as that request took.
- */
+/** POST /dhcp/apply — "Apply again". */
 export function useApplyDHCP() {
   const qc = useQueryClient();
   return useMutation({

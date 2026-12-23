@@ -41,16 +41,6 @@ func forEachDriver(t *testing.T, fn func(t *testing.T, s Store)) {
 	t.Run("postgres", func(t *testing.T) { fn(t, openPostgres(t)) })
 }
 
-// TestMigrateExistingDatabaseGainsListStatus is the upgrade path, not the
-// fresh-install one: 0003 must apply to a database an *older* binary created
-// and left at version 2, with real rows already in `lists`. A migration that
-// only ever runs on an empty new file would pass every other test here and
-// still brick every existing install.
-//
-// It also pins the backfill. A list that had already refreshed successfully
-// under 0001/0002 has no recorded attempt or status, and defaulting it to
-// 'pending' would make a perfectly healthy list read as "never attempted" the
-// moment the user upgraded.
 func TestMigrateExistingDatabaseGainsListStatus(t *testing.T) {
 	ctx := context.Background()
 	dsn := filepath.Join(t.TempDir(), "legacy.db")
@@ -122,13 +112,6 @@ func TestMigrateExistingDatabaseGainsListStatus(t *testing.T) {
 	}
 }
 
-// TestMigrateExistingZoneGainsSOATTL is 0006's upgrade path. A zone row
-// written before soa_ttl existed has to come out of the migration with a
-// usable header TTL: 0 would mean every negative answer this zone hands out
-// is uncacheable (RFC 2308 §5 takes min(SOAMinimum, SOATTL)), turning a
-// silent schema addition into a query-rate regression for every resolver
-// pointed at it. The default matches soa_minimum's, so nothing changes for
-// a row that never set either.
 func TestMigrateExistingZoneGainsSOATTL(t *testing.T) {
 	ctx := context.Background()
 	dsn := filepath.Join(t.TempDir(), "prezones.db")
@@ -168,10 +151,6 @@ func TestMigrateExistingZoneGainsSOATTL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reading zones after upgrade: %v", err)
 	}
-	// The migrator also seeds the RFC 6303 built-in zones (version 7, see
-	// builtins.go) on the same Open, so the total is the pre-existing row
-	// plus exactly BuiltinZones — not "at least" that many, which would let
-	// a duplicate- or extra-zone bug in this exact upgrade path slip past.
 	if want := 1 + len(BuiltinZones); len(zs) != want {
 		t.Fatalf("zones after upgrade = %d (%+v), want %d (legacy.test + the built-ins)", len(zs), zs, want)
 	}
@@ -241,9 +220,6 @@ func TestClientAndFilterCRUD(t *testing.T) {
 	})
 }
 
-// The pragmas are a query string, so a DSN that already carries one has to
-// be extended rather than restarted: "file:x.db?mode=ro" + "?_pragma=..." is
-// not a URI any driver reads back the way it was meant.
 func TestSQLiteDSNKeepsAnExistingQuery(t *testing.T) {
 	const pragmas = "_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
 	for _, tc := range []struct {
@@ -261,9 +237,6 @@ func TestSQLiteDSNKeepsAnExistingQuery(t *testing.T) {
 	}
 }
 
-// The pragmas have to survive the join, not merely be separated correctly: a
-// URI DSN that lost foreign_keys(1) would drop every cascade the schema
-// relies on, silently.
 func TestSQLiteDSNAppliesPragmasToAURIWithAQuery(t *testing.T) {
 	dsn := "file:" + filepath.Join(t.TempDir(), "t.db") + "?_txlock=immediate"
 	s, err := Open(context.Background(), "sqlite", dsn)
@@ -281,10 +254,6 @@ func TestSQLiteDSNAppliesPragmasToAURIWithAQuery(t *testing.T) {
 	}
 }
 
-// A backup has to be a database that opens and carries the rows, not a copy
-// of a file caught mid-write — which is why it is VACUUM INTO rather than an
-// io.Copy of the DSN's path: there is a WAL beside that file, and everything
-// still in it would be missing from the copy.
 func TestBackupSQLite(t *testing.T) {
 	ctx := context.Background()
 	s := openSQLite(t)
@@ -344,9 +313,7 @@ func TestBackupSQLite(t *testing.T) {
 	}
 }
 
-// VACUUM INTO is sqlite's, and postgres has pg_dump. Answering anything else
-// — an empty file, a silent success — would hand the operator a backup that
-// is not one.
+// VACUUM INTO is sqlite's, and postgres has pg_dump.
 func TestBackupPostgresRefused(t *testing.T) {
 	s := openPostgres(t)
 	if _, _, err := s.Backup(context.Background(), t.TempDir()); !errors.Is(err, ErrNoBackup) {

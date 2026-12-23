@@ -21,11 +21,7 @@ import (
 	"github.com/aloks98/dnsaur/internal/upstream"
 )
 
-// A validator returns why a value is refused, so the 400 can say it. It was
-// a bool: every rejection read "invalid value for upstreams", which names
-// the field and not the problem — unhelpful for a free-text setting with a
-// grammar, and the reason the upstreams entry was never given a real check
-// at all.
+// A validator returns why a value is refused, so the 400 can say it.
 var editableSettings = map[string]func(string) error{
 	"upstreams":             validUpstreams,
 	"upstream.strategy":     oneOf("failover", "fastest", "race"),
@@ -49,7 +45,7 @@ var editableSettings = map[string]func(string) error{
 	syncTokenSetting:        anyString,
 	"sync.interval_seconds": syncInterval,
 	"sync.primary_dns":      hostPortOrEmpty,
-	// DHCP (design §4.2). dhcp.ha_standby and dhcp.ha_primary are absent on
+	// DHCP. dhcp.ha_standby and dhcp.ha_primary are absent on
 	// purpose: the main's renderer writes the pair it chose, and an operator
 	// editing either would tell one box it is in a pair the other box has
 	// never heard of. See internalSetting.
@@ -60,10 +56,6 @@ var editableSettings = map[string]func(string) error{
 	"serve.dhcp_interfaces":   interfaceList,
 }
 
-// atLeast is nonNegInt with a floor the caller names, for the two DHCP
-// durations §4.2 puts one on. A lease measured in seconds has every client
-// on the segment renewing continuously, and a poll per second is a hundred
-// commands a minute at the engine for no new information.
 func atLeast(floor int64) func(string) error {
 	return func(v string) error {
 		n, err := strconv.ParseInt(v, 10, 64)
@@ -76,7 +68,7 @@ func atLeast(floor int64) func(string) error {
 
 // portNumber is listenAddr's port half on its own, for dhcp.ha_port: it is
 // not an address this box binds but the port in both peers' HA URLs, which
-// Kea's own hook opens (§6).
+// Kea's own hook opens.
 func portNumber(v string) error {
 	n, err := strconv.Atoi(v)
 	if err != nil || n < 1 || n > 65535 {
@@ -85,11 +77,6 @@ func portNumber(v string) error {
 	return nil
 }
 
-// domainSuffixOrEmpty is the grammar for dhcp.domain: empty — leases get no
-// names at all — or a dotted suffix like "home.lan", which is handed to
-// clients as option 15 and is the suffix a lease's hostname is published
-// under (§8.1). No trailing dot: it is a value the engine hands out, not a
-// name in a zone file.
 func domainSuffixOrEmpty(v string) error {
 	if v == "" {
 		return nil
@@ -100,11 +87,8 @@ func domainSuffixOrEmpty(v string) error {
 	return nil
 }
 
-// interfaceList is the grammar for serve.dhcp_interfaces: empty — Kea binds
-// every interface — or comma-separated interface names ("eth0", "eth0.10").
-// Whether a name exists on this box is not checked: the list is local, an
-// operator configuring a box before moving a cable is not making a mistake,
-// and the engine names the interface it could not find.
+// interfaceList is the grammar for serve.dhcp_interfaces: empty — Kea binds every
+// interface — or comma-separated interface names ("eth0", "eth0.10").
 func interfaceList(v string) error {
 	if strings.TrimSpace(v) == "" {
 		return nil
@@ -145,11 +129,8 @@ func nonNegInt(v string) error {
 	return nil
 }
 
-// positiveInt is nonNegInt with zero refused, for lists.refresh_hours: it is
-// the only integer setting that becomes a tick interval, and 0 is not a
-// slower schedule but an interval time.NewTicker refuses to build. The key is
-// restart-required, so a stored 0 does not fail the write that made it — it
-// fails the next start, which is why this end has to refuse it.
+// positiveInt rejects zero because lists.refresh_hours drives a ticker
+// that would panic on the next start.
 func positiveInt(v string) error {
 	n, err := strconv.ParseInt(v, 10, 64)
 	if err != nil || n < 1 {
@@ -168,32 +149,22 @@ func boolean(v string) error {
 	return errors.New("must be true or false")
 }
 
-// listenAddr checks the shape a net.Listen call needs — a host (possibly
-// empty, meaning all interfaces) and a numeric port — without attempting to
-// bind it. Whether the port is actually free is a runtime question the
-// reconciler answers; checking it here would race the reconciler's own bind
-// a moment later and reject a value for a reason that has nothing to do
-// with the value itself.
+// listenAddr checks the shape a net.Listen call needs — a host (possibly empty,
+// meaning all interfaces) and a numeric port — without attempting to bind it.
 func listenAddr(v string) error {
 	_, port, err := net.SplitHostPort(v)
 	if err != nil {
 		return fmt.Errorf("must be a host:port address: %w", err)
 	}
 	n, err := strconv.Atoi(port)
-	// 1, not 0. Port 0 is a valid argument to net.Listen and means "give me
-	// whatever is free", so it saves, binds, and reports Listening: true on
-	// an address no client was ever told and that changes on every restart.
-	// There is no configuration in which that is what the operator meant.
 	if err != nil || n < 1 || n > 65535 {
 		return errors.New("port must be numeric, 1-65535")
 	}
 	return nil
 }
 
-// absPathOrEmpty is the grammar for serve.tls.cert/key: empty (no
-// certificate configured yet) or an absolute path. It does not check that
-// the file exists or is readable — that needs the *other* path too (a cert
-// alone can't be loaded), which is exactly what validateCrossField is for.
+// absPathOrEmpty is the grammar for serve.tls.cert/key: empty (no certificate
+// configured yet) or an absolute path.
 func absPathOrEmpty(v string) error {
 	if v == "" || filepath.IsAbs(v) {
 		return nil
@@ -201,19 +172,8 @@ func absPathOrEmpty(v string) error {
 	return errors.New("must be an absolute path")
 }
 
-// peerURL is the grammar for sync.peer_url: empty (this instance is a main)
-// or an absolute http/https URL naming the main it follows. Absolute because
-// the replica dials it from a background worker with no request to resolve a
-// relative reference against; the two schemes because there is no third one
-// the pull loop speaks.
-//
-// Scheme and host and nothing else. The pull loop joins "/api/v1/sync/..."
-// onto this value, so a path, a query or a fragment would either be dropped
-// silently or build a URL nobody meant; credentials in it would be a second
-// secret stored in a field that is not treated as one. A lone trailing slash
-// is the one extra accepted — handleSettingsPut strips it before the value is
-// stored, and confsync.ParsePeerURL, which grades the same value on the
-// Follow path, accepts and strips it too (TestPeerURLGrammarsAgree).
+// peerURL is the grammar for sync.peer_url: empty (this instance is a main) or an
+// absolute http/https URL naming the main it follows.
 func peerURL(v string) error {
 	if v == "" {
 		return nil
@@ -228,15 +188,11 @@ func peerURL(v string) error {
 	return nil
 }
 
-// anyString accepts whatever was sent, for sync.token: it is a credential
-// minted on another box, and this one has no grammar to judge it by. An
-// empty value is how a replica clears it.
+// anyString accepts whatever was sent, for sync.token: it is a credential minted on
+// another box, and this one has no grammar to judge it by.
 func anyString(string) error { return nil }
 
-// syncInterval is the replica's poll period in seconds. The floor is not
-// taste: below a few seconds the version probe costs the main more than the
-// drift it removes, and a mistyped 0 is an interval time.NewTicker refuses
-// to build at all.
+// syncInterval is the replica's poll period in seconds.
 func syncInterval(v string) error {
 	n, err := strconv.ParseInt(v, 10, 64)
 	if err != nil || n < 5 {
@@ -245,10 +201,6 @@ func syncInterval(v string) error {
 	return nil
 }
 
-// hostPort is listenAddr with the host required. listenAddr describes an
-// address this instance *binds*, where an empty host means every interface;
-// these are addresses it connects to — a replica's DNS socket, the main's —
-// and "every interface" names nothing to dial.
 func hostPort(v string) error {
 	if err := listenAddr(v); err != nil {
 		return err
@@ -269,16 +221,8 @@ func hostPortOrEmpty(v string) error {
 	return hostPort(v)
 }
 
-// validateCrossField runs after the per-key validator, with the value that
-// is about to be written and the store's current values for everything
-// else. It exists because "enable DoT" is only valid against the state of
-// serve.tls.cert and serve.tls.key, which a per-key validator cannot see.
-//
-// It also catches a broken certificate pair as soon as both halves would
-// exist, whether or not a protocol is being enabled at that moment — the
-// same "fail at the save that caused it" reasoning as the upstreams
-// validator, rather than waiting until the unrelated later save that
-// happens to flip enabled to true.
+// validateCrossField runs after the per-key validator, with the value that is about
+// to be written and the store's current values for everything else.
 func (s *Server) validateCrossField(ctx context.Context, key, value string, current map[string]string) error {
 	switch key {
 	case syncPeerURLSetting:
@@ -291,12 +235,6 @@ func (s *Server) validateCrossField(ctx context.Context, key, value string, curr
 		return nil
 	case syncTokenSetting:
 		if value == "" && current[syncPeerURLSetting] != "" {
-			// The same rule from the other side, and the reason the two
-			// have to be checked in both directions: emptying the token
-			// under a configured peer leaves a replica that pulls a 401
-			// forever, which is the state the rule above refuses to create.
-			// Clearing both at once still works — settingsPhases judges a
-			// peer being cleared first, with the protocol disables.
 			return errors.New("clear sync.peer_url first")
 		}
 		return nil
@@ -317,16 +255,9 @@ func (s *Server) validateCrossField(ctx context.Context, key, value string, curr
 			certKey = value
 		}
 		if cert == "" || certKey == "" {
-			// Staging the configuration one path at a time, in either
-			// order, is how an operator gets to a complete keypair before
-			// enabling anything — that must not fail. Once a protocol is
-			// enabled, though, an incomplete keypair is no longer a stage
-			// on the way somewhere: it is the live configuration, and
-			// accepting it takes the listener down at the next reconcile
-			// with "certificate: stat : no such file or directory", an
-			// error naming an empty path. Spec §6 lists "no certificate is
-			// configured" as knowable at save time and so rejectable —
-			// this is that check, at the save that would cause it.
+			// Staging the configuration one path at a time, in either order, is how
+			// an operator gets to a complete keypair before enabling anything — that
+			// must not fail.
 			if current["serve.dot.enabled"] == "true" || current["serve.doh.enabled"] == "true" {
 				return errors.New("turn DNS-over-TLS and DNS-over-HTTPS off before clearing the certificate")
 			}
@@ -338,10 +269,6 @@ func (s *Server) validateCrossField(ctx context.Context, key, value string, curr
 	}
 }
 
-// validCertPair is the one place that decides a certificate configuration
-// is usable: both paths set, and tls.LoadX509KeyPair — the exact call the
-// reconciler will make to build a tls.Config — succeeds on them. A value
-// that saves here is a value that will load there.
 func validCertPair(cert, key string) error {
 	if cert == "" || key == "" {
 		return errors.New("set serve.tls.cert and serve.tls.key first")
@@ -358,28 +285,12 @@ func (s *Server) settingsRoutes() {
 	s.route("GET /api/v1/resolver/status", s.requireAuth(s.handleResolverStatus))
 	s.route("POST /api/v1/backup", s.requireAuth(s.handleBackup))
 	s.route("GET /api/v1/blocking", s.requireAuth(s.handleBlockingGet))
-	// The pause state is persisted to the blocking.pauses settings row,
-	// which the bundle carries: a pause is a decision about the network,
-	// and clients reach either box. So it is synced configuration, and a
-	// replica setting one would have it overwritten by the next apply.
 	s.route("POST /api/v1/blocking/pause", s.requireAuth(s.managed(s.handlePause)))
 	s.route("DELETE /api/v1/blocking/pause", s.requireAuth(s.managed(s.handleResume)))
 }
 
-// handleBackup writes a copy of the database into <data_dir>/backups and
-// answers with the file it wrote — the path is the point, since copying it
-// off the box is what the operator does next and nothing else says where it
-// went. Location carries the same path: it is where the new thing is, even
-// though no endpoint serves it (the file is on the server's disk, and an
-// endpoint that streamed the whole database out over HTTP would be a
-// different feature with a different set of questions).
-//
-// No schedule and no retention: the file is named for the moment it was
-// taken and left alone after that. A timer that fills a disk on its own is
-// worse than a button.
-//
-// The 409 is postgres, which the store reports by refusing (store.ErrNoBackup)
-// — it has pg_dump and does not need this process to reimplement it.
+// handleBackup writes a consistent SQLite snapshot under the configured data
+// directory.
 func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 	path, size, err := s.deps.Store.Backup(r.Context(), filepath.Join(s.deps.DataDir, "backups"))
 	switch {
@@ -408,15 +319,7 @@ func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
-	// Bookkeeping is not configuration and nothing may edit it — the rollup
-	// watermark, the pause state, and the sync subsystem's notes about
-	// replicas and pulls. internalSetting names them one by one rather than
-	// by prefix, and says why.
-	//
-	// sync.token is editable and is still stripped, for the opposite reason:
-	// it is the credential this instance pulls its config with, and a GET
-	// that hands a credential back to everyone who can read settings is the
-	// leak #54 closed for TSIG secrets. The screen shows set/not set instead.
+	// Keep internal bookkeeping and credentials out of settings responses.
 	for k := range all {
 		if strings.HasPrefix(k, "instance.") || internalSetting(k) || k == syncTokenSetting {
 			delete(all, k)
@@ -425,17 +328,12 @@ func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, all)
 }
 
-// resolverStatus is what the settings screen needs to know about the running
-// resolver that is not a setting: the upstream-encryption downgrade (E1),
-// what the two encrypted listeners are actually doing (Task 8's
-// servingState), and the certificate's expiry — a flat object so the next
-// such fact does not need a second endpoint.
+// resolverStatus reports listener state and certificate health independently of
+// configuration.
 type resolverStatus struct {
-	// EncryptionDowngraded: the stored `upstreams` asked for tls:// or
-	// https://, would not parse, and the server is resolving through the
-	// hardcoded plaintext defaults instead. Queries are going out in the
-	// clear while the settings page still shows the operator's encrypted
-	// value, which is why this needs saying somewhere other than the log.
+	// EncryptionDowngraded: the stored `upstreams` asked for tls:// or https://,
+	// would not parse, and the server is resolving through the hardcoded plaintext
+	// defaults instead.
 	EncryptionDowngraded bool `json:"encryption_downgraded"`
 	// Reason is the parse failure, verbatim, or "" when nothing is wrong.
 	Reason string `json:"reason"`
@@ -447,13 +345,10 @@ type resolverStatus struct {
 	// when none has ever loaded successfully.
 	Certificate *certificateStatus `json:"certificate,omitempty"`
 	// Sync is this instance's relationship to a main, or its own replicas.
-	// Always present — "role" alone is a fact every screen needs — and on a
-	// server with no sync subsystem it reads as a main with no replicas.
 	Sync SyncStatus `json:"sync"`
-	// DHCP is GET /dhcp/status's object, embedded here so the warning strip
-	// reads "engine unreachable" and "config rejected" on the same round
-	// trip it reads everything else on (§8.3). A box with no engine reads
-	// as enabled: false.
+	// DHCP is GET /dhcp/status's object, embedded here so the warning strip reads
+	// "engine unreachable" and "config rejected" on the same round trip it reads
+	// everything else on.
 	DHCP dhcpStatusView `json:"dhcp"`
 }
 
@@ -463,19 +358,14 @@ type servingStatus struct {
 	DoH ProtocolStatus `json:"doh"`
 }
 
-// certificateStatus is the loaded certificate's expiry as the API reports
-// it. Only present in resolverStatus.Certificate when a certificate has
-// actually loaded — see handleResolverStatus.
+// certificateStatus is the loaded certificate's expiry as the API reports it.
 type certificateStatus struct {
 	NotAfter     time.Time `json:"not_after"`
 	ExpiringSoon bool      `json:"expiring_soon"`
 }
 
-// handleResolverStatus answers the one round trip the settings page makes
-// for server state. Deps.ResolverStatus is nil in test servers with no App
-// behind them; a server with no forwarder has downgraded nothing, no
-// listeners to report, and no certificate loaded, so those all answer their
-// zero values.
+// handleResolverStatus answers the one round trip the settings page makes for server
+// state.
 func (s *Server) handleResolverStatus(w http.ResponseWriter, r *http.Request) {
 	var out resolverStatus
 	if s.deps.ResolverStatus != nil {
@@ -498,27 +388,8 @@ func protocolEnabledKey(key string) bool {
 	return key == "serve.dot.enabled" || key == "serve.doh.enabled"
 }
 
-// settingsPhases is the order a multi-key write is validated and applied
-// in, and it is the dashboard's own five phases (SAVE_PHASES in
-// web/src/pages/settings.tsx) moved to the end that can enforce them:
-//
-//  1. Disables first. Nothing below can be refused for a protocol that is
-//     already off — or for a peer that is already gone, which is what lets
-//     "stop following" clear sync.peer_url and sync.token in one request.
-//  2. serve.tls.cert, then
-//  3. serve.tls.key — one after the other, because the pair is only checked
-//     once both halves are present, and a mismatched pair sent together
-//     would otherwise be judged against whatever was stored before.
-//  4. sync.token — the credential sync.peer_url is judged against, for the
-//     same reason the certificate comes before the enable that needs it:
-//     alphabetically peer_url would otherwise be judged first, against a
-//     token this very request is about to supply.
-//  5. Everything else. Independent of each other and of the credentials.
-//  6. Enables last, against a certificate that is now in place.
-//
-// Every key falls in exactly one phase: it either turns a protocol or a
-// peer off (1), turns a protocol on (6), is a credential a later key
-// depends on (2, 3 or 4), or is none of those (5).
+// settingsPhases orders a batch so dependent listeners are disabled before
+// credential changes and enabled only after validation.
 var settingsPhases = []func(key, value string) bool{
 	func(k, v string) bool { return (protocolEnabledKey(k) && v != "true") || clearingPeer(k, v) },
 	func(k, _ string) bool { return k == "serve.tls.cert" },
@@ -528,9 +399,7 @@ var settingsPhases = []func(key, value string) bool{
 	func(k, v string) bool { return protocolEnabledKey(k) && v == "true" },
 }
 
-// clearingPeer reports whether this write stops following a main — the
-// promotion. It is a disable, so it belongs in phase 1 beside the protocol
-// ones rather than in phase 5 with everything else.
+// clearingPeer reports whether this write stops following a main — the promotion.
 func clearingPeer(k, v string) bool { return k == syncPeerURLSetting && v == "" }
 
 // stagedFirst names the credentials phases 2-4 judge, because a key later in
@@ -554,18 +423,8 @@ func orderSettings(values map[string]string) []string {
 	return ordered
 }
 
-// settingsWrite reads the body of PUT /settings, which takes two shapes: a
-// map of settings, and the original single `{"key": ..., "value": ...}`.
-//
-// They are told apart by the "key" entry, since no editable setting is
-// called that. A body carrying it and nothing else (or only "value" beside
-// it) is the single-key form, so `{"key": "cache.min_ttl"}` still answers a
-// complaint about the value rather than "setting not editable: key".
-//
-// Every value is a string, numbers included — that is what the settings
-// table holds — so a number or a null is a decode failure and answers the
-// same "invalid json" every other endpoint does, rather than being coerced
-// into a value nobody sent.
+// settingsWrite reads the body of PUT /settings, which takes two shapes: a map of
+// settings, and the original single `{"key": ..., "value": ...}`.
 func settingsWrite(w http.ResponseWriter, r *http.Request) (map[string]string, bool) {
 	raw, ok := decodeOr400[map[string]any](w, r)
 	if !ok {
@@ -587,17 +446,6 @@ func settingsWrite(w http.ResponseWriter, r *http.Request) (map[string]string, b
 }
 
 // handleSettingsPut writes one setting or several.
-//
-// Every key is validated before any of them is written, and the whole write
-// then lands in one transaction with one config-version bump. Half-applying
-// a rejected body would leave the caller told "no" and the server in a
-// state neither of them chose; bumping per key would reconfigure the
-// running server once per field of a six-field save.
-//
-// The cross-field check runs against the store's current values *updated as
-// the phases go*, which is what lets a certificate and the enable that
-// depends on it travel in one request: by the time the enable is judged,
-// the simulated state already holds the paths that are about to be written.
 func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 	values, ok := settingsWrite(w, r)
 	if !ok {
@@ -608,17 +456,11 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The peer URL is stored with no trailing slash: the pull loop joins
-	// "/api/v1/sync/..." onto it, and "https://main.lan//api/v1/..." is a
-	// URL nobody meant. Normalised before validation, so the value that is
-	// judged is the value that is stored.
+	// "/api/v1/sync/..." onto it, and "https://main.lan//api/v1/..." is a URL nobody
+	// meant.
 	if v, ok := values[syncPeerURLSetting]; ok {
 		values[syncPeerURLSetting] = strings.TrimRight(v, "/")
 	}
-	// The replica guard, key by key rather than route-wide (spec §7): the
-	// local keys of §4.3 describe this box and stay writable — clearing
-	// sync.peer_url is the promotion — while everything else belongs to the
-	// main. One synced key refuses the whole write, like every other
-	// rejection here: half of a save is a state nobody chose.
 	if peer := s.peerURL(); peer != "" {
 		for key := range values {
 			if !store.LocalSettingKey(key) {
@@ -627,10 +469,7 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	// The per-key validators only ever see one value each. Whether the
-	// result is coherent — enabling DoT against a certificate that is
-	// missing or broken — needs the rest of the configuration, so the
-	// current values are read before anything is accepted.
+	// The per-key validators only ever see one value each.
 	current, err := s.deps.Store.Settings().All(r.Context())
 	if err != nil {
 		storeErr(w, err)
@@ -672,13 +511,6 @@ type pauseReq struct {
 }
 
 // pauseScope turns the two optional ids into the one scope a pause targets.
-// Groups and clients are numbered from 1, so 0 means "not given" and neither
-// id means the global pause — which is also what the shell's control has
-// always sent as group_id 0.
-//
-// Both at once names no scope. Picking one would pause something the caller
-// did not ask for and leave them with no way to tell which, so it is
-// refused rather than guessed.
 func pauseScope(groupID, clientID int64) (filter.PauseKind, int64, error) {
 	switch {
 	case groupID != 0 && clientID != 0:
@@ -723,10 +555,7 @@ func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// blockingStatus is what a pause control reads. Scope names which of the
-// three pauses is the one in force, because a control can only resume its
-// own: a client row showing a countdown it inherited from its group needs
-// to say so rather than offer a Resume that would change nothing.
+// blockingStatus is what a pause control reads.
 type blockingStatus struct {
 	PausedUntil int64            `json:"paused_until"`
 	Scope       filter.PauseKind `json:"scope,omitempty"`
@@ -739,11 +568,8 @@ func (s *Server) handleBlockingGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if clientID != 0 {
-		// A client inherits its group's pause, so reporting the effective
-		// one needs the group too. There is no lookup by id and the client
-		// list is a handful of rows; an id naming no client leaves the
-		// group at 0, which matches none, so the answer is the global pause
-		// and the client's own.
+		// A client inherits its group's pause, so reporting the effective one needs
+		// the group too.
 		cs, err := s.deps.Store.Clients().Clients(r.Context())
 		if err != nil {
 			storeErr(w, err)

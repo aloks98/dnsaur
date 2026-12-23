@@ -4,13 +4,9 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { parseUpstreams } from "../lib/upstreams";
 import { UpstreamsField } from "./upstreams-field";
 
-// UpstreamsField has no react-query/router dependency (unlike
-// pause-control.tsx), so plain `render` is enough — see
-// dnsaur-logo.test.tsx for the same no-providers shape. Every test supplies
-// its own `onChange` spy and reads the emitted string back through
-// `parseUpstreams`, per the brief: assert on what the grammar accepts, not
-// on the exact string, so a change to (say) a preset's second address
-// doesn't break the test.
+// UpstreamsField has no react-query/router dependency (unlike pause-control.tsx), so
+// plain `render` is enough — see dnsaur-logo.test.tsx for the same no-providers
+// shape.
 
 test("given a plain value, the Plain transport is selected and there is no Server name field", () => {
   render(
@@ -51,7 +47,6 @@ test("choosing the Cloudflare preset under DNS-over-TLS emits a value parseUpstr
   expect(parsed.entries.every((e) => e.scheme === "tls")).toBe(true);
   expect(parsed.entries).toHaveLength(2);
 
-  // The artboard's own two rows, both columns filled.
   const addresses = screen.getAllByLabelText("Address");
   const names = screen.getAllByLabelText("Server name");
   expect(addresses.map((el) => (el as HTMLInputElement).value)).toEqual([
@@ -82,25 +77,12 @@ test("choosing the Cloudflare preset under DNS-over-HTTPS shows one row with the
   expect(screen.getByLabelText("Server name")).toHaveValue("cloudflare-dns.com");
 });
 
-// The artboard demonstrates the invalid state with a bare hostname
-// ("cloudflare-dns.com") typed into the first row's Address under Custom —
-// this reproduces exactly that.
-//
-// The edit is still emitted, and that is the point: withholding it left the
-// form holding the last *valid* string, so saving from this screen wrote the
-// pre-edit list, the row error vanished on the resync, and nothing said a
-// word. What goes out is the raw entry the field built, which the settings
-// form's schema (the same parseUpstreams) rejects — so Save is blocked
-// instead.
 test("typing a hostname into Address under DNS-over-TLS shows the fix-it message and emits a value the schema rejects", () => {
   const onChange = vi.fn<(next: string) => void>();
   render(<UpstreamsField value="" onChange={onChange} />);
 
   fireEvent.click(screen.getByRole("radio", { name: /^tls/i }));
   fireEvent.click(screen.getByRole("button", { name: /^custom$/i }));
-  // Switching into tls from a wholly blank Plain state harmlessly re-emits
-  // "" (still nothing configured) — clear that before the assertion below,
-  // which is about the hostname edit specifically, not the earlier switch.
   onChange.mockClear();
   fireEvent.change(screen.getByLabelText("Address"), {
     target: { value: "cloudflare-dns.com" },
@@ -117,9 +99,6 @@ test("typing a hostname into Address under DNS-over-TLS shows the fix-it message
   expect(parseUpstreams(emitted).ok).toBe(false);
 });
 
-// A rejected row must not be forgotten on the next keystroke either: the
-// value the form holds has to keep tracking the field, or a second edit that
-// happens to parse would save on top of a row still showing an error.
 test("correcting a rejected row emits again and clears the row error", () => {
   const onChange = vi.fn<(next: string) => void>();
   function Harness() {
@@ -246,11 +225,6 @@ test("plain shows only an Address column, no Server name or Path", () => {
   expect(within(headerRow).queryByText("Path")).not.toBeInTheDocument();
 });
 
-// The whole point of the guard in upstreams.ts's decodeFragment: before it,
-// a "%" in Server name made parseUpstreams throw a URIError out of `emit`,
-// so the character appeared in the field, no row error was shown, and the
-// edit was silently never registered with the form — with an uncaught
-// exception in the console. Now it is an ordinary rejection like any other.
 test("typing a bare % into Server name is rejected in-row rather than thrown", () => {
   const onChange = vi.fn<(next: string) => void>();
   render(<UpstreamsField value="tls://1.1.1.1:853#cloudflare-dns.com" onChange={onChange} />);
@@ -265,11 +239,6 @@ test("typing a bare % into Server name is rejected in-row rather than thrown", (
   expect(parseUpstreams(onChange.mock.calls.at(-1)?.[0] as string).ok).toBe(false);
 });
 
-// The render path, which is the worse half: deriveState runs in a useState
-// initializer, so a stored value with a malformed escape (hand-edited — the
-// API refuses to store one) used to take the whole settings page down rather
-// than just this field. It falls back to a single Plain row holding the raw
-// text, the same as any other value this editor cannot make sense of.
 test("a stored value with a malformed percent-escape renders instead of throwing", () => {
   expect(() =>
     render(
@@ -281,12 +250,6 @@ test("a stored value with a malformed percent-escape renders instead of throwing
   expect(screen.getByLabelText("Address")).toHaveValue("tls://1.1.1.1:853#a%zz");
 });
 
-// The bug reported by manual testing: after selecting a named preset,
-// Custom is unselectable — activePreset is derived from the rows, so as
-// long as the rows still match Cloudflare exactly, clicking Custom just
-// recomputes "cloudflare" and the chip snaps back. The fix pins Custom as
-// an explicit override that coexists with the derivation rather than
-// replacing it.
 test("clicking Custom after a preset is applied keeps the rows and pins the chip to Custom", () => {
   const onChange = vi.fn<(next: string) => void>();
   render(<UpstreamsField value="" onChange={onChange} />);
@@ -346,10 +309,6 @@ test("changing transport clears the Custom pin, so a row set that still matches 
   fireEvent.click(screen.getByRole("button", { name: /^quad9$/i }));
   fireEvent.click(screen.getByRole("button", { name: /^custom$/i }));
 
-  // tls <-> https keeps every row and touches only a default port (853
-  // <-> 443), so a full round trip lands back on the exact addresses it
-  // started from — which means any difference in the resulting chip is
-  // down to the pin, not a row rewrite.
   fireEvent.click(screen.getByRole("radio", { name: /^https/i }));
   fireEvent.click(screen.getByRole("radio", { name: /^tls/i }));
 
@@ -382,10 +341,7 @@ test("with no pin set, hand-editing a preset row away from the preset still move
   );
 });
 
-// Rows are keyed by a stable per-row id, not by array index. With an index
-// key React reuses row *i*'s DOM node for what was row *i+1* after a
-// removal, so the node the operator was typing in is the one that unmounts:
-// focus and caret land somewhere else, mid-edit, in a table of text inputs.
+// Rows are keyed by a stable per-row id, not by array index.
 test("removing a row leaves focus in the row that was being edited", () => {
   render(
     <UpstreamsField
@@ -404,16 +360,6 @@ test("removing a row leaves focus in the row that was being edited", () => {
   expect(screen.getAllByLabelText("Address")).toHaveLength(2);
   expect(document.activeElement).toHaveValue("9.9.9.9:853");
 });
-
-// --- switching between two encrypted transports -------------------------
-//
-// changeTransport had a branch for encrypted -> plain and one for plain ->
-// encrypted, and none for tls <-> https, so the address carried across
-// verbatim and `1.1.1.1:853` became `https://1.1.1.1:853/dns-query`.
-// Confirmed live: Cloudflare answers TLS on 853 but never negotiates h2, so
-// dnsaur completed the handshake, sent an HTTP/2 POST, and the far end
-// never replied — every query hung to the 5s upstream timeout and fell back
-// to serve-stale.
 
 test("switching DNS-over-TLS to DNS-over-HTTPS moves the default port and keeps the names", () => {
   const onChange = vi.fn<(next: string) => void>();

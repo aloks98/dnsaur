@@ -8,25 +8,8 @@ import { rhfName } from "../lib/rhf-name";
 import { expiringSoonDetail, servingState } from "../lib/serving";
 
 /**
- * The Protocols settings group — see
- * .superpowers/sdd/2026-09-08-encrypted-serving-e2/protocols-artboard.md,
- * the authoritative source for this file's layout, colours and copy.
- *
- * Every other group's fields decompose into independent label+input rows
- * (settings.tsx's SettingRow). These six don't: a protocol's checkbox and
- * its reality line are one fact told two ways (spec §8 — a checked box
- * alone is exactly the lie the encryption-downgrade banner was built to
- * prevent), and the certificate's two paths share one verification line.
- * So this component owns the whole group body, wired directly to
- * settings.tsx's form via `control` — see settings.tsx's `render` field on
- * SettingGroup — rather than being decomposed into six SettingRow calls.
- *
- * Bypassing SettingRow means bypassing rnui's FormField/FormLabel too:
- * those read a "which field is this" context from <FormField>, which
- * nothing here renders (the six controls aren't laid out as six generic
- * FormItems). `Label` (the plain, context-free base component) plus a
- * manual `htmlFor`/`useId()` pair gets the identical Space-Grotesk-medium
- * typography without that dependency.
+ * Show the live listener state beside each protocol toggle and a single verification
+ * result for the certificate and key.
  */
 
 const DOT_ENABLED = "serve.dot.enabled";
@@ -36,19 +19,6 @@ const DOH_LISTEN = "serve.doh.listen";
 const TLS_CERT = "serve.tls.cert";
 const TLS_KEY = "serve.tls.key";
 
-/** The reality line's glyph and text for one protocol row (proto()'s
- * `glyph`/`stateColor`/`stateText` in the artboard) — built from the real
- * API status, not the artboard's placeholder example, per the artboard's
- * own note: "The bind text after the em dash is the real error from the
- * API, not a fixed string."
- *
- * The artboard's three states plus a fourth it could not know about:
- * `undefined`, meaning GET /resolver/status has not answered — it is still
- * in flight, or it failed and the query has given up. "off" was the wrong
- * answer for both. The permanent case is the dangerous one: a DoT listener
- * happily serving on :853 read as `☑ DNS-over-TLS … ○ off`, and the
- * operator's natural remedy — untick, re-tick — takes a working listener
- * down. */
 function realityLine(reality: ProtocolStatus | undefined): {
   glyph: string;
   text: string;
@@ -90,13 +60,7 @@ function ProtocolRow({
   listenField: ReturnType<typeof useController>["field"];
   reality: ProtocolStatus | undefined;
 }) {
-  // Destructured, then spread, rather than picked apart prop by prop. Naming
-  // `.ref` in JSX is what tells React Compiler this object is a ref, after
-  // which every other read of it during render is an error (react(refs)) and
-  // the component is dropped from memoization. The value and the onChange are
-  // the two this input genuinely does differently — a checkbox reads
-  // "true"/"false" as checked, and writes it back the same way — so they come
-  // out and the rest goes on whole.
+  // Destructured, then spread, rather than picked apart prop by prop.
   const { value: enabledValue, onChange: onEnabledChange, ...enabledRest } = enabledField;
   const enabled = enabledValue === "true";
   const line = realityLine(reality);
@@ -162,20 +126,6 @@ function ProtocolRow({
   );
 }
 
-/** The certificate verification line's states — the artboard's four, plus
- * `unknown` for a status that has not answered (see realityLine). Saying
- * "No certificate loaded." when the endpoint is failing states as fact
- * something nobody currently knows, next to a listener that may well be
- * serving one. See the artboard's "Certificate line states, verbatim"
- * table for the rest. `valid`/`expiring` come
- * straight off GET /resolver/status's `certificate` (present, and whether
- * it's within the warning window); `unreadable` comes from the *save-time*
- * rejection (validateCrossField's tls.LoadX509KeyPair error, surfaced
- * through this form's fieldState — see settings.tsx's onSubmit) because
- * the API only ever reports a certificate that loaded, never why one
- * didn't; `none` is the fallback when neither of those has anything to
- * say, which is also the correct read for a fresh install with nothing
- * configured yet. */
 function certLine(
   certificate: CertificateStatus | undefined,
   errorMessage: string,
@@ -197,10 +147,6 @@ function certLine(
   if (errorMessage) {
     return { text: errorMessage, colorClass: "text-destructive-foreground" };
   }
-  // A save-time rejection is still worth showing when the status is
-  // unknown — it came from this form, not from the endpoint that is not
-  // answering — which is why this sits below errorMessage rather than
-  // above it.
   if (!statusKnown) {
     return { text: "Status unavailable.", colorClass: "text-muted-foreground" };
   }
@@ -221,11 +167,8 @@ export function ProtocolsField({ control }: { control: Control<Record<string, st
   const certId = useId();
   const keyId = useId();
 
-  // A failed save of either certificate path is the only source for
-  // "unreadable" — see certLine's doc comment. Both are shown (rather than
-  // just the first) because a broken pair can fail both halves of a single
-  // save at once, and each half's message names the specific file that
-  // wouldn't read.
+  // A failed save of either certificate path is the only source for "unreadable" —
+  // see certLine's doc comment.
   const certErrorMessage = [cert.fieldState.error?.message, key.fieldState.error?.message]
     .filter((m): m is string => Boolean(m))
     .join(" ");

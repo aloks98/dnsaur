@@ -114,10 +114,6 @@ test("a disabled group says nothing is being filtered for its clients", async ()
   expect(screen.getByText(/nothing is blocked for its 2 clients/i)).toBeInTheDocument();
 });
 
-// The default group governs every device not pinned somewhere else
-// (internal/clients/registry.go's Lookup), so counting only the clients
-// pinned *to* it reported "its 0 clients" for the group that was, at that
-// moment, filtering nothing for the whole network.
 test("a disabled default group counts unpinned devices, not just its own clients", async () => {
   mockAll({ groups: [group({ id: 1, name: "default", enabled: false })] });
 
@@ -129,10 +125,6 @@ test("a disabled default group counts unpinned devices, not just its own clients
   expect(screen.queryByText(/its 0 clients/i)).not.toBeInTheDocument();
 });
 
-// The two grids are ~680px of fixed-pixel columns inside a shell that is
-// h-screen/overflow-hidden (components/app-shell.tsx), so on a phone the
-// Blocking and Actions columns were clipped and unreachable — no scrollbar,
-// no way to pan.
 test("the fixed-width grids sit in a horizontal scroll container", async () => {
   mockAll({ groups: [group({ id: 1, name: "default" })] });
 
@@ -183,9 +175,6 @@ test("adding a group POSTs /groups with the trimmed name", async () => {
   const addGroupRow = document.querySelector<HTMLElement>('[data-slot="add-group-row"]')!;
   await user.click(within(addGroupRow).getByRole("button", { name: /^add$/i }));
 
-  // No list_ids: untouched means "inherit every list", and that is the
-  // server's job to resolve — sending a snapshot from this page would go
-  // stale if a list were added in between.
   await waitFor(() => expect(body).toEqual({ name: "Office", enabled: true }));
 });
 
@@ -242,10 +231,8 @@ test("renaming a group PATCHes /groups/{id}", async () => {
   await waitFor(() => expect(body).toEqual({ name: "Children" }));
 });
 
-// The dialog is mounted unconditionally, so `useForm` captured its defaults
-// once — at mount, with no target. The field therefore opened empty on the
-// first rename and, from then on, held whatever had last been typed: rename
-// "Kids" to "Children" and "Office" opened on "Children".
+// The dialog is mounted unconditionally, so `useForm` captured its defaults once —
+// at mount, with no target.
 test("rename opens on the target's own name, and never on the previous target's", async () => {
   const user = userEvent.setup();
   mockAll({ groups: [group({ id: 2, name: "Kids" }), group({ id: 3, name: "Office" })] });
@@ -268,10 +255,6 @@ test("rename opens on the target's own name, and never on the previous target's"
   expect(within(dialog).getByLabelText(/^name$/i)).toHaveValue("Office");
 });
 
-// The server refuses `DELETE /groups/{id}` with 409 while any client points
-// at the group (internal/store/crud.go's DeleteGroup), so a dialog promising
-// the clients would fall back to the default group was describing something
-// that cannot happen.
 test("a group with clients can't be deleted, and says to move them first", async () => {
   mockAll({
     groups: [group({ id: 2, name: "Kids" })],
@@ -371,9 +354,7 @@ test("toggling a list PUTs the whole assigned set, not just the one clicked", as
 });
 
 // The next set is computed from `groupLists.data`, which is stale between a
-// successful PUT and the refetch it triggers. Ticking a second list inside
-// that window would PUT the *old* set plus the new one and silently drop
-// what was just written, so nothing may be clickable until the read lands.
+// successful PUT and the refetch it triggers.
 test("no list can be toggled while the post-write refetch is still in flight", async () => {
   const bodies: { list_ids: number[] }[] = [];
   let releaseRefetch: (() => void) | undefined;
@@ -410,11 +391,6 @@ test("no list can be toggled while the post-write refetch is still in flight", a
   fireEvent.click(await screen.findByRole("button", { name: /lists \(1\)/i }));
   fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "A" }));
   await waitFor(() => expect(bodies).toEqual([{ list_ids: [2, 1] }]));
-  // The write has fully settled — so nothing below is merely the write's own
-  // pending state holding the control shut — and the refetch it triggered is
-  // held open by the handler above.
-  // Held shut for the whole read, not merely for the write: the cached set
-  // still says [B], so a click here would send [B, C].
   await waitFor(() =>
     expect(screen.getByRole("menuitemcheckbox", { name: "C" })).toHaveAttribute(
       "aria-disabled",
@@ -436,10 +412,7 @@ test("no list can be toggled while the post-write refetch is still in flight", a
   );
 });
 
-// The bug this screen shipped with. The toggle computes the next set from
-// this query's data; when the query has *failed* that set is empty, so one
-// click PUT `[thatOne]` and dropped every other assignment. The control was
-// disabled while pending but not while errored, so the click was reachable.
+// The bug this screen shipped with.
 test("a failed lists read offers a retry and makes no write reachable", async () => {
   const user = userEvent.setup();
   let put = false;
@@ -457,10 +430,6 @@ test("a failed lists read offers a retry and makes no write reachable", async ()
 
   renderWithProviders(<GroupsClientsTab />);
 
-  // The assignment control is replaced, so there is nothing that could
-  // write a truncated set.
-  // query-client.ts sets retry: 1, so the failure is only final after a
-  // retry and its backoff.
   const retry = await screen.findByRole("button", { name: /can't load/i }, { timeout: 5000 });
   expect(screen.queryByRole("button", { name: /^lists/i })).not.toBeInTheDocument();
 
@@ -557,14 +526,11 @@ test("a client can be added with no name", async () => {
   await waitFor(() => expect(body).toEqual({ name: "", matcher: "192.168.1.31", group_id: 1 }));
 });
 
-/** Matcher cases worth keeping from the original suite: the client
- * validator mirrors Go's netip.ParsePrefix, and each of these was a real
- * disagreement between the two at some point. */
 const ACCEPTED_MATCHERS = [
   { name: "a plain IPv6 address", value: "2001:db8::1" },
   { name: "an IPv6 address with a zone id", value: "fe80::1%eth0" },
   { name: "a bare /0 prefix", value: "0.0.0.0/0" },
-  // The third matcher kind (spec §8.2): a hardware address, which follows
+  // The third matcher kind: a hardware address, which follows
   // the device's current DHCP lease rather than naming an address at all.
   { name: "a mac matcher", value: "mac:aa:bb:cc:dd:ee:ff" },
 ];
@@ -761,19 +727,12 @@ test("a client row showing its group's pause says so and can't resume it", async
 
 // --- replica mode ---------------------------------------------------------
 
-// Spec §7: with a peer configured, every write to a synced resource is a 409
-// before the store is touched. Groups and clients are synced, so the screen
-// states whose configuration this is and stops offering to change it —
-// rather than letting an operator fill in a form the server will refuse.
 test("a replica says who manages it and won't offer to add a group", async () => {
   mockAll();
   server.use(...replicaHandlers("https://main.lan"));
 
   renderWithProviders(<GroupsClientsTab />);
 
-  // One muted line in the section header, beside the control it explains —
-  // not a page-wide warning strip. Being a replica is a state; the top
-  // bar's status panel is reserved for the sync facts that are wrong.
   const notice = await screen.findByText("Managed by the main");
   const addGroup = screen.getByRole("button", { name: "Add group" });
   expect(addGroup).toBeDisabled();
@@ -800,9 +759,6 @@ test("a mac matcher is posted in the one spelling the server stores", async () =
 
   renderWithProviders(<GroupsClientsTab />);
   await waitFor(() => expect(groupRows()).toHaveLength(1));
-  // Typed in hyphen notation and in caps, which the server accepts and then
-  // stores as the colon form — so the row would come back spelled
-  // differently from what was typed.
   await submitMatcher(user, "mac:AA-BB-CC-DD-EE-FF");
 
   await waitFor(() =>
@@ -810,10 +766,6 @@ test("a mac matcher is posted in the one spelling the server stores", async () =
   );
 });
 
-// Spec §8.2: the client list shows the lease hostname beside an address
-// when the lease table has one. It is the name the *device* gave itself, not
-// the one the operator typed — which is how you tell which box 10.0.0.31 is
-// without having named it.
 test("a client row carries the lease hostname beside its address", async () => {
   mockAll({
     clients: [
@@ -840,9 +792,6 @@ test("a client row carries the lease hostname beside its address", async () => {
   expect(within(clientRows()[2]).queryByText(/·/)).not.toBeInTheDocument();
 });
 
-// Most instances have no engine, and every DHCP route but the status 404s
-// there — so the screen must not ask for a lease table that cannot exist,
-// nor for the settings it would only have wanted the poll interval out of.
 test("no lease table and no settings are fetched on a box with no engine", async () => {
   const asked: string[] = [];
   mockAll({ clients: [client({ id: 1, matcher: "192.168.150.31" })] });

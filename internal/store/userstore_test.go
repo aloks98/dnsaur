@@ -42,17 +42,6 @@ func TestUserLifecycle(t *testing.T) {
 	})
 }
 
-// TestClaimTOTPStepRefusesReuse covers the column 0014 adds: a TOTP time
-// step can be claimed once and never again, and re-enrolling (SetTOTP)
-// clears the mark so the new secret's first code isn't refused as a replay
-// of the old secret's last one.
-//
-// The concurrent half is the reason this lives at the store layer rather
-// than only in internal/auth: two logins presenting the same captured code
-// at the same instant must not both find a lower stored step and both
-// proceed, and only the real UPDATE ... WHERE decides that. Under sqlite
-// SetMaxOpenConns(1) would make almost any implementation pass, so it runs
-// against postgres too via forEachDriver.
 func TestClaimTOTPStepRefusesReuse(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -113,9 +102,6 @@ func TestClaimTOTPStepRefusesReuse(t *testing.T) {
 	})
 }
 
-// TestDeleteSessionsKeepsCallerAndAPITokens pins what a second-factor change
-// revokes: every other browser session, never the caller's own and never an
-// API token, which is a credential the operator minted deliberately.
 func TestDeleteSessionsKeepsCallerAndAPITokens(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -164,11 +150,6 @@ func TestDeleteSessionsKeepsCallerAndAPITokens(t *testing.T) {
 	})
 }
 
-// TestCreateIfNoneAtomic guards against the setup TOCTOU: a plain
-// Count()-then-Create() lets two concurrent first-run setup requests both
-// observe an empty users table and both insert. CreateIfNone's single
-// atomic INSERT ... SELECT ... WHERE NOT EXISTS must let exactly one
-// concurrent caller win, no matter how many race for it.
 func TestCreateIfNoneAtomic(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -176,12 +157,6 @@ func TestCreateIfNoneAtomic(t *testing.T) {
 		if !ok {
 			t.Fatal("not a *sqlStore")
 		}
-		// Unlike sqlite (a fresh tempdir DB per test), the postgres store
-		// here always points at the same test-container database across
-		// every test in this package, so the "table starts empty" this
-		// race needs isn't guaranteed by test order alone. Force it and
-		// restore it afterward so this test is self-contained regardless
-		// of what ran before or after it.
 		clearUsers := func() {
 			_, _ = ss.db.ExecContext(ctx, `DELETE FROM auth_tokens`)
 			_, _ = ss.db.ExecContext(ctx, `DELETE FROM users`)
@@ -234,14 +209,6 @@ func TestTokenLifecycle(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
 		uid, _ := s.Users().Create(ctx, User{Username: "u2", PasswordHash: "h", CreatedAt: 1})
-		// uid is a freshly minted, never-before-used user id, so this is a
-		// safe zero-row check even against the shared postgres DB other
-		// tests in this package also write to: nothing could have created
-		// an API token for this exact uid yet. Regression coverage for
-		// Task 14's finding — ListAPI used to declare `var out []AuthToken`,
-		// which marshals to JSON `null` (not `[]`) on zero rows, crashing
-		// the Account › API Tokens page for every account that hasn't
-		// created a token yet (the default state).
 		noTokens, err := s.Tokens().ListAPI(ctx, uid)
 		if err != nil {
 			t.Fatal(err)

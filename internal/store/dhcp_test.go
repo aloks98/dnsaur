@@ -17,9 +17,6 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-// scopeFixture is a valid scope on the fixture's own subnet, so the postgres
-// half — which shares one database across this package — never collides on
-// dhcp_scopes.name.
 func scopeFixture(f fixture) Scope {
 	return Scope{
 		Name: f.scope, CIDR: f.cidr(),
@@ -39,10 +36,8 @@ func scopeFixture(f fixture) Scope {
 	}
 }
 
-// storedAs is want as the store hands it back: each pool numbered by the
-// database and owned by want's scope. The ids are copied from got — the
-// store picks them — but the count, order, bounds and scope_id are still
-// want's to decide.
+// storedAs is want as the store hands it back: each pool numbered by the database
+// and owned by want's scope.
 func storedAs(want, got Scope) Scope {
 	want.Pools = slices.Clone(want.Pools)
 	for i := range want.Pools {
@@ -57,10 +52,6 @@ func storedAs(want, got Scope) Scope {
 	return want
 }
 
-// TestScopeRoundTrip is the store's half of §4.3 and §4.4: what goes in comes
-// back, and a scope takes its reservations with it when it goes. The second
-// scope is not decoration — a cascade that deleted every reservation rather
-// than this scope's would pass every assertion about the first one.
 func TestScopeRoundTrip(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := t.Context()
@@ -100,10 +91,6 @@ func TestScopeRoundTrip(t *testing.T) {
 			t.Errorf("Scopes() = %+v, want both %d and %d", scopes, id, other)
 		}
 
-		// A rename and a disable, which is most of what an edit is, and
-		// the two lists cleared: they are JSON text columns, and a scope
-		// that holds no static route reads back holding an empty list
-		// rather than the null a nil slice would marshal to.
 		edited := want
 		edited.Name, edited.Enabled, edited.Domain, edited.ModifiedAt = one.scope+"-renamed", false, "lan.example", 1757800001000
 		edited.StaticRoutes, edited.Options = nil, nil
@@ -220,12 +207,6 @@ func reservationByID(rs []Reservation, id int64) Reservation {
 	return Reservation{}
 }
 
-// TestDHCPWritesNormaliseWhatTheyStore is what the two unique indexes rest
-// on. (scope_id, mac) means "this NIC" only if every spelling of one NIC
-// reaches the column as the same string — otherwise the same machine is
-// reservable twice and the engine is handed two answers for it. The
-// whitespace is not a contrived case either: it is what a paste from a label
-// or a spreadsheet carries.
 func TestDHCPWritesNormaliseWhatTheyStore(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := t.Context()
@@ -244,9 +225,6 @@ func TestDHCPWritesNormaliseWhatTheyStore(t *testing.T) {
 			sc.StaticRoutes = []StaticRoute{{Destination: " 10.10.0.0/16 ", Router: "\t" + f.host(2)}}
 			sc.NextServer, sc.ServerHostname = " "+f.host(9), "boot.lan "
 			sc.BootFile = " pxelinux.0"
-			// Kea reads the generic option's value as plain hex, so the
-			// colons an operator pastes from a vendor document are stripped
-			// and the case is settled once — here — rather than per reader.
 			sc.Options = []GenericOption{{Code: 150, Hex: " 0a:2a:00:05 "}}
 			return sc
 		}
@@ -306,10 +284,6 @@ func TestDHCPWritesNormaliseWhatTheyStore(t *testing.T) {
 			t.Errorf("UpdateReservation stored mac %q ip %q, want %q and %q", got.MAC, got.IP, "11:22:33:44:55:66", f.host(52))
 		}
 
-		// A MAC that is not one is stored as typed rather than refused here:
-		// the store validates nothing (ValidateReservation is the API's), and
-		// a half-rule in the write path would be a second owner of the same
-		// question.
 		odd, err := dhcp.AddReservation(ctx, Reservation{ScopeID: id, MAC: "not-a-mac", IP: f.host(53)})
 		if err != nil {
 			t.Fatal(err)
@@ -324,9 +298,6 @@ func TestDHCPWritesNormaliseWhatTheyStore(t *testing.T) {
 	})
 }
 
-// TestValidateScope is §4.3's column table, one case per rule. These are the
-// rules the API enforces before a write; the store trusts its caller, so a
-// gap here is a gap everywhere.
 func TestValidateScope(t *testing.T) {
 	valid := Scope{
 		ID: 1, Name: "lan", CIDR: "10.0.0.0/24",
@@ -391,11 +362,8 @@ func TestValidateScope(t *testing.T) {
 		{name: "lease at the floor", scope: with(func(s *Scope) { s.LeaseSeconds = 300 })},
 		{name: "negative lease", scope: with(func(s *Scope) { s.LeaseSeconds = -1 }), want: errAny},
 
-		// Option 119's list is suffixes, not labels: a dot separates them
-		// inside one entry, a comma separates the entries.
-		// The scope's own suffix is the dhcp.domain setting's grammar, and
-		// for the same reason: it is handed to clients as option 15 and is
-		// the suffix a lease's name is published under (§8.1).
+		// Option 119's list is suffixes, not labels: a dot separates them inside one
+		// entry, a comma separates the entries.
 		{name: "domain suffix", scope: with(func(s *Scope) { s.Domain = "home.lan" })},
 		{name: "domain with a trailing dot", scope: with(func(s *Scope) { s.Domain = "home.lan." }), want: errAny},
 		{name: "domain that is not a hostname", scope: with(func(s *Scope) { s.Domain = "home_lan" }), want: errAny},
@@ -422,10 +390,8 @@ func TestValidateScope(t *testing.T) {
 		{name: "next server by name", scope: with(func(s *Scope) { s.NextServer = "boot.lan" }), want: errAny},
 		{name: "server hostname", scope: with(func(s *Scope) { s.ServerHostname = "boot.lan" })},
 		{name: "server hostname that is not a hostname", scope: with(func(s *Scope) { s.ServerHostname = "boot_lan" }), want: errAny},
-		// sname holds 64 bytes and file 128, each NUL-terminated, so the
-		// longest name either carries is one byte shorter. Both cases are
-		// dotted names of legal labels: it is the cap that has to refuse
-		// them, not the label rule, which stops at 63 bytes per label.
+		// sname holds 64 bytes and file 128, each NUL-terminated, so the longest
+		// name either carries is one byte shorter.
 		{name: "server hostname at the limit", scope: with(func(s *Scope) { s.ServerHostname = strings.Repeat("a", 59) + ".lan" })},
 		{name: "server hostname above the limit", scope: with(func(s *Scope) { s.ServerHostname = strings.Repeat("a", 60) + ".lan" }), want: errAny},
 		{name: "boot file at the limit", scope: with(func(s *Scope) { s.BootFile = strings.Repeat("a", 127) })},
@@ -485,12 +451,6 @@ func TestValidateScope(t *testing.T) {
 	}
 }
 
-// TestScopeJSONDefaultsMatchClientID is the one place the column's default
-// and Go's zero value disagree. match_client_id defaults to true, and a
-// Scope decoded from a body that says nothing about it — an API request that
-// predates the field, or a bundle written by an older main — would otherwise
-// arrive asking for the opposite and quietly turn client-id matching off on
-// every scope it carried.
 func TestScopeJSONDefaultsMatchClientID(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -519,9 +479,6 @@ func TestScopeJSONDefaultsMatchClientID(t *testing.T) {
 	}
 }
 
-// TestImportBundleDefaultsMatchClientID is the same default on the path that
-// actually carries an older main's rows. Driver-independent — it is the JSON
-// decode that has to supply the default — so one store is the whole test.
 func TestImportBundleDefaultsMatchClientID(t *testing.T) {
 	ctx := t.Context()
 	s := openSQLite(t)
@@ -542,11 +499,6 @@ func TestImportBundleDefaultsMatchClientID(t *testing.T) {
 	}
 }
 
-// TestScopesReportUnreadableJSONColumns is what a hand-edited database, or a
-// column a future migration got wrong, does to the read path: the two JSON
-// columns are the only ones here that are parsed rather than copied, and a
-// parse that fails has to come back as an error naming the column rather
-// than as a panic or as a scope silently missing its routes.
 func TestScopesReportUnreadableJSONColumns(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := t.Context()
@@ -588,9 +540,6 @@ func TestScopesReportUnreadableJSONColumns(t *testing.T) {
 	})
 }
 
-// TestValidateReservation is §4.4's column table. The scope is the parent the
-// rules are measured against — an IP is "outside" relative to a subnet, and a
-// duplicate is a duplicate only within one scope.
 func TestValidateReservation(t *testing.T) {
 	scope := Scope{
 		ID: 1, Name: "lan", CIDR: "10.0.0.0/24",
@@ -620,7 +569,7 @@ func TestValidateReservation(t *testing.T) {
 		{name: "ip outside the scope", res: with(func(r *Reservation) { r.IP = "10.9.0.5" }), want: ErrOutsideScope},
 		{name: "not an ip", res: with(func(r *Reservation) { r.IP = "10.0.0.256" }), want: errAny},
 		{name: "the gateway", res: with(func(r *Reservation) { r.IP = "10.0.0.1" }), want: errAny},
-		// §4.4: a reservation may sit inside the dynamic pool or outside it.
+		// Reservations may be inside or outside the dynamic pool.
 		{name: "inside the pool", res: with(func(r *Reservation) { r.IP = "10.0.0.150" })},
 
 		{name: "duplicate mac", res: with(func(r *Reservation) { r.MAC = taken.MAC }), others: []Reservation{taken}, want: ErrDuplicate},
@@ -657,8 +606,6 @@ func TestValidateReservation(t *testing.T) {
 	}
 }
 
-// TestCanonicalMAC pins the spelling the unique index rests on: two operators
-// typing the same NIC three different ways must produce one row, not three.
 func TestCanonicalMAC(t *testing.T) {
 	for in, want := range map[string]string{
 		"AA-BB-CC-DD-EE-FF": "aa:bb:cc:dd:ee:ff",
@@ -693,9 +640,6 @@ func assertValidation(t *testing.T, err, want error) {
 	}
 }
 
-// TestDHCPWritesMoveTheConfigVersion is TestConfigVersionTracksSyncedWrites
-// for these two tables: both travel in a bundle, so a write a replica cannot
-// see is a scope or a reservation the fleet silently disagrees about.
 func TestDHCPWritesMoveTheConfigVersion(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := t.Context()
@@ -751,9 +695,6 @@ func TestDHCPWritesMoveTheConfigVersion(t *testing.T) {
 		})
 		moves("DeleteReservation", 1, func() error { return dhcp.DeleteReservation(ctx, resID) })
 
-		// The cascade is several statements under one bump, not one bump per
-		// statement: a replica polls this number, and a delete that moved it
-		// twice would have the fleet pull the same bundle twice.
 		for i, mac := range []string{"aa:bb:cc:dd:ee:11", "aa:bb:cc:dd:ee:12"} {
 			if _, err := dhcp.AddReservation(ctx, Reservation{
 				ScopeID: scopeID, MAC: mac, IP: f.host(70 + i),
@@ -775,8 +716,6 @@ func TestDHCPWritesMoveTheConfigVersion(t *testing.T) {
 	})
 }
 
-// TestScopePoolsRoundTrip is §3.2's store half: a scope's pools come back in
-// the order they were written, each owned by the scope.
 func TestScopePoolsRoundTrip(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := t.Context()
@@ -840,9 +779,6 @@ func TestValidateScopeRefusesUnknownClass(t *testing.T) {
 	}
 }
 
-// TestValidateClassMatchers is the matcher grammar the renderer rests on:
-// anything accepted here becomes a Kea expression, so what the engine could
-// not evaluate has to stop here.
 func TestValidateClassMatchers(t *testing.T) {
 	ok := Class{Name: "iot", Matchers: []string{"vendor:PXEClient", "mac:A4:CF:12", "mac:a4", "mac:a4:cf:12:00:11:22"}}
 	if err := ValidateClass(ok, nil); err != nil {
@@ -915,8 +851,6 @@ func TestValidateClassMatchers(t *testing.T) {
 	}
 }
 
-// TestClassRoundTrip is the class half of the store: what goes in comes back
-// normalised, an edit lands, and an unknown id is ErrNotFound on every path.
 func TestClassRoundTrip(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := t.Context()
@@ -987,9 +921,6 @@ func TestClassRoundTrip(t *testing.T) {
 	})
 }
 
-// TestDeleteClassInUseIsRefused is §7's first failure mode: a class a pool
-// names cannot go, and the refusal names every scope holding such a pool so
-// the operator knows where to look. Nothing moves until it is refused.
 func TestDeleteClassInUseIsRefused(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := t.Context()
@@ -1083,10 +1014,6 @@ func TestPostgresDeleteClassDuringPoolAssignment(t *testing.T) {
 	}
 }
 
-// TestMigration0017CopiesThePool is 0017's upgrade path: a scope an older
-// binary wrote, with its one pool in two columns, comes out with that pool as
-// pool 0, and the two columns are gone. A reservations_only scope that held
-// no pool keeps none rather than gaining an empty one.
 func TestMigration0017CopiesThePool(t *testing.T) {
 	ctx := context.Background()
 	dsn := filepath.Join(t.TempDir(), "pre0017.db")
@@ -1158,9 +1085,6 @@ func TestMigration0017CopiesThePool(t *testing.T) {
 	}
 }
 
-// TestScopeWriteRefusesADeletedClass is the race between the API's
-// ValidateScope and the write: a class deleted after the form was validated
-// must not end up named by a pool. Both write paths share the check.
 func TestScopeWriteRefusesADeletedClass(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := t.Context()

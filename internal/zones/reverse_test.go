@@ -57,13 +57,6 @@ func TestReverseZoneForNoMatch(t *testing.T) {
 	}
 }
 
-// "0.168.192.in-addr.arpa" is a character-suffix of
-// "10.150.168.192.in-addr.arpa" — it's the trailing 22 characters, with the
-// "0" borrowed from "150" — but it is not a label-aligned suffix: the label
-// there is "150", not "0". A strings.HasSuffix-based matcher would select
-// this decoy; nothing else in this zoneNames list can match at all, so if
-// the label walk in ReverseZoneFor is ever swapped back to a raw string
-// suffix check, this test must start failing.
 func TestReverseZoneForRejectsCharacterSuffixDecoy(t *testing.T) {
 	have := []string{"0.168.192.in-addr.arpa"}
 	if zone, rel, ok := zones.ReverseZoneFor(netip.MustParseAddr("192.168.150.10"), have); ok {
@@ -71,10 +64,6 @@ func TestReverseZoneForRejectsCharacterSuffixDecoy(t *testing.T) {
 	}
 }
 
-// A reverse zone can be as narrow as a single host: when the zone name
-// equals the address's full reverse name, the record relative to it is the
-// apex, "@" — the same convention RelName uses everywhere else in this
-// package, not "".
 func TestReverseZoneForApexMatch(t *testing.T) {
 	full := "10.150.168.192.in-addr.arpa"
 	zone, rel, ok := zones.ReverseZoneFor(netip.MustParseAddr("192.168.150.10"), []string{full})

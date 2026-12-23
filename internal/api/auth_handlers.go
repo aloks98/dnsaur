@@ -11,30 +11,15 @@ import (
 	"github.com/aloks98/dnsaur/internal/auth"
 )
 
-// The throttle on POST /setup and POST /auth/login. Both are
-// unauthenticated and both pay for an argon2id hash, so without a ceiling a
-// single client can spend the server's memory and CPU indefinitely — and
-// login with no throttle is also an unmetered password oracle, which is
-// what makes the 428 "totp code required" answer (given once the password
-// verified) tolerable rather than a free confirmation service.
-//
-// Ten attempts a minute is far above what a person typing a password needs
-// and far below what guessing needs. Exceeding it locks the source out for
-// a minute rather than merely refusing the extra attempts, so a script that
-// keeps hammering keeps extending its own lockout.
+// Rate-limit unauthenticated requests before paying the Argon2 cost.
 const (
 	attemptLimit   = 10
 	attemptWindow  = time.Minute
 	attemptLockout = time.Minute
 )
 
-// attemptLimiter counts recent attempts per source and locks a source out
-// once it exceeds attemptLimit within attemptWindow.
-//
-// Per Server, in memory, and deliberately not persisted: it is a brake on a
-// burst, not an account-lockout policy, and a restart clearing it is the
-// correct behaviour rather than a hole (the operator restarting the server
-// is not the attacker).
+// attemptLimiter counts recent attempts per source and locks a source out once it
+// exceeds attemptLimit within attemptWindow.
 type attemptLimiter struct {
 	mu      sync.Mutex
 	now     func() time.Time
@@ -53,8 +38,6 @@ func newAttemptLimiter() *attemptLimiter {
 }
 
 // allow records one attempt from key and reports whether it may proceed.
-// When it may not, the duration is how long the caller has to wait, for
-// Retry-After.
 func (l *attemptLimiter) allow(key string) (time.Duration, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -80,9 +63,8 @@ func (l *attemptLimiter) allow(key string) (time.Duration, bool) {
 	return 0, true
 }
 
-// sweep drops entries that can no longer refuse anything, so a scan across
-// many source addresses cannot grow this map without bound. Once a window
-// per sweep: the map is small, and the work is proportional to it.
+// sweep drops entries that can no longer refuse anything, so a scan across many
+// source addresses cannot grow this map without bound.
 func (l *attemptLimiter) sweep(now time.Time) {
 	if now.Sub(l.swept) < attemptWindow {
 		return
@@ -95,11 +77,8 @@ func (l *attemptLimiter) sweep(now time.Time) {
 	}
 }
 
-// throttle counts this request against its source and, when the source is
-// over its budget, answers 429 and reports false. Called before anything
-// else in the two handlers it guards, so a malformed body, a wrong
-// password and the 428 that says the password was right all cost the same
-// one attempt.
+// throttle counts this request against its source and, when the source is over its
+// budget, answers 429 and reports false.
 func (s *Server) throttle(w http.ResponseWriter, r *http.Request) bool {
 	retry, ok := s.attempts.allow(s.clientIP(r))
 	if ok {
@@ -215,12 +194,7 @@ type passwordChange struct {
 	NewPassword     string `json:"new_password"`
 }
 
-// handlePasswordChange is throttled on the same budget as login, and for
-// the same reason: it runs an argon2id verification and then says whether
-// the password was right. Being behind requireAuth narrows who can spend
-// that budget but does not make either fact cheaper — a stolen session
-// cookie would otherwise be an unmetered oracle for the password it is not
-// enough to change.
+// Password changes share the login rate limit because both verify a password.
 func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 	if !s.throttle(w, r) {
 		return
@@ -239,11 +213,8 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, auth.ErrBadCredentials):
-		// 400, not 401: the request authenticated fine, and answering 401
-		// would tell a dashboard its session had expired and send the admin
-		// back to the login screen over a typo. There is no enumeration to
-		// protect here either — the account is the one the caller is
-		// already signed in to.
+		// Reject a wrong current password as a validation error. A 401 would sign
+		// out the authenticated caller.
 		errJSON(w, http.StatusBadRequest, "current password is wrong")
 	case errors.Is(err, auth.ErrInvalidInput):
 		errJSON(w, http.StatusBadRequest, err.Error())
@@ -252,10 +223,8 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleSessionsRevoke is "log out everywhere": every session on the
-// account but this one. Not throttled — it verifies nothing and costs a
-// DELETE — and deliberately not a way to revoke API tokens, which are
-// named credentials with their own list and their own revoke.
+// handleSessionsRevoke is "log out everywhere": every session on the account but
+// this one.
 func (s *Server) handleSessionsRevoke(w http.ResponseWriter, r *http.Request) {
 	if err := s.deps.Auth.RevokeOtherSessions(r.Context(), userFrom(r).ID, tokenFrom(r).ID); err != nil {
 		storeErr(w, err)
@@ -272,17 +241,9 @@ func (s *Server) sessionCookie(value string, maxAge int, r *http.Request) *http.
 	}
 }
 
-// overHTTPS reports whether the request reached the user over TLS, which
-// decides the session cookie's Secure attribute.
-//
-// r.TLS covers the case where Go terminated TLS itself. It is not the usual
-// deployment: dnsaur behind nginx or Caddy speaks plain HTTP on the inside,
-// and judging by r.TLS alone shipped a 30-day session cookie with no Secure
-// attribute to every such install. X-Forwarded-Proto is what the proxy says
-// about the outside connection, and it is believed only when the request
-// came from an address the operator named in trusted_proxies — it is a
-// header, and a client that could set it at will would be choosing its own
-// cookie attributes.
+// overHTTPS reports whether the request reached the user over TLS, which decides the
+// session cookie's Secure attribute. r.TLS covers the case where Go terminated TLS
+// itself.
 func (s *Server) overHTTPS(r *http.Request) bool {
 	if r.TLS != nil {
 		return true

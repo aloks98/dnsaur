@@ -98,11 +98,6 @@ func TestClientsCRUDAndValidation(t *testing.T) {
 	}
 }
 
-// TestClientMatcherCanonicalisation: three matcher shapes were accepted and
-// then never matched anything — an unmasked prefix, a v4-mapped one, and an
-// address carrying an interface zone the request side can never produce.
-// The first two are stored in the spelling the lookup uses; the third has no
-// such spelling and is refused.
 func TestClientMatcherCanonicalisation(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)
@@ -165,11 +160,7 @@ func TestClientMatcherCanonicalisation(t *testing.T) {
 	}
 }
 
-// POST /groups accepts the two fields the UI's add row now sets. Both are
-// optional, and their defaults are the ones that keep a new group useful:
-// enabled, carrying every list. An explicitly empty list_ids is the one way
-// to say "assign nothing", and has to survive being distinguished from
-// omitting the field entirely.
+// POST /groups accepts the two fields the UI's add row now sets.
 func TestGroupCreateEnabledAndLists(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)
@@ -243,10 +234,6 @@ func TestGroupCreateEnabledAndLists(t *testing.T) {
 	}
 }
 
-// clients.group_id is a foreign key and the group is named in the *body*, so
-// an id that names nothing is a bad field — 400 saying which — not the 404
-// the path-named case gets, and certainly not the 503 "storage unavailable"
-// the unmapped driver error used to produce.
 func TestClientWriteWithAMissingGroupIs400(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)
@@ -273,10 +260,6 @@ func TestClientWriteWithAMissingGroupIs400(t *testing.T) {
 	}
 }
 
-// POST /groups logged and ignored every failure after the insert, so a body
-// naming a list that does not exist answered 201 and produced a group with
-// no lists at all — silently the opposite of what was asked for, and for a
-// group the caller now has to clean up.
 func TestGroupCreateRejectsUnknownListIDs(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)
@@ -298,11 +281,6 @@ func TestGroupCreateRejectsUnknownListIDs(t *testing.T) {
 	}
 }
 
-// TestClientsListFilterByGroup covers ?group_id= on GET /clients: the
-// group-detail screen wants one group's clients, and asking for all of them
-// to throw the rest away is work every screen has to repeat. Filtered in
-// the handler for the same reason the zone listing is — ClientStore.Clients
-// takes no options and the table is small.
 func TestClientsListFilterByGroup(t *testing.T) {
 	srv, s, _ := testServer(t)
 	h := srv.Handler()

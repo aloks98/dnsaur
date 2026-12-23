@@ -1,18 +1,8 @@
 import { z } from "zod";
 
 /**
- * Form validation shared across pages, as zod schemas wired into
- * react-hook-form through `zodResolver` (see any page's `useForm` call).
- *
- * Everything here is a *client-side echo* of a rule the Go server already
- * enforces — the server stays the one source of truth for what's valid, and
- * these only exist so a typo surfaces inline before a round trip instead of
- * as a 400 toast after one. That framing sets the bias throughout: where a
- * rule can't be mirrored exactly in the browser, err toward accepting
- * something the server would reject (a false accept costs one 400 toast)
- * rather than rejecting something it would accept (a false reject silently
- * blocks a legitimate value — the bug an over-strict IPv6 check actually
- * caused here once; see isValidIPv6).
+ * Form validation shared across pages, as zod schemas wired into react-hook-form
+ * through `zodResolver` (see any page's `useForm` call).
  */
 
 /** A trimmed, non-empty string — the shape of every "just don't leave this
@@ -38,24 +28,9 @@ export function isValidIPv4(value: string): boolean {
 }
 
 /**
- * IPv6, validated by handing the address to the WHATWG URL host parser —
- * a pragmatic stand-in for a real IPv6 parser (Go's net/netip on the
- * server) that's good enough to catch typos before the round trip.
- *
- * `allowZone` is the difference between the server's two parsers, and it
- * matters: net/netip.ParseAddr accepts an RFC 4007 zone id ("fe80::1%eth0"
- * scopes a link-local address to an interface) while net.ParseIP and
- * netip.ParsePrefix reject one outright. The URL parser rejects a literal
- * `%` inside IPv6 brackets either way, so a zone is split off and checked
- * separately (non-empty) when the caller's server-side counterpart takes
- * one.
- *
- * A literal "." is deliberately NOT rejected: RFC 4291 §2.2 defines a
- * dotted-quad tail form, and real addresses use it — the NAT64 well-known
- * prefix "64:ff9b::192.0.2.1", say. An earlier version of this check
- * excluded any "." on the theory that "real IPv6 literals never contain a
- * dot"; that premise was wrong and blocked exactly those valid addresses
- * from ever reaching the server.
+ * IPv6, validated by handing the address to the WHATWG URL host parser — a pragmatic
+ * stand-in for a real IPv6 parser (Go's net/netip on the server) that's good enough
+ * to catch typos before the round trip.
  */
 export function isValidIPv6(value: string, { allowZone = false } = {}): boolean {
   let address = value;

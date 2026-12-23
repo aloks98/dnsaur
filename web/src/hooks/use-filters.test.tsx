@@ -16,11 +16,8 @@ function wrapper(client: QueryClient) {
 afterEach(() => vi.useRealTimers());
 
 /**
- * `POST /filters/refresh` answers 202 and the download happens afterwards,
- * so the mutation resolving says nothing about the table. Nothing else
- * invalidates it either — useLists has no refetchInterval and the client
- * turns focus refetching off — so this ladder is the only thing that makes
- * "refreshed 3d ago" stop saying that after a successful manual refresh.
+ * `POST /filters/refresh` answers 202 and the download happens afterwards, so the
+ * mutation resolving says nothing about the table.
  */
 function listHandlers(refreshes: () => void = () => {}) {
   let lastRefreshed = 0;

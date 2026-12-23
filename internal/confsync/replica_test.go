@@ -17,9 +17,6 @@ import (
 	"github.com/aloks98/dnsaur/internal/store"
 )
 
-// openStore is the in-test store both halves of a pull run against.
-// internal/storetest only starts postgres; sqlite needs no helper beyond
-// this one, and the store's own tests are what cover the two dialects.
 func openStore(t *testing.T) store.Store {
 	t.Helper()
 	st, err := store.Open(t.Context(), "sqlite", t.TempDir()+"/t.db")
@@ -60,12 +57,9 @@ func (c *countingReloader) downloadCount() int {
 }
 
 // pairCode is the code the fixture main pairs on; anything else is what a
-// main with no live code, or the wrong code, refuses (§6).
+// main with no live code, or the wrong code, refuses.
 const pairCode = "K7PQ-4M2X"
 
-// mainFixture is the main a pull runs against: the endpoints a replica
-// calls, served out of a real store, with what arrived on each recorded so
-// a test can say what went over the wire.
 type mainFixture struct {
 	*httptest.Server
 	// dnsPort is what the probe advertises, settable mid-test because the
@@ -84,9 +78,6 @@ type mainFixture struct {
 	stray   []string
 }
 
-// probeRecord is one version probe: the query it carried — the version this
-// box has applied, which is the heartbeat (§3) — and the credential it
-// presented.
 type probeRecord struct{ query, auth string }
 
 // fakeMain serves what a replica calls, answering dnsPort as the DNS port it
@@ -138,7 +129,7 @@ func fakeMain(t *testing.T, st store.Store, token string, dnsPort int) *mainFixt
 		_ = json.NewEncoder(w).Encode(api.PairResult{Secret: "s3", DNSPort: int(f.dnsPort.Load())})
 	})
 	// Everything else, POST /sync/replicas first of all: the probe is the
-	// heartbeat now (§3) and this build registers nowhere.
+	// heartbeat now and this build registers nowhere.
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.stray = append(f.stray, r.Method+" "+r.URL.Path)
@@ -157,9 +148,6 @@ func fakeMain(t *testing.T, st store.Store, token string, dnsPort int) *mainFixt
 	return f
 }
 
-// holdBundle makes this main sit on the next bundle request until
-// releaseBundle, which is idempotent so a test can both release it and leave
-// the cleanup to.
 func (f *mainFixture) holdBundle()    { f.hold.Store(true) }
 func (f *mainFixture) releaseBundle() { f.once.Do(func() { close(f.release) }) }
 
@@ -226,7 +214,7 @@ func TestReplicaPullsAndApplies(t *testing.T) {
 		t.Fatal("re-applied an unchanged version")
 	}
 	// The probe is the whole unchanged cycle: no bundle, and nothing else
-	// called — the main stamped this box from the probe itself (§3).
+	// called — the main stamped this box from the probe itself.
 	if _, _, bundles := ts.state(); bundles != 1 {
 		t.Fatalf("%d bundle fetches, want the one the first cycle made", bundles)
 	}
@@ -259,9 +247,6 @@ func TestReplicaPullsAndApplies(t *testing.T) {
 		t.Fatalf("blocking.mode = %q, want the main's", v)
 	}
 
-	// A change that is not a settings write moves the version too, so the
-	// next cycle picks it up — the main adding a group is the commonest
-	// config change there is, and nothing about it touches settings.
 	guests, err := mainSt.Clients().AddGroup(ctx, "guests")
 	if err != nil {
 		t.Fatalf("AddGroup: %v", err)
@@ -284,10 +269,6 @@ func TestReplicaPullsAndApplies(t *testing.T) {
 	}
 }
 
-// TestReplicaDerivesPrimaryDNSFromPeer pins §8's fallback: with
-// sync.primary_dns unset and a peer that advertises no DNS port, a derived
-// secondary transfers from the peer URL's host on port 53 rather than from
-// nothing.
 func TestReplicaDerivesPrimaryDNSFromPeer(t *testing.T) {
 	ctx := t.Context()
 	mainSt := openStore(t)
@@ -319,10 +300,6 @@ func TestReplicaDerivesPrimaryDNSFromPeer(t *testing.T) {
 	t.Fatalf("zone not applied: %+v", zs)
 }
 
-// TestReplicaSkipsABundleThatMovedUnderTheProbe: a write landing between the
-// two requests makes the bundle a different version from the one the probe
-// reported. Applying it would stamp this box with a version it does not
-// hold, so the cycle stops and the next one picks the newer one up (§3).
 func TestReplicaSkipsABundleThatMovedUnderTheProbe(t *testing.T) {
 	ctx := t.Context()
 	mainSt := openStore(t)
@@ -362,11 +339,6 @@ func TestReplicaSkipsABundleThatMovedUnderTheProbe(t *testing.T) {
 	}
 }
 
-// TestReplicaBlanksTheAppliedVersionOnPromotion: clearing sync.peer_url is
-// the promotion, and this box now owns its configuration. The version it
-// last took from a main describes a counter it no longer follows — left
-// standing, it is what the first pull after a later re-point compares
-// against.
 func TestReplicaBlanksTheAppliedVersionOnPromotion(t *testing.T) {
 	ctx := t.Context()
 	mainSt := openStore(t)
@@ -393,11 +365,6 @@ func TestReplicaBlanksTheAppliedVersionOnPromotion(t *testing.T) {
 	}
 }
 
-// TestReplicaRefetchesWhenRepointedToTheSameVersion: version numbers are
-// each main's own count of its own writes, so two mains are level by
-// coincidence all the time. A replica moved from one to the other must not
-// read that coincidence as "nothing to apply" and go on serving the old
-// main's configuration forever.
 func TestReplicaRefetchesWhenRepointedToTheSameVersion(t *testing.T) {
 	ctx := t.Context()
 	first, second := openStore(t), openStore(t)
@@ -432,9 +399,6 @@ func TestReplicaRefetchesWhenRepointedToTheSameVersion(t *testing.T) {
 	if got := groupNames(t, rep); len(got) != 1 || got[0] != "second-main" {
 		t.Fatalf("groups after the re-point = %v, want the new main's", got)
 	}
-	// And the heartbeat says so: the version this box held was the first
-	// main's count of its own writes, and reporting it to the second would
-	// put a number in its Sync band that this box has applied none of.
 	if probes, _, _ := ts2.state(); len(probes) != 1 || probes[0].query != "applied=0" {
 		t.Fatalf("the new main saw %+v, want one probe reporting nothing applied", probes)
 	}
@@ -454,9 +418,6 @@ func groupNames(t *testing.T, st store.Store) []string {
 	return out
 }
 
-// TestReplicaKeepsThePeerVersionWhenTheProbeFails: "behind by N" is what the
-// Sync band shows, and a main that has gone down must not make the replica
-// report that it is level with it.
 func TestReplicaKeepsThePeerVersionWhenTheProbeFails(t *testing.T) {
 	ctx := t.Context()
 	mainSt := openStore(t)
@@ -488,9 +449,6 @@ func TestReplicaKeepsThePeerVersionWhenTheProbeFails(t *testing.T) {
 		t.Fatalf("status %+v", st)
 	}
 
-	// Re-pointed at another main: the version carried forward belonged to
-	// the old one, and reporting it against a new peer that has not
-	// answered yet would be a number from the wrong box.
 	mustSet(t, rep, "sync.peer_url", "http://127.0.0.1:1")
 	if err := r.PullOnce(ctx); err == nil {
 		t.Fatal("a pull against a dead peer succeeded")
@@ -500,9 +458,6 @@ func TestReplicaKeepsThePeerVersionWhenTheProbeFails(t *testing.T) {
 	}
 }
 
-// TestDecodeLimitedRefusesAnOversizeBody: a peer that answers with more than
-// the cap is an error naming the cap, not a truncated document decoded as if
-// it were the whole thing.
 func TestDecodeLimitedRefusesAnOversizeBody(t *testing.T) {
 	var out map[string]string
 	body := `{"key":"` + strings.Repeat("x", 64) + `"}`
@@ -519,9 +474,6 @@ func TestDecodeLimitedRefusesAnOversizeBody(t *testing.T) {
 	}
 }
 
-// TestReplicaIdlesWithoutPeer: a main runs the same worker. It must not
-// pull, and it must come back to look again soon enough that setting a peer
-// starts a pull without a restart.
 func TestReplicaIdlesWithoutPeer(t *testing.T) {
 	ctx := t.Context()
 	st := openStore(t)
@@ -549,17 +501,12 @@ func TestReplicaIdlesWithoutPeer(t *testing.T) {
 	}
 }
 
-// TestReplicaRefusesToFollowItself: a peer URL pointed at this very box
-// would make it its own replica, and no error would ever say so.
 func TestReplicaRefusesToFollowItself(t *testing.T) {
 	ctx := t.Context()
 	st := openStore(t)
 	ts := fakeMain(t, st, "", 5353)
 	mustSet(t, st, "sync.peer_url", ts.URL)
 	r := NewReplica(st, &countingReloader{}, "main-1", "10.0.0.5:53", false)
-	// Naming instance.id is the point: the way a box ends up pointed at
-	// itself in practice is a "replica" restored from the main's database,
-	// and the error has to be the thing that explains that.
 	if err := r.PullOnce(ctx); err == nil || !strings.Contains(err.Error(), "instance.id") ||
 		!strings.Contains(err.Error(), "follow itself") {
 		t.Fatalf("PullOnce = %v, want a refusal naming instance.id", err)
@@ -573,10 +520,6 @@ func mustSet(t *testing.T, st store.Store, key, value string) {
 	}
 }
 
-// TestFollowStoresThePeerAndSecret is the pairing flow end to end (§3): the
-// operator types the main's URL and the code it showed, and the box comes
-// back following it, holding a secret it never typed, with the main's
-// configuration already applied.
 func TestFollowStoresThePeerAndSecret(t *testing.T) {
 	ctx := t.Context()
 	mainSt := openStore(t)
@@ -603,10 +546,6 @@ func TestFollowStoresThePeerAndSecret(t *testing.T) {
 		pairs[0].DNSAddr != "10.0.0.6:53" {
 		t.Fatalf("the main saw %+v", pairs)
 	}
-	// Following kicks a pull rather than waiting one out, so the operator
-	// watches the configuration arrive instead of watching a request that
-	// holds open for as long as a bundle fetch takes. sync.last_error is
-	// the last thing a cycle writes, so its presence is the cycle ending.
 	waitFor(t, "the pull following kicked", func() bool {
 		_, found, _ := rep.Settings().Get(ctx, lastErrorSetting)
 		return found
@@ -619,9 +558,6 @@ func TestFollowStoresThePeerAndSecret(t *testing.T) {
 	}
 }
 
-// TestFollowRefusedLeavesSettingsUntouched: a mistyped code is the commonest
-// thing that happens here, and it must leave the box exactly as it was — a
-// peer URL stored against no secret is a replica that pulls a 401 forever.
 func TestFollowRefusedLeavesSettingsUntouched(t *testing.T) {
 	ctx := t.Context()
 	ts := fakeMain(t, openStore(t), "s3", 5353)
@@ -633,7 +569,7 @@ func TestFollowRefusedLeavesSettingsUntouched(t *testing.T) {
 		t.Fatalf("Follow with a wrong code = %v, want ErrFollowRefused", err)
 	}
 	// The main's own words, so the operator is told which of the four
-	// refusals it was as far as the main is willing to say (§6).
+	// refusals it was as far as the main is willing to say.
 	if !strings.Contains(err.Error(), "pairing code refused") {
 		t.Errorf("error %q, want the main's message in it", err)
 	}
@@ -647,9 +583,6 @@ func TestFollowRefusedLeavesSettingsUntouched(t *testing.T) {
 	}
 }
 
-// TestFollowRejectsAPeerURLWithAPath: the pull loop joins "/api/v1/sync/..."
-// onto the peer URL, so anything but a scheme and a host builds a URL nobody
-// meant — refused here, before the code is sent anywhere.
 func TestFollowRejectsAPeerURLWithAPath(t *testing.T) {
 	ctx := t.Context()
 	ts := fakeMain(t, openStore(t), "s3", 5353)
@@ -671,9 +604,6 @@ func TestFollowRejectsAPeerURLWithAPath(t *testing.T) {
 	}
 }
 
-// TestProbeCarriesAppliedVersionAndBearer: the probe is the heartbeat (§3).
-// It is the only call left that tells the main this box is alive and what it
-// holds, so every one of them carries both.
 func TestProbeCarriesAppliedVersionAndBearer(t *testing.T) {
 	ctx := t.Context()
 	mainSt := openStore(t)
@@ -712,12 +642,6 @@ func TestProbeCarriesAppliedVersionAndBearer(t *testing.T) {
 	}
 }
 
-// TestProbeSaysWhetherThisBoxRunsAnEngine: the probe is the only thing the
-// main ever hears from a replica, and whether that box runs a DHCP engine is
-// a bootstrap key on it — so this is how the main learns it. A main that
-// named a standby with no engine would hand Kea a hot-standby pair whose
-// partner answers nothing, and the primary would wait out max-response-delay
-// for it on every client (design §6).
 func TestProbeSaysWhetherThisBoxRunsAnEngine(t *testing.T) {
 	ctx := t.Context()
 	for _, tc := range []struct {
@@ -746,9 +670,6 @@ func TestProbeSaysWhetherThisBoxRunsAnEngine(t *testing.T) {
 	}
 }
 
-// TestProbeDNSPortDrivesPrimaryDNS: §8's fallback is the peer's host on the
-// port the main advertises in the probe, and sync.primary_dns is an override
-// for the deployment where the main's API and its DNS are not one address.
 func TestProbeDNSPortDrivesPrimaryDNS(t *testing.T) {
 	ctx := t.Context()
 	mainSt := openStore(t)
@@ -800,9 +721,6 @@ func zonePrimaries(t *testing.T, st store.Store, name string) string {
 	return ""
 }
 
-// TestParsePeerURL is the grammar both the Follow action and the settings
-// validator judge a peer by: a scheme and a host, nothing else, with the one
-// trailing slash an operator pastes taken back off.
 func TestParsePeerURL(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{"https://main.lan", "https://main.lan"},
@@ -838,9 +756,6 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-// TestFollowMapsThePeersAnswer: what the main said decides whether the
-// operator is looking at a code to retype or at a main that is broken, and
-// only the first of those is ErrFollowRefused. Nothing is stored either way.
 func TestFollowMapsThePeersAnswer(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -898,9 +813,6 @@ func TestFollowMapsThePeersAnswer(t *testing.T) {
 	}
 }
 
-// TestProbeKeepsTheLastAdvertisedDNSPort: the port arrives with the probe and
-// nowhere else, so a main that answers one without it — an older build — must
-// not move every derived secondary to port 53 for a cycle.
 func TestProbeKeepsTheLastAdvertisedDNSPort(t *testing.T) {
 	ctx := t.Context()
 	mainSt := openStore(t)
@@ -933,10 +845,8 @@ func TestProbeKeepsTheLastAdvertisedDNSPort(t *testing.T) {
 	}
 }
 
-// TestFollowDoesNotWaitForThePull: Follow answers once the pairing is stored,
-// which is the part that cannot be retried. A main that is slow with a bundle
-// would otherwise hold the request open past the API's own deadline, and a
-// box that had already paired would report that it had not.
+// Follow answers once the pairing is stored, which is the part that cannot be
+// retried.
 func TestFollowDoesNotWaitForThePull(t *testing.T) {
 	ctx := t.Context()
 	mainSt := openStore(t)
@@ -973,12 +883,6 @@ func TestFollowDoesNotWaitForThePull(t *testing.T) {
 	}
 }
 
-// TestPullOnceWaitsForTheCycleInFlight: the poll loop's own cycle and a
-// direct call are two callers, and two cycles at once would both fetch and
-// both import, the later bookkeeping winning. The second waits for the first
-// and then runs its own cycle — a probe that finds the version just applied
-// and fetches nothing — so a caller can rely on the pull having happened
-// when PullOnce returns.
 func TestPullOnceWaitsForTheCycleInFlight(t *testing.T) {
 	ctx := t.Context()
 	mainSt := openStore(t)
@@ -1058,12 +962,6 @@ func TestFollowSeedsTheDNSPortFromThePairing(t *testing.T) {
 	}
 }
 
-// TestFollowWakesThePollLoopInsteadOfPullingBesideIt: a pull started beside
-// the loop is lost whenever the loop is mid-cycle — PullOnce steps aside —
-// and the next tick is sync.interval_seconds away, because storing the peer
-// is what takes the box off the five-second idle beat. So the pairing hands
-// the pull to the loop instead, and the loop takes it the moment its cycle
-// ends.
 func TestFollowWakesThePollLoopInsteadOfPullingBesideIt(t *testing.T) {
 	ctx := t.Context()
 	mainSt := openStore(t)
@@ -1090,9 +988,6 @@ func TestFollowWakesThePollLoopInsteadOfPullingBesideIt(t *testing.T) {
 		probes, _, _ := ts.state()
 		return len(probes) == 1
 	})
-	// A write the cycle in flight cannot carry: it probed before this
-	// landed, so the bundle it is about to read is a version newer than the
-	// one it asked about and none of it is applied (§3).
 	if _, err := mainSt.Clients().AddGroup(ctx, "kids"); err != nil {
 		t.Fatalf("AddGroup: %v", err)
 	}
@@ -1113,9 +1008,6 @@ func TestFollowWakesThePollLoopInsteadOfPullingBesideIt(t *testing.T) {
 	})
 }
 
-// TestReplicaRefusesAFormatOneBundle is a main one release behind: its
-// bundle is refused before import with the store's own wording, so the
-// operator reads one message — which side to upgrade — in sync.last_error.
 func TestReplicaRefusesAFormatOneBundle(t *testing.T) {
 	ctx := t.Context()
 	mux := http.NewServeMux()

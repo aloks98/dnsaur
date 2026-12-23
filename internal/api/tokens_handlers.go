@@ -35,10 +35,7 @@ func (s *Server) handleTokensList(w http.ResponseWriter, r *http.Request) {
 type tokenCreate struct {
 	Name  string `json:"name"`
 	Scope string `json:"scope"` // read | write; empty defaults to write
-	// ExpiresAt is unix ms the token stops working. Optional: omitted (or
-	// 0) means never, which is what every token minted before this field
-	// existed carries and still the default — a credential a script depends
-	// on must not acquire an expiry nobody asked for.
+	// ExpiresAt is unix ms the token stops working.
 	ExpiresAt int64 `json:"expires_at"`
 }
 
@@ -54,20 +51,13 @@ func (s *Server) handleTokenCreate(w http.ResponseWriter, r *http.Request) {
 	if body.Scope == "" {
 		body.Scope = "write"
 	}
-	// A stamp already in the past would mint a credential that is dead on
-	// arrival: the create answers 201 with a token, and the very next
-	// request with it is 401. Refused here, where the caller can still fix
-	// the value.
-	// The auth service's own clock, not time.Now: it is what Authenticate
-	// will compare this stamp against, and a validator judging by a
-	// different clock would accept values that endpoint refuses.
+	// A stamp already in the past would mint a credential that is dead on arrival:
+	// the create answers 201 with a token, and the very next request with it is 401.
 	if body.ExpiresAt != 0 && body.ExpiresAt <= s.deps.Auth.Now().UnixMilli() {
 		errJSON(w, http.StatusBadRequest, "expires_at must be a unix-ms time in the future")
 		return
 	}
-	// The insert id, not a guess. This used to re-list the user's tokens and
-	// take the highest id with a matching name, which two tokens called the
-	// same thing made ambiguous and a failed listing made 0.
+	// The insert id, not a guess.
 	id, plain, err := s.deps.Auth.CreateAPIToken(r.Context(), userFrom(r).ID, body.Name, body.Scope, body.ExpiresAt)
 	if err != nil {
 		errJSON(w, http.StatusBadRequest, err.Error())
@@ -84,11 +74,8 @@ func (s *Server) handleTokenRevoke(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, http.StatusBadRequest, "bad id")
 		return
 	}
-	// storeErr, so only "no such token of yours" is a 404 — RevokeToken
-	// wraps store.ErrNotFound for exactly that case. Mapping every error
-	// here to 404 told a caller the token was gone when the database was
-	// merely unreachable, which is the one answer that makes them stop
-	// looking.
+	// storeErr, so only "no such token of yours" is a 404 — RevokeToken wraps
+	// store.ErrNotFound for exactly that case.
 	if err := s.deps.Auth.RevokeToken(r.Context(), userFrom(r).ID, id); err != nil {
 		storeErr(w, err)
 		return
@@ -119,10 +106,7 @@ func (s *Server) handleTOTPStart(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// totpQRPNG renders the enrollment URL as a base64 PNG. The otpauth:// URL
-// is returned alongside it either way; drawing the code here rather than in
-// the browser is what keeps a QR encoder out of the dashboard bundle for the
-// sake of one screen.
+// totpQRPNG renders the enrollment URL as a base64 PNG.
 func totpQRPNG(otpURL string) (string, error) {
 	key, err := otp.NewKeyFromURL(otpURL)
 	if err != nil {

@@ -9,15 +9,6 @@ import { replicaHandlers } from "../test/msw-handlers";
 import { renderWithProviders } from "../test/render";
 import { PauseControl } from "./pause-control";
 
-// rnui's DropdownMenu is base-ui Menu-driven — under jsdom, opening it via
-// userEvent's full pointerdown→click sequence trips base-ui's outside-click
-// detection and immediately re-closes it (no real geometry to hit-test
-// against). A plain fireEvent.click reliably opens and keeps it open; see
-// pages/queries.test.tsx's Filters dropdown for the same workaround.
-//
-// The trigger's *visible* text is now the blocking state and changes with
-// it, so this queries the stable action half of its accessible name — the
-// sr-only suffix that keeps the button saying what it does.
 function openMenu() {
   fireEvent.click(screen.getByRole("button", { name: /open blocking controls/i }));
   const menu = document.querySelector('[data-slot="dropdown-menu-content"]');
@@ -139,11 +130,8 @@ test("a failed pause shows an error toast and doesn't get stuck", async () => {
 });
 
 /**
- * Make the next poll fail and let the failure land: the query settles into
- * `error` with its previous data intact, and React is given time to commit a
- * render off it. Both matter — without the settle the DOM still shows the
- * pre-refetch render, and the assertion would pass whatever the component
- * does with the error.
+ * Make the next poll fail and let the failure land: the query settles into `error`
+ * with its previous data intact, and React is given time to commit a render off it.
  */
 async function failPollAndSettle(queryClient: QueryClient) {
   await act(async () => {
@@ -157,11 +145,7 @@ async function failPollAndSettle(queryClient: QueryClient) {
   });
 }
 
-// GET /blocking polls every 30s. One missed poll used to flip the cell to a
-// destructive "Status unavailable" and un-grey Resume, although the pause
-// this control had already read was still in effect — the exact thing the
-// data layer's rule forbids (web/README.md: a blipped refetch never replaces
-// valid data).
+// GET /blocking polls every 30s.
 test("a failed poll keeps the last known state instead of claiming it's unavailable", async () => {
   let failing = false;
   const pausedUntil = Date.now() + 5 * 60_000;
@@ -232,11 +216,8 @@ test("a failed GET /blocking says so instead of claiming blocking is active", as
   await waitFor(() => expect(deleteCalled).toBe(true));
 });
 
-// The countdown is measured from the answer that carried the pause, not from
-// a clock this component happened to read at mount. Nothing ticks while
-// blocking is active, so by the time a pause arrives — from a poll, or from
-// another tab — the component's own clock state can be arbitrarily old, and a
-// countdown built on it alone would open minutes too long.
+// The countdown is measured from the answer that carried the pause, not from a clock
+// this component happened to read at mount.
 test("a pause that arrives long after mount opens at its real remaining time", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
@@ -268,11 +249,6 @@ test("a pause that arrives long after mount opens at its real remaining time", a
   }
 });
 
-// A pause is persisted to the synced `blocking.pauses` setting, so on a
-// replica it is a write the main owns and the server answers 409
-// (docs/api.md's replica note). The cell still *reads* — an operator here
-// has to be able to see that blocking is paused — so this asserts the state
-// is still on screen, not just that the control is dead.
 test("on a replica the control still reads the state but cannot change it", async () => {
   server.use(...replicaHandlers("https://main.lan"));
 

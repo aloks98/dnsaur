@@ -56,10 +56,6 @@ func TestPausedUntil(t *testing.T) {
 	}
 }
 
-// TestPausedUntilAcrossScopes: the three scopes share one "the later wins"
-// rule, so a client pause extends its group's and a group pause extends its
-// clients', with neither able to cut the other short. Groups and clients are
-// numbered separately, so the same id in the two scopes is two pauses.
 func TestPausedUntilAcrossScopes(t *testing.T) {
 	e := NewEngine()
 	e.Pause(PauseClient, 3, time.Hour)
@@ -87,8 +83,6 @@ func TestPausedUntilAcrossScopes(t *testing.T) {
 	}
 }
 
-// TestPausePerClient: a pause on one device stops blocking for that device
-// and leaves the rest of its group filtering.
 func TestPausePerClient(t *testing.T) {
 	e := engineWith(t, "null-ip")
 	h := e.Middleware()(passthrough(t))
@@ -102,10 +96,6 @@ func TestPausePerClient(t *testing.T) {
 	}
 }
 
-// TestRestoreDropsExpiredPauses: a restart puts back the pauses that are
-// still running and none of the ones that ran out while the process was
-// down — the difference between "the operator paused for an hour and we
-// rebooted" and "blocking is off again for no reason".
 func TestRestoreDropsExpiredPauses(t *testing.T) {
 	now := time.Now()
 	e := NewEngine()
@@ -125,9 +115,6 @@ func TestRestoreDropsExpiredPauses(t *testing.T) {
 	}
 }
 
-// TestPauseNotifiesAndPrunes: what the app persists is what is still in
-// force, so a pause that has run out never survives a restart, and the row
-// does not grow a dead entry per pause ever taken.
 func TestPauseNotifiesAndPrunes(t *testing.T) {
 	e := NewEngine()
 	var last Pauses
@@ -182,8 +169,6 @@ func TestPauseDisablesBlocking(t *testing.T) {
 	}
 }
 
-// TestPausePerGroup: a pause on one group leaves every other group
-// filtering. Only the global pause is meant to stop everyone.
 func TestPausePerGroup(t *testing.T) {
 	e := engineWith(t, "null-ip")
 	e.SetGroups(map[int64]*Ruleset{
@@ -201,9 +186,6 @@ func TestPausePerGroup(t *testing.T) {
 	}
 }
 
-// TestPausedUntilTakesTheLater is the documented rule: a global pause and a
-// group pause can both be in effect, and whichever ends later wins — in both
-// directions, so neither can cut the other short.
 func TestPausedUntilTakesTheLater(t *testing.T) {
 	e := NewEngine()
 	e.Pause(PauseGlobal, 0, time.Minute)
@@ -226,10 +208,6 @@ func TestPausedUntilTakesTheLater(t *testing.T) {
 	}
 }
 
-// TestBlockNullIPPerQType: null-ip is an answer shaped like the question. An
-// AAAA gets ::, and a type with no null address (TXT, MX…) gets an empty
-// NOERROR — still recorded as blocked, and never forwarded, which is the
-// point.
 func TestBlockNullIPPerQType(t *testing.T) {
 	e := engineWith(t, "null-ip")
 	h := e.Middleware()(passthrough(t))
@@ -260,9 +238,6 @@ func TestBlockNullIPPerQType(t *testing.T) {
 	}
 }
 
-// TestBlockedResponseCarriesTheMatch: the ids say which rule or list
-// decided, not what in it matched, and inside a million-entry list that is
-// the only part anyone can act on.
 func TestBlockedResponseCarriesTheMatch(t *testing.T) {
 	e := engineWith(t, "null-ip")
 	h := e.Middleware()(passthrough(t))

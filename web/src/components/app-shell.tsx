@@ -15,38 +15,14 @@ export function AppShell() {
   const { pathname } = useLocation();
 
   return (
-    // h-screen, not min-h-screen: the full-bleed pages size a table to
-    // "whatever is left of the window", and flex-1 can only resolve that
-    // against a parent with a definite height. With min-h-screen the chain
-    // is open-ended, which is why the query log had to hardcode a scroll
-    // height and then stopped short of the bottom of the page.
     <div className="flex h-screen flex-col overflow-hidden bg-background">
       <TopNav onOpenCommandPalette={() => setPaletteOpen(true)} />
-      {/* Facts about the running server, not about any one screen, used to
-          stack here as a warning bar each: three of them ate the top of
-          every page and the operator stopped reading them. They are now one
-          cell in the top bar and a panel under it (top-nav.tsx's
-          StatusCell). What stays in the shell is the part that has nowhere
-          to be drawn — the announcement. */}
+      {/* Present server-wide status in the shell. */}
       <StatusAnnouncer />
-      {/* No gutter, and no scrolling here. Every screen is a full-bleed
-          grid of hairline-separated bands whose rules have to meet the
-          viewport edges rather than float inside a 24px frame, and each
-          owns its own scrolling — the thing that should scroll is one pane,
-          not the chrome.
-          This used to branch per route while the screens were rebuilt one
-          at a time; once Account was the last one left, the branch always
-          took the same side.
-          `flex flex-col` is what lets a page claim the remaining height, and
-          min-h-0 lets it actually shrink — without it a long table forces
-          <main> past the viewport and the internal scroller never engages. */}
+      {/* Each screen owns its scrolling region. */}
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {/* Keyed on the path: this shell is the persistent layout element,
-            so one instance of the boundary outlives every sibling route
-            change. Without the key, a page that throws once leaves
-            "Something went wrong" pinned in the content area while the top
-            nav happily changes the URL underneath it — every link looks
-            broken until a reload. */}
+        {/* Keyed on the path: this shell is the persistent layout element, so one
+            instance of the boundary outlives every sibling route change. */}
         <ErrorBoundary key={pathname}>
           <Suspense
             fallback={
@@ -66,29 +42,8 @@ export function AppShell() {
 }
 
 /**
- * How a screen reader learns that something went wrong, now that the facts
- * live behind a cell nobody is looking at.
- *
- * Every stacked bar used to be `role="alert"`, which announced all nine of
- * them assertively and interrupted whatever was being read. Two regions
- * instead: arriving amber facts are polite — they are worth knowing and
- * worth finishing your sentence first — and the one red fact (every query
- * going out in the clear) keeps `role="alert"`, because it is the fact that
- * earns an interruption.
- *
- * Only *arrivals*. A fact clearing announces nothing: nobody needs telling
- * that a thing they may never have heard about has stopped being true.
- * Everything already true when the page loads counts as one arrival — that
- * is the load rather than a notification, and it is the only moment a
- * reader who cannot see the cell would otherwise never learn there is
- * anything in it.
- *
- * In the shell rather than beside the cell, so it is mounted exactly once
- * and stays mounted while the routed page under it changes. It reads the
- * same query the cell does — react-query dedupes, so this is a
- * subscription, not a second request — rather than sharing state with it:
- * the cell's own bookkeeping (first-seen order, the NEW tag) is about the
- * panel, and this is about the announcement.
+ * Announce status changes politely without interrupting screen readers for each
+ * alert.
  */
 function StatusAnnouncer() {
   const status = useResolverStatus();
@@ -140,23 +95,7 @@ interface Said {
 
 const NOTHING_SAID: Said = { text: "", say: 0 };
 
-/**
- * What a region should hold next: what has just arrived, nothing at all
- * once the facts of that tone have cleared, or what it already had.
- *
- * `say` counts announcements rather than describing one. It is the key of
- * the node holding the text, because the same fault can clear and come back
- * with the same words — and re-rendering an identical string changes no
- * DOM, so a screen reader has nothing to notice and the second arrival goes
- * unannounced. A new key replaces the node instead. On the polite region
- * the key is on a *child*, not on the region: a live region that is itself
- * replaced is a new region appearing with content already in it, which is
- * the one shape that reliably announces nothing.
- *
- * Emptying is not an announcement — a region that goes blank reads nothing
- * — but it has to happen, or a fault that ended stays in the accessible
- * tree for anyone who navigates into it.
- */
+/** Announce newly arrived issues without repeating existing warnings. */
 function spoken(said: Said, arrived: string, stillTrue: boolean): Said {
   if (arrived !== "") return { text: arrived, say: said.say + 1 };
   if (!stillTrue && said.text !== "") return { text: "", say: said.say + 1 };

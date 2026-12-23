@@ -64,10 +64,8 @@ test("an empty table says so", async () => {
   expect(screen.getByText("0 leases")).toBeInTheDocument();
 });
 
-// The lease table is the engine's, not this page's: rows appear because a
-// device asked for an address, and nothing on screen causes that. The
-// interval is the `dhcp.lease_poll_seconds` setting, so this asserts both
-// that the page polls and that it polls on the operator's number.
+// The lease table is the engine's, not this page's: rows appear because a device
+// asked for an address, and nothing on screen causes that.
 test("the table refreshes on the lease poll, at the interval the setting names", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   let served = [dhcpLease({ ip: "192.168.150.104" })];
@@ -103,9 +101,6 @@ test("Release hands the address back and the row goes, and Reserve pins it", asy
     http.get("/api/v1/dhcp/leases", () => HttpResponse.json(served)),
     ...dhcpHandlers(),
     http.delete("/api/v1/dhcp/leases/:ip", ({ params }) => {
-      // The real handler drops the row from its own table before answering
-      // (internal/dhcp's Manager.Release), so the fixture does too — a
-      // fixture that kept serving the row would be kinder than the server.
       released.push(String(params.ip));
       served = served.filter((l) => l.ip !== params.ip);
       return new HttpResponse(null, { status: 204 });
@@ -123,10 +118,6 @@ test("Release hands the address back and the row goes, and Reserve pins it", asy
 
   await userEvent.click(within(leaseRows()[0]).getByRole("button", { name: "Release" }));
   await waitFor(() => expect(released).toEqual(["192.168.150.104"]));
-  // The server drops the row from its own table the moment the engine
-  // accepts, rather than waiting for the next poll to rebuild one without
-  // it — so the re-read this mutation triggers is already short of it, and
-  // Release does not read as a button that did nothing.
   await waitFor(() => expect(leaseRows()).toHaveLength(0));
 });
 
@@ -159,9 +150,6 @@ test("a reservation nothing has leased cannot be released", async () => {
 
   await waitFor(() => expect(leaseRows()).toHaveLength(1));
   const row = leaseRows()[0];
-  // There is no lease to hand back — the operator pinned the address and no
-  // client has asked for it — so the engine answers lease4-del with "no such
-  // lease" and the button is a 404 waiting to happen.
   expect(within(row).getByRole("button", { name: "Release" })).toBeDisabled();
   expect(within(row).getByRole("button", { name: "Reserve" })).toBeDisabled();
 });
@@ -178,8 +166,6 @@ test("a lease under a scope that has been deleted says so, and cannot be reserve
   await waitFor(() => expect(leaseRows()).toHaveLength(1));
   const row = leaseRows()[0];
   // A lease the engine still holds for a subnet dnsaur no longer configures.
-  // Blank would read as a rendering fault, and Reserve would 404 on the
-  // scope the reservation would have to belong to.
   expect(within(row).getByText("deleted scope")).toBeInTheDocument();
   expect(within(row).getByRole("button", { name: "Reserve" })).toBeDisabled();
   expect(within(row).getByRole("button", { name: "Release" })).toBeEnabled();

@@ -73,9 +73,6 @@ func TestMiddlewareEmitsAndFlushes(t *testing.T) {
 	for time.Now().Before(deadline) {
 		if es := fs.entries(); len(es) == 1 {
 			e := es[0]
-			// Matched is what makes list #7 explicable: the middleware has
-			// to carry it off the response onto the entry, or the stored row
-			// names a list of a hundred thousand entries and not the one line.
 			if e.QName != "ads.example" || e.Decision != "blocked" || e.ListID != 7 || e.InstanceID != "i1" || e.Matched != "ads.example" {
 				t.Fatalf("%+v", e)
 			}
@@ -156,8 +153,6 @@ func TestDropOldestKeepsNewest(t *testing.T) {
 		t.Fatalf("Dropped() = %d, want 6", got)
 	}
 	// Start Run on the same logger (all 10 entries already buffered, deterministic).
-	// Run drains the buffered entries (newest 4 q6-q9 survive in the buffer),
-	// flushes to store, then closes done when it returns.
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -179,9 +174,6 @@ func TestDropOldestKeepsNewest(t *testing.T) {
 	}
 }
 
-// dropCounter counts the warnings the drop report writes, so a test can
-// assert both that one was written and that the next minute's worth were
-// not.
 type dropCounter struct {
 	mu sync.Mutex
 	n  int
@@ -217,12 +209,6 @@ func countDrops(t *testing.T) *dropCounter {
 	return h
 }
 
-// TestDroppedEntriesWarnRateLimited: a full buffer discards queries, and
-// until now it did so in total silence — the counter existed and nothing
-// read it. The flush loop reports it instead, but at most once a minute:
-// the burst that fills a 10k buffer would otherwise write a warning per
-// second for as long as it lasts, which is a log nobody can read at the
-// moment it matters most.
 func TestDroppedEntriesWarnRateLimited(t *testing.T) {
 	warnings := countDrops(t)
 	l := New(&fakeQLStore{}, Options{Buffer: 2, BatchSize: 100, FlushEvery: time.Hour})
@@ -262,9 +248,6 @@ func TestDroppedEntriesWarnRateLimited(t *testing.T) {
 	}
 }
 
-// TestRunReportsDrops: the report has to be wired into the flush loop, not
-// merely available — a burst that fills the buffer while the store is busy
-// is exactly when nobody is calling anything by hand.
 func TestRunReportsDrops(t *testing.T) {
 	warnings := countDrops(t)
 	l := New(&fakeQLStore{}, Options{Buffer: 2, BatchSize: 100, FlushEvery: 5 * time.Millisecond})
@@ -287,10 +270,6 @@ func TestRunReportsDrops(t *testing.T) {
 	t.Fatal("the flush loop never reported the dropped entries")
 }
 
-// TestSetPrivacyHotReload verifies privacy is a live setting: flipping it
-// via SetPrivacy while the Logger is running must stop/start logging on the
-// very next query, without recreating the Logger (mirrors how app.go
-// applies a qlog.privacy setting change to the running logger).
 func TestSetPrivacyHotReload(t *testing.T) {
 	fs := &fakeQLStore{}
 	l := New(fs, Options{Privacy: "full", FlushEvery: 10 * time.Millisecond, InstanceID: "i1"})

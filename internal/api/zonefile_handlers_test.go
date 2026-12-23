@@ -31,12 +31,6 @@ func TestZoneFileExport(t *testing.T) {
 	}
 }
 
-// The filename is built from operator input, so it goes through
-// mime.FormatMediaType rather than into a hand-written `filename="%s"`:
-// that is the function that decides when a value needs quoting and escapes
-// what it quotes. A zone name can no longer carry a `"` (see
-// TestZoneCreateRejectsPunctuationInLabels), so this pins the header a
-// legitimate name produces rather than an escape.
 func TestZoneFileExportContentDispositionIsWellFormed(t *testing.T) {
 	srv, zid := newTestServerWithZone(t, "e412.in")
 	rec := srv.do(t, "GET", fmt.Sprintf("/api/v1/zones/%d/file", zid), "")
@@ -153,7 +147,7 @@ alias 300 IN A 3.3.3.3
 	}
 }
 
-// The only exception to §7's "A/AAAA writes maintain the PTR" rule.
+// Import affects only the requested zone.
 func TestZoneFileImportDoesNotWritePTRs(t *testing.T) {
 	srv, fwd := newTestServerWithZone(t, "e412.in")
 	rev := srv.createZone(t, "150.168.192.in-addr.arpa")
@@ -171,17 +165,6 @@ bifrost 300 IN A 192.168.150.10
 	}
 }
 
-// A serial must never go backwards — a secondary that has seen the higher
-// value would ignore the zone forever after (§4 D). The rule is
-// max(file, current) + 1, and both halves are asserted: "greater than
-// before" alone would hold for an implementation that simply took the
-// file's serial verbatim.
-//
-// The loop count is load-bearing. newTestServerWithZone seeds the serial
-// at 1 and each record write bumps it by one, so the zone has to be
-// written to more than four times before its serial passes importFile's 5
-// — and only then does taking the file's value verbatim show up as a
-// decrease at all.
 func TestZoneFileImportNeverLowersTheSerial(t *testing.T) {
 	srv, zid := newTestServerWithZone(t, "e412.in")
 	// Push the zone's serial well above the file's 5.
@@ -208,10 +191,6 @@ func TestZoneFileImportNeverLowersTheSerial(t *testing.T) {
 // The serial importFile's SOA carries.
 const importFileSerial uint32 = 5
 
-// The other half of max(file, current) + 1: when the file is the one
-// ahead, the zone adopts its serial rather than merely stepping its own.
-// A zone that ignored the file here would keep answering with a serial
-// below the one the file's author has already published elsewhere.
 func TestZoneFileImportAdoptsTheFilesSerialWhenItIsAhead(t *testing.T) {
 	srv, zid := newTestServerWithZone(t, "e412.in")
 	before := srv.zone(t, zid).SOASerial
@@ -236,13 +215,6 @@ func TestZoneFileImportRejectedForBuiltin(t *testing.T) {
 	}
 }
 
-// A file that names no TTL anywhere is refused rather than stored as
-// zeros. dns.ZoneParser returns Ttl 0 for a record that omits its TTL with
-// no $TTL in scope (RFC 2308 §4) without reporting anything, and a zone
-// whose SOA TTL is 0 answers every NXDOMAIN with a TTL of
-// min(SOAMinimum, SOATTL) = 0 — nothing it denies would ever be negatively
-// cached. Milestone A made soa_ttl non-client-settable so no hand write
-// could produce that (defaultSOATTL); import is not the way around it.
 func TestZoneFileImportRejectsAFileWithNoTTL(t *testing.T) {
 	srv, zid := newTestServerWithZone(t, "e412.in")
 	noTTL := `$ORIGIN e412.in.
@@ -262,11 +234,6 @@ bifrost IN A 57.129.69.158
 	}
 }
 
-// $GENERATE turns one line into any number of records, so no record it
-// produced is on a line of its own and zones.Parse reports Line 0 for
-// every record in such a file. An error message must not print "line 0" —
-// it names the record by what it is instead, which is the only handle its
-// author has on it.
 func TestZoneFileImportNamesRecordsWithoutALineByValue(t *testing.T) {
 	srv, zid := newTestServerWithZone(t, "e412.in")
 	// host1 arrives twice with different TTLs: once from the $GENERATE at
@@ -291,19 +258,6 @@ host1 600 IN A 10.0.0.9
 	}
 }
 
-// Export then import is the round trip the whole milestone rests on: a
-// zone handed back its own file must come out as no change at all. It is
-// also the only test that catches the two sides disagreeing about how one
-// RR is spelled — a bare `hello` and a quoted `"hello"` are one RR written
-// two ways, and comparing the strings rather than the RRs would report a
-// delete and an add of every such record on every import forever.
-//
-// Since buildZoneRecord normalises rdata, a hand write no longer produces
-// the unquoted spelling in the first place, so the TXT record below is
-// asserted to have been stored quoted rather than merely assumed to have
-// been. What still reaches identify()'s normalisation is a row written
-// before that fix — no migration rewrote them — which this test cannot
-// produce through the API and so does not cover.
 func TestZoneFileImportRoundTripsAnExportedZone(t *testing.T) {
 	srv := newTestServer(t)
 	zid := srv.createZone(t, "e412.in")
@@ -338,10 +292,8 @@ func TestZoneFileImportRoundTripsAnExportedZone(t *testing.T) {
 	}
 }
 
-// A master file has no way to say "present but disabled", so export leaves
-// a disabled record out (zones.Render) and import cannot see it. The file
-// is the zone, so it goes — and the dry run says so before it happens
-// rather than after.
+// A master file has no way to say "present but disabled", so export leaves a
+// disabled record out (zones.Render) and import cannot see it.
 func TestZoneFileImportDeletesDisabledRecordsAbsentFromTheFile(t *testing.T) {
 	srv, zid := newTestServerWithZone(t, "e412.in")
 	srv.createRecord(t, zid, `{"name":"parked","type":"A","ttl":300,"rdata":"9.9.9.9","enabled":false}`)
@@ -365,14 +317,8 @@ func TestZoneFileImportDeletesDisabledRecordsAbsentFromTheFile(t *testing.T) {
 	}
 }
 
-// zone_records has an index on (zone_id, name, type) but no uniqueness
-// constraint (migration 0004), and POST /records will happily write the
-// same record twice. When the file then carries one copy, exactly one row
-// has to survive — and the diff has to name the *other* one as the delete.
-// Naming the surviving row instead still leaves one record standing, so
-// the zone looks right; what breaks is the row the change was going to be
-// applied to being deleted first, which loses the change and fails the
-// write.
+// zone_records has an index on (zone_id, name, type) but no uniqueness constraint
+// (migration 0004), and POST /records will happily write the same record twice.
 func TestZoneFileImportMatchesDuplicateRowsOneForOne(t *testing.T) {
 	srv, zid := newTestServerWithZone(t, "e412.in")
 	first := srv.createRecord(t, zid, `{"name":"dup","type":"A","ttl":300,"rdata":"9.9.9.9"}`)
@@ -397,10 +343,8 @@ dup 600 IN A 9.9.9.9
 	}
 }
 
-// docs/api.md promises that every error this API returns is a flat
-// {"error": "<message>"} envelope. A rejected import needs a list to name
-// every offending line, so it carries both — a client with one error
-// handler for all endpoints still finds what it expects.
+// docs/api.md promises that every error this API returns is a flat {"error":
+// "<message>"} envelope.
 func TestZoneFileImportRejectionCarriesTheFlatErrorEnvelope(t *testing.T) {
 	srv, zid := newTestServerWithZone(t, "e412.in")
 	rec := srv.do(t, "POST", fmt.Sprintf("/api/v1/zones/%d/file", zid), importBody(t, "not a zone file at all\n", false))
@@ -435,9 +379,6 @@ func TestZoneFileImportSuccessCarriesNoError(t *testing.T) {
 	}
 }
 
-// importBodyWithoutDryRun is importBody with the dry_run field left out
-// entirely — the shape a client sends when it forgot the field, or when a
-// form serialized an unchecked box away.
 func importBodyWithoutDryRun(t *testing.T, content string) string {
 	t.Helper()
 	b, err := json.Marshal(map[string]any{"content": content})
@@ -447,11 +388,7 @@ func importBodyWithoutDryRun(t *testing.T, content string) string {
 	return string(b)
 }
 
-// Omitting dry_run must not commit. Spec §8 makes the two-step dry run the
-// safety mechanism for a destructive whole-zone replace, so a field the
-// client never sent must not be what selects the destructive branch —
-// Go's bool zero value is the wrong default here, and openapi.yaml already
-// declares the field required.
+// Omitting dry_run must not commit.
 func TestZoneFileImportRequiresDryRun(t *testing.T) {
 	srv, zid := newTestServerWithZone(t, "e412.in")
 	srv.createRecord(t, zid, `{"name":"doomed","type":"A","ttl":300,"rdata":"9.9.9.9"}`)
@@ -495,20 +432,8 @@ func TestZoneFileImportExplicitFalseStillCommits(t *testing.T) {
 	}
 }
 
-// importBodyOfExactly returns an import request body of exactly n bytes,
-// carrying a valid two-record zone file.
-//
-// The padding is a trailing comment line rather than more records, for the
-// same reason the cap exists: validation is quadratic in record count, and
-// a megabyte of records would make a test about the size check cost five
-// seconds of parsing it never reaches. Comments are dropped by the
-// splitter, so a body at the cap still resolves to the same two records
-// and the test runs in well under a second.
-//
-// The padding byte is 'x' inside that comment, which JSON encodes as
-// itself — one content byte is one body byte, so the size lands exactly
-// rather than approximately. That exactness is the point: the boundary is
-// what needs pinning.
+// importBodyOfExactly returns an import request body of exactly n bytes, carrying a
+// valid two-record zone file.
 func importBodyOfExactly(t *testing.T, n int, dry bool) string {
 	t.Helper()
 	const base = importFile + "; "
@@ -523,19 +448,6 @@ func importBodyOfExactly(t *testing.T, n int, dry bool) string {
 	return body
 }
 
-// One byte over the cap must be refused, and refused as too large. The
-// shared decode helper wraps the body in an io.LimitReader, which
-// truncates instead of erroring, so a valid file one byte over reaches the
-// JSON decoder as a document that stops mid-token and comes back as
-// "invalid json" — sending the user hunting for a syntax error in a file
-// that has none. This is the only endpoint whose body is a file the user
-// picked, so it is the only one where that mistake is reachable in normal
-// use.
-//
-// Exactly one byte over, not comfortably over: paired with
-// TestZoneFileImportAcceptsABodyAtExactlyTheCap this pins which side of
-// the comparison the cap falls on, which a body merely somewhere past the
-// limit leaves free to drift.
 func TestZoneFileImportRejectsAnOversizeBodyAsTooLarge(t *testing.T) {
 	srv, zid := newTestServerWithZone(t, "e412.in")
 	body := importBodyOfExactly(t, zoneFileMaxBytes+1, true)
@@ -552,10 +464,6 @@ func TestZoneFileImportRejectsAnOversizeBodyAsTooLarge(t *testing.T) {
 	}
 }
 
-// The other side of the boundary, one byte away: a body of exactly the cap
-// is imported, not refused. The limit is inclusive, so this is the largest
-// body the endpoint accepts — and the test that stops the check drifting
-// from > to >= and rejecting it.
 func TestZoneFileImportAcceptsABodyAtExactlyTheCap(t *testing.T) {
 	srv, zid := newTestServerWithZone(t, "e412.in")
 	body := importBodyOfExactly(t, zoneFileMaxBytes, false)
@@ -568,18 +476,6 @@ func TestZoneFileImportAcceptsABodyAtExactlyTheCap(t *testing.T) {
 	}
 }
 
-// buildZoneRecord validates the import path as well as the hand-write path
-// (spec §8: one validator, not two) and it normalises rdata. Here that has
-// to be a no-op: zones.Parse already derives ParsedRecord.RData through the
-// same call (classify), so a record read out of a file arrives normalised
-// and there is nothing left to rewrite. If it were not a no-op, import would
-// be editing the file's own records on the way in — the thing spec §8
-// objects to, and the thing that would stop a zone round-tripping back to
-// the file its author supplied.
-//
-// The fixture is deliberately every spelling normalisation touches: a bare
-// relative target, a fully qualified one, an expanded IPv6 address, an
-// unquoted TXT and a relative MX exchange.
 func TestZoneFileImportStoresExactlyWhatTheFileParsedTo(t *testing.T) {
 	const file = `$ORIGIN e412.in.
 $TTL 300

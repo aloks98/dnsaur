@@ -1,27 +1,4 @@
-/**
- * A client-side port of `notify_to`'s grammar — the rules
- * `internal/zones/notifyto.go`'s `ParseNotifyTo` applies to the same
- * string, ported so the zone detail page's Notify out field can reject a
- * malformed entry before a round trip, and so the TSIG keys screen can
- * count a key's usage (`notifyKeyNames`) without a second endpoint for it.
- *
- * **This is not the source of truth.** `internal/zones/notifyto.go`'s
- * `ParseNotifyTo` and `ValidateNotifyTo` validate `notify_to` independently
- * at write time, and the notifier (`internal/zones/notifier.go`) is what
- * actually decides who gets told and when — nothing here is consulted by
- * the DNS server at all. A bug in this file can make the field too strict
- * (blocking a value the server would accept) or too lax (letting a bad one
- * reach the server for a 400), but it can never change who is actually
- * notified. Where the two disagree, the Go parser is right and this file
- * has a bug — see that file for the format itself:
- *
- *   10.0.0.2                              default port, unsigned
- *   10.0.0.2:5353                         explicit port, unsigned
- *   ns2.example.com key:ns2-xfer          resolved at send time, signed
- *   [fd00::2]:5353 key:hetzner-xfer       an IPv6 literal takes brackets with a port
- *
- * comma-separated, whitespace tolerated, empty meaning notify nobody.
- */
+/** Mirror the server's notify_to grammar for inline validation. */
 
 import { canonicalDomainName, isValidACLKeyName, parseAddress } from "./acl";
 import { splitHostPort } from "./hostport";
@@ -43,15 +20,7 @@ type NotifyToParseResult = { ok: true; targets: NotifyTarget[] } | { ok: false; 
 
 type TargetResult = { ok: true; target: NotifyTarget } | { ok: false; error: string };
 
-/**
- * Parses `s` into the targets a NOTIFY would be sent to. An empty string is
- * valid and means notify nobody — the field's own empty state, same as
- * `parseACL`'s.
- *
- * A blank field between commas is skipped rather than rejected, mirroring
- * `ParseNotifyTo`: it names no target, so there is nothing to be wrong
- * about.
- */
+/** Parses `s` into the targets a NOTIFY would be sent to. */
 export function parseNotifyTo(s: string): NotifyToParseResult {
   const targets: NotifyTarget[] = [];
   for (const raw of s.split(",")) {
@@ -64,11 +33,10 @@ export function parseNotifyTo(s: string): NotifyToParseResult {
   return { ok: true, targets };
 }
 
-/** Every canonical TSIG key name `s` names, in the order they appear — the
- * TSIG keys screen's usage count. An unparseable value names none: the
- * field's own `parseNotifyTo` already has the error to show, and this one
- * has nothing to add to it — mirrors `NotifyToKeys`'s own reasoning in
- * notifyto.go. */
+/**
+ * Every canonical TSIG key name `s` names, in the order they appear — the TSIG keys
+ * screen's usage count.
+ */
 export function notifyKeyNames(s: string): string[] {
   const result = parseNotifyTo(s);
   if (!result.ok) return [];
@@ -88,10 +56,7 @@ function parseNotifyTarget(field: string): TargetResult {
   if (spaceIndex >= 0) {
     hostPart = field.slice(0, spaceIndex).trim();
     const rest = field.slice(spaceIndex).trim();
-    // Exactly one trailing token, and it must be the key. Anything else is
-    // refused rather than ignored: a second token is either a typo or a
-    // syntax this format does not have, and silently dropping it would
-    // store a target the operator believes is signed and is not.
+    // Exactly one trailing token, and it must be the key.
     if (!rest.toLowerCase().startsWith(NOTIFY_KEY_PREFIX)) {
       return {
         ok: false,
@@ -111,11 +76,7 @@ function parseNotifyTarget(field: string): TargetResult {
     key = canonicalDomainName(name);
   }
 
-  // A field that is only a key names no target — caught here, before the
-  // host:port split, because that split would otherwise read "key:ns2-xfer"
-  // as host "key" with port "ns2-xfer" and report a bad port number, which
-  // is both wrong and unactionable (parseNotifyTarget's own comment in
-  // notifyto.go).
+  // Catch a lone key before host:port parsing mistakes the key name for a port.
   if (hostPart.toLowerCase().startsWith(NOTIFY_KEY_PREFIX)) {
     return { ok: false, error: `notify target "${field}": needs a host before the key` };
   }
@@ -152,14 +113,6 @@ function indexOfSpaceOrTab(s: string): number {
   return -1;
 }
 
-/**
- * Mirrors `validPrimaryHost` (primaries.go, reused by notifyto.go): an IP
- * literal, or a domain name under the same guards `isValidACLKeyName`
- * applies for the same reason (`dns.IsDomainName` alone is too liberal).
- * The one difference from that function's denylist is `,`, which is
- * irrelevant here — `parseNotifyTo` has already split on every comma
- * before `host` is ever reached.
- */
 function isValidNotifyHost(host: string): boolean {
   if (parseAddress(host) !== null) return true;
   if (host === "" || /[ \t\r\n/\\:]/.test(host)) return false;
@@ -177,13 +130,9 @@ function isValidNotifyHost(host: string): boolean {
 type NotifyState = "never" | "current" | "retrying" | "gave_up";
 
 /**
- * Whether a target's state counts as *behind* — the roll-up's own count,
- * and the same rule that decides which targets earn a row of their own
- * before the caret is opened.
- *
- * `never` is deliberately not behind. A target added a moment ago has not
- * failed at anything — it just hasn't been tried yet — and rolling it into
- * "behind" would make adding a secondary look like breaking something.
+ * Whether a target's state counts as *behind* — the roll-up's own count, and the
+ * same rule that decides which targets earn a row of their own before the caret is
+ * opened.
  */
 export function isNotifyBehind(state: NotifyState): boolean {
   return state === "retrying" || state === "gave_up";
@@ -207,20 +156,8 @@ function neverNotifiedCount(targets: readonly { state: NotifyState }[]): number 
 }
 
 /**
- * The zone detail page's whole answer to "is NOTIFY working here?" in one
- * line — the glance that stands in for four rows saying "current" four
- * times. The one piece of screen logic that can be *wrong* rather than
- * merely ugly, so it is unit tested apart from the component (see
- * notify.test.ts).
- *
- * `behind` leads whenever there is any — it is the actionable signal, and
- * naming both behind *and* never-notified targets on one line would turn
- * a scannable row into a paragraph. Failing that, a never-notified target
- * is still named rather than folded into "current": "all 4 current" said
- * of a zone that just gained a target — and has told it nothing yet — is a
- * false statement on a row whose whole job is being scannable. Decided
- * 2026-09-02 by the design's author, overriding the artboard's own
- * arithmetic, which conflated the two.
+ * The zone detail page's whole answer to "is NOTIFY working here?" in one line — the
+ * glance that stands in for four rows saying "current" four times.
  */
 export function notifyRollup(targets: readonly { state: NotifyState }[]): NotifyRollup {
   const total = targets.length;
@@ -236,12 +173,8 @@ export function notifyRollup(targets: readonly { state: NotifyState }[]): Notify
 }
 
 /**
- * "+N current" / "+N never notified" / "+N current, M never notified" —
- * the row list's own hint for whatever the caret hasn't opened yet. Always
- * called with a behind-free set: a behind target already has a row of its
- * own outside this hint, so what is left to describe here is never one —
- * the same reasoning `notifyRollup`'s own resting branch uses, applied to
- * a subset instead of the whole list.
+ * "+N current" / "+N never notified" / "+N current, M never notified" — the row
+ * list's own hint for whatever the caret hasn't opened yet.
  */
 export function notifyRestLabel(targets: readonly { state: NotifyState }[]): string {
   const never = neverNotifiedCount(targets);

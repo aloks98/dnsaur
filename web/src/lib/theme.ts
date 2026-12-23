@@ -2,13 +2,10 @@ import { useSyncExternalStore } from "react";
 
 export type Theme = "light" | "dark";
 
-// Key spelled as the design spec asks ("dnsaur.theme"). public/theme-boot.js
-// reads the same one before the bundle loads, so keep the two in step.
+// Keep this key in sync with public/theme-boot.js.
 const STORAGE_KEY = "dnsaur.theme";
 
-// One MediaQueryList for the module's lifetime: window.matchMedia() hands
-// back a *new* object per call, so a fresh one per subscriber would attach
-// listeners to instances nothing can ever detach from.
+// Subscribe and unsubscribe on the same MediaQueryList instance.
 const darkMedia =
   typeof window !== "undefined" && typeof window.matchMedia === "function"
     ? window.matchMedia("(prefers-color-scheme: dark)")

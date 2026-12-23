@@ -14,10 +14,8 @@ import (
 	"github.com/aloks98/dnsaur/internal/store"
 )
 
-// fakeSync stands in for internal/app's sync subsystem, which does not exist
-// in this package and would drag a whole App behind it if it did. Everything
-// the API needs from it is the methods of Syncer, and what these tests check
-// is which of them a request reached and with what.
+// fakeSync stands in for internal/app's sync subsystem, which does not exist in this
+// package and would drag a whole App behind it if it did.
 type fakeSync struct {
 	peer      string
 	status    SyncStatus
@@ -31,8 +29,6 @@ type fakeSync struct {
 	pairErr   error
 	result    PairResult
 	// The secret the two replica-only reads take, and the id it belongs to.
-	// An empty secret authenticates nobody, which is what a main with no
-	// replicas is.
 	secret     string
 	instanceID string
 	beats      []heartbeat
@@ -125,9 +121,6 @@ func apiToken(t *testing.T, srv *Server, scope string) string {
 	return tok
 }
 
-// fromHost issues a request as if it arrived from clientIP, which is what
-// decides the pairing throttle's budget and completes a dns_addr that names
-// only a port.
 func fromHost(t *testing.T, h http.Handler, method, url, body, clientIP string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(method, url, strings.NewReader(body))
@@ -138,9 +131,6 @@ func fromHost(t *testing.T, h http.Handler, method, url, body, clientIP string) 
 	return w
 }
 
-// TestPairingCodeNeedsWriteScope: the code is what buys a place in the
-// main's registry, and a place in the registry is an implicit AXFR allow
-// (§6). A read-scoped token must not be able to mint one.
 func TestPairingCodeNeedsWriteScope(t *testing.T) {
 	srv, s, _ := testServer(t)
 	fs := &fakeSync{code: "K7M9-QRTW", expiresAt: 1757580000000}
@@ -171,9 +161,6 @@ func TestPairingCodeNeedsWriteScope(t *testing.T) {
 	}
 }
 
-// TestPairingCodeRefusedOnAReplica: a replica keeps no registry, so a code
-// it minted would buy a place in nothing. The 409 names the main to ask
-// instead.
 func TestPairingCodeRefusedOnAReplica(t *testing.T) {
 	srv, s, _ := testServer(t)
 	fs := &fakeSync{peer: "https://main.lan"}
@@ -193,11 +180,6 @@ func TestPairingCodeRefusedOnAReplica(t *testing.T) {
 	}
 }
 
-// TestPairAnswersTheSecretAndCompletesTheHost: a replica on the default
-// ":53" has no address to name, and the request it pairs over came from
-// exactly the address this main can reach it on. Without the completion the
-// default install pairs into an entry the main can neither notify nor match
-// an AXFR against (§6).
 func TestPairAnswersTheSecretAndCompletesTheHost(t *testing.T) {
 	srv, _, _ := testServer(t)
 	fs := &fakeSync{result: PairResult{Secret: "r3plic4-s3cr3t", DNSPort: 5353}}
@@ -223,10 +205,6 @@ func TestPairAnswersTheSecretAndCompletesTheHost(t *testing.T) {
 	}
 }
 
-// TestPairValidatesTheBodyBeforeSpendingTheCode: a body the main could not
-// act on must not cost the operator their code, and an address that is not
-// one must never reach the registry — it is what the transfer gate compares
-// against.
 func TestPairValidatesTheBodyBeforeSpendingTheCode(t *testing.T) {
 	srv, s, _ := testServer(t)
 	fs := &fakeSync{}
@@ -258,10 +236,6 @@ func TestPairValidatesTheBodyBeforeSpendingTheCode(t *testing.T) {
 	}
 }
 
-// TestPairWrongCodeIs403AndRateLimited: the code is 40 bits and the
-// endpoint is unauthenticated (§9), so the only thing between a guesser and
-// the registry is this budget. The refusal never says which way it was
-// wrong.
 func TestPairWrongCodeIs403AndRateLimited(t *testing.T) {
 	srv, _, _ := testServer(t)
 	srv.deps.Sync = &fakeSync{pairErr: ErrPairingRefused}
@@ -291,9 +265,6 @@ func TestPairWrongCodeIs403AndRateLimited(t *testing.T) {
 	}
 }
 
-// TestPairRefusedOnAReplica: a replica keeps no registry, so a box that
-// paired with it would be recorded where nothing notifies it and no
-// transfer is let through (§6). Refused before the throttle spends anything.
 func TestPairRefusedOnAReplica(t *testing.T) {
 	srv, _, _ := testServer(t)
 	fs := &fakeSync{peer: "https://main.lan"}
@@ -312,20 +283,12 @@ func TestPairRefusedOnAReplica(t *testing.T) {
 	}
 }
 
-// TestSyncReadsTakeOnlyAReplicaSecret: the two pull-loop reads are the one
-// place in this API a session or an API token is not a credential. The
-// bundle carries every TSIG secret on the box and the probe is the
-// heartbeat, so both belong to the replicas this main paired with and to
-// nobody else (§3, §9).
 func TestSyncReadsTakeOnlyAReplicaSecret(t *testing.T) {
 	srv, s, _ := testServer(t)
 	fs := &fakeSync{secret: "r3plic4-s3cr3t", instanceID: "r1", dnsPort: 5353}
 	srv.deps.Sync = fs
 	h := srv.Handler()
 	cookie := login(t, srv, s)
-	// One synced setting and two local ones, so "carries no local key" is a
-	// claim about a populated map rather than about an empty one. instance.id
-	// is seeded by internal/app, which no test server here has behind it.
 	if err := s.Settings().SetMany(t.Context(), map[string]string{
 		"blocking.mode": "nxdomain", "serve.dot.listen": ":853", "sync.token": "s3cr3t",
 		"instance.id": "V1StGXR8Z5jdHi6BmyT",
@@ -370,7 +333,7 @@ func TestSyncReadsTakeOnlyAReplicaSecret(t *testing.T) {
 		t.Errorf("version = %+v, want {%d %q}", got, want, id)
 	}
 	// The port the peer URL's host is joined to when sync.primary_dns names
-	// no override (§8).
+	// no override.
 	if got.DNSPort != fs.dnsPort {
 		t.Errorf("dns_port = %d, want %d", got.DNSPort, fs.dnsPort)
 	}
@@ -400,9 +363,6 @@ func TestSyncReadsTakeOnlyAReplicaSecret(t *testing.T) {
 	}
 }
 
-// TestVersionProbeWithNoAppliedParameter: a replica that has applied
-// nothing yet sends no parameter, and one sending rubbish must not be
-// recorded as having applied a version it has not.
 func TestVersionProbeWithNoAppliedParameter(t *testing.T) {
 	srv, _, _ := testServer(t)
 	fs := &fakeSync{secret: "r3plic4-s3cr3t", instanceID: "r1"}
@@ -412,9 +372,6 @@ func TestVersionProbeWithNoAppliedParameter(t *testing.T) {
 	for _, url := range []string{
 		"/api/v1/sync/version",
 		"/api/v1/sync/version?applied=banana",
-		// A version is a count that only goes up, so a negative one is not
-		// a version at all — and it would sort a replica below the box that
-		// has applied nothing.
 		"/api/v1/sync/version?applied=-5",
 	} {
 		if w := tokenReq(t, h, "GET", url, "", fs.secret); w.Code != http.StatusOK {
@@ -431,10 +388,6 @@ func TestVersionProbeWithNoAppliedParameter(t *testing.T) {
 	}
 }
 
-// TestVersionProbeFromAForgottenReplica: "Forget" can land between the
-// secret being checked and the entry being stamped, and the answer the box
-// needs then is the one it would get a moment later — pair again — rather
-// than a 503 blaming the store that is working fine.
 func TestVersionProbeFromAForgottenReplica(t *testing.T) {
 	srv, _, _ := testServer(t)
 	fs := &fakeSync{secret: "r3plic4-s3cr3t", instanceID: "r1", beatErr: ErrNotRegistered}
@@ -461,16 +414,8 @@ func TestVersionProbeFromAForgottenReplica(t *testing.T) {
 	}
 }
 
-// TestFollowWritesNothingWhenRefused: a code the main would not spend is
-// the operator mistyping it, and the box must be exactly as unconfigured
-// afterwards as it was before — a peer stored without a secret is a replica
-// that pulls a 401 forever (§3).
 func TestFollowWritesNothingWhenRefused(t *testing.T) {
 	srv, s, _ := testServer(t)
-	// Wrapped, the way a refusal comes back from the pull loop with the
-	// peer's own words on it: the handler has to recognise the sentinel
-	// rather than compare against it, and must not put the peer's words in
-	// the answer (§9).
 	fs := &fakeSync{followErr: fmt.Errorf("%w: five wrong guesses", ErrFollowRefused)}
 	srv.deps.Sync = fs
 	h := srv.Handler()
@@ -493,10 +438,6 @@ func TestFollowWritesNothingWhenRefused(t *testing.T) {
 		}
 	}
 
-	// A failure that is not a refusal is the same 502 — this box did its
-	// part and the far one did not answer usefully — but it says what
-	// happened, since there is nothing to withhold from the operator of the
-	// box that was dialling.
 	fs.followErr = errors.New("dialling https://main.lan: connection refused")
 	w = doReq(t, h, "POST", "/api/v1/sync/follow",
 		`{"peer_url":"https://main.lan","code":"K7M9-QRTW"}`, cookie)
@@ -508,9 +449,6 @@ func TestFollowWritesNothingWhenRefused(t *testing.T) {
 	}
 }
 
-// TestFollowStoresTheNormalisedPeer: the value the action writes into
-// sync.peer_url is the one PUT /settings would have taken, so the trailing
-// slash an operator pastes is off it before anything is dialled.
 func TestFollowStoresTheNormalisedPeer(t *testing.T) {
 	srv, s, _ := testServer(t)
 	fs := &fakeSync{}
@@ -528,8 +466,6 @@ func TestFollowStoresTheNormalisedPeer(t *testing.T) {
 	}
 }
 
-// TestFollowIsRefusedWhileFollowing: following a second main would hand two
-// boxes the same box to overwrite. Stop following first.
 func TestFollowIsRefusedWhileFollowing(t *testing.T) {
 	srv, s, _ := testServer(t)
 	fs := &fakeSync{peer: "https://main.lan"}
@@ -550,10 +486,6 @@ func TestFollowIsRefusedWhileFollowing(t *testing.T) {
 	}
 }
 
-// TestFollowRejectsAPeerURLTheSettingsGrammarWould: the Follow action
-// writes sync.peer_url through the store rather than through PUT
-// /settings, so this is where a value that endpoint would refuse gets
-// refused — before a code is spent on it.
 func TestFollowRejectsAPeerURLTheSettingsGrammarWould(t *testing.T) {
 	srv, s, _ := testServer(t)
 	fs := &fakeSync{}
@@ -582,9 +514,6 @@ func TestFollowRejectsAPeerURLTheSettingsGrammarWould(t *testing.T) {
 	}
 }
 
-// TestForgetRemovesAReplica is the operator's button: it revokes that
-// box's secret, and an id that is not registered is already the state the
-// caller asked for.
 func TestForgetRemovesAReplica(t *testing.T) {
 	srv, s, _ := testServer(t)
 	fs := &fakeSync{}
@@ -601,9 +530,6 @@ func TestForgetRemovesAReplica(t *testing.T) {
 	}
 }
 
-// TestSyncStatusWithoutASyncer: Deps.Sync is nil in every server with no App
-// behind it, which is a main that follows nobody and has no replicas — the
-// truthful answer, not a panic and not a 503.
 func TestSyncStatusWithoutASyncer(t *testing.T) {
 	srv, s, _ := testServer(t)
 	h := srv.Handler()
@@ -637,8 +563,6 @@ func TestSyncStatusWithoutASyncer(t *testing.T) {
 	}
 }
 
-// TestResolverStatusCarriesSync proves the strip sees a replica's own state,
-// not just the nil-syncer default above.
 func TestResolverStatusCarriesSync(t *testing.T) {
 	srv, s, _ := testServer(t)
 	srv.deps.Sync = &fakeSync{
@@ -664,15 +588,8 @@ func TestResolverStatusCarriesSync(t *testing.T) {
 	}
 }
 
-// syncUnguardedWrites are the registered write patterns a replica still
-// answers, mapped to the reason each one is not a write to synced
-// configuration. Exact whole patterns, for the reason unauthenticatedRoutes
-// uses them: an exemption written as a prefix grows on its own, and the next
-// route added under it inherits a hole in the guard silently.
-//
-// Checked in both directions by TestReplicaRefusesSyncedWrites: an entry
-// naming no registered route fails, and a registered write that is neither
-// listed here nor answered 409 on a replica fails.
+// syncUnguardedWrites are the registered write patterns a replica still answers,
+// mapped to the reason each one is not a write to synced configuration.
 var syncUnguardedWrites = map[string]string{
 	"POST /api/v1/setup":             "creates this box's own admin account; users are local (§4.3).",
 	"POST /api/v1/auth/login":        "mints this box's own session.",
@@ -710,23 +627,11 @@ var syncUnguardedWrites = map[string]string{
 		"\"managed by\" — the answer is Stop following first, not go ask the main.",
 }
 
-// operationalWrites are the two of the above that the spec calls out by
-// name, and the only ones this test issues for real — the rest either have
-// side effects that do not belong in a test about a guard (a background
-// download, a database copy) or are already covered by their own suites.
 var operationalWrites = []string{
 	"POST /api/v1/filters/lists/{id}/refresh",
 	"POST /api/v1/zones/{id}/refresh",
 }
 
-// TestReplicaRefusesSyncedWrites drives the route registry the way
-// TestEveryRouteEnforcesAuth does: every registered write to a synced
-// resource answers 409 on a replica, before it touches the store.
-//
-// Registry-driven rather than a list of endpoints, for the same reason that
-// test gives: a route added tomorrow is checked the moment it is registered,
-// and a synced resource that quietly became writable on a replica is a
-// config that drifts — which is the whole thing this feature exists to stop.
 func TestReplicaRefusesSyncedWrites(t *testing.T) {
 	srv, s, _ := testServer(t)
 	srv.deps.Sync = &fakeSync{peer: "https://main.lan"}
@@ -806,13 +711,7 @@ func TestReplicaRefusesSyncedWrites(t *testing.T) {
 		t.Error("the local half of a refused map was written anyway")
 	}
 
-	// The two reads are the reads in this list. A replica's bundle is not
-	// its own configuration to hand out — it is the main's, one pull stale
-	// and stripped of nothing — so a box pointed at a replica would follow a
-	// copy of a copy; and a box that was a main until a moment ago must stop
-	// answering the probes of the replicas it used to have, or they go on
-	// polling a box whose configuration is now somebody else's. Both say
-	// which main to point at instead, whatever credential the caller brought.
+	// The two reads are the reads in this list.
 	for _, url := range []string{"/api/v1/sync/bundle", "/api/v1/sync/version"} {
 		w = doReq(t, h, "GET", url, "", cookie)
 		if w.Code != http.StatusConflict {
@@ -824,9 +723,6 @@ func TestReplicaRefusesSyncedWrites(t *testing.T) {
 	}
 }
 
-// TestSyncTokenIsWriteOnly: the token authenticates this replica's pull from
-// the main, so GET /settings must not hand it back to anyone who can read
-// settings (spec §8).
 func TestSyncTokenIsWriteOnly(t *testing.T) {
 	srv, s, _ := testServer(t)
 	h := srv.Handler()
@@ -859,9 +755,6 @@ func TestSyncTokenIsWriteOnly(t *testing.T) {
 	}
 }
 
-// TestSyncSettingsValidation covers the five keys' grammars and the two
-// cross-field rules (§8): a peer with no token is a replica that cannot
-// pull, and a sync key id that names nothing signs nothing.
 func TestSyncSettingsValidation(t *testing.T) {
 	srv, s, _ := testServer(t)
 	h := srv.Handler()
@@ -891,7 +784,7 @@ func TestSyncSettingsValidation(t *testing.T) {
 		{"sync.primary_dns", ":53", http.StatusBadRequest},
 		{"sync.primary_dns", "", http.StatusNoContent},
 		{"sync.primary_dns", "10.0.0.5:53", http.StatusNoContent},
-		// Written by the first pairing and by nothing else (§6), so every
+		// Written by the first pairing and by nothing else, so every
 		// value is refused for the same reason the pause state is.
 		{"sync.tsig_key_id", "0", http.StatusBadRequest},
 		{"sync.tsig_key_id", "1", http.StatusBadRequest},
@@ -926,9 +819,6 @@ func TestSyncSettingsValidation(t *testing.T) {
 			t.Errorf("PUT sync.peer_url=%q = %d %s, want 400", bad, w.Code, strings.TrimSpace(w.Body.String()))
 		}
 	}
-	// A trailing slash is the one extra accepted, and it is normalised away
-	// rather than stored — "https://main.lan//api/v1/sync/version" is not a
-	// URL anybody meant.
 	if w := single("sync.peer_url", "https://main.lan/"); w.Code != http.StatusNoContent {
 		t.Fatalf("trailing slash = %d %s, want 204", w.Code, strings.TrimSpace(w.Body.String()))
 	}
@@ -955,10 +845,6 @@ func TestSyncSettingsValidation(t *testing.T) {
 
 }
 
-// TestSyncInternalsAreNotEditableSettings: sync.pairing holds the SHA-256 of
-// a 40-bit code, so a read token that could see it could grind it offline,
-// and sync.tsig_key_id is written by the first pairing rather than chosen
-// (§6). Both are bookkeeping, like the pause state, and get its treatment.
 func TestSyncInternalsAreNotEditableSettings(t *testing.T) {
 	srv, s, _ := testServer(t)
 	h := srv.Handler()
@@ -1003,9 +889,6 @@ func TestSyncInternalsAreNotEditableSettings(t *testing.T) {
 	}
 }
 
-// errorOf reads the "error" field of an envelope, failing the test if the
-// body is not one — a status assertion that passes on a body nobody parsed
-// is half an assertion.
 func errorOf(t *testing.T, w *httptest.ResponseRecorder) string {
 	t.Helper()
 	var env struct {

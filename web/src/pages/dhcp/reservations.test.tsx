@@ -63,9 +63,6 @@ test("the create form posts the scope and a canonical MAC", async () => {
   await userEvent.click(await screen.findByRole("button", { name: /new reservation/i }));
   await userEvent.selectOptions(screen.getByLabelText("Scope"), "2");
   await userEvent.type(screen.getByLabelText("Address"), "192.168.151.20");
-  // Typed in hyphen notation and in caps, which the server would accept and
-  // then store as the colon form — so the row would come back spelled
-  // differently from what was typed.
   await userEvent.type(screen.getByLabelText("MAC"), "14-7D-DA-C3-50-2E");
   await userEvent.type(screen.getByLabelText("Hostname"), "office-printer");
   await userEvent.click(screen.getByRole("button", { name: "Add" }));
@@ -110,9 +107,6 @@ test("editing patches the row without its scope, which is fixed once created", a
   await waitFor(() => expect(reservationRows()).toHaveLength(1));
   await userEvent.click(within(reservationRows()[0]).getByRole("button", { name: "Edit" }));
 
-  // No scope select on an edit: an address validated against one subnet must
-  // not be carried into another, and the server refuses a PATCH that moves
-  // one.
   expect(screen.queryByLabelText("Scope")).not.toBeInTheDocument();
   await userEvent.type(screen.getByLabelText("Comment"), "dnsaur replica");
   await userEvent.click(screen.getByRole("button", { name: "Save" }));

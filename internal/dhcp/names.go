@@ -15,37 +15,23 @@ import (
 	"github.com/miekg/dns"
 )
 
-// maxNameTTL caps what a lease's name is cached for (§8.1). A lease is state
-// this server infers rather than configuration it was given, and five
-// minutes is how long a resolver may go on believing an address that has
-// since been handed to someone else.
+// maxNameTTL caps what a lease's name is cached for.
 const maxNameTTL = 300 * time.Second
 
 // arpaSuffix is the IPv4 reverse tree. DHCPv4 hands out nothing under
 // ip6.arpa, so a query there is never one of these names.
 const arpaSuffix = ".in-addr.arpa"
 
-// ZoneCheck reports whether a zone this server holds has an exact record for
-// name. The stage asks before it answers, so a record an operator typed
-// beats a name inferred from a lease (§8.1); the app wires it to the zone
-// index, and a nil one is a server with no zones to lose to.
+// ZoneCheck reports whether a zone this server holds has an exact record for name.
 type ZoneCheck func(name string) bool
 
-// Names answers DNS from the lease table: A for a lease's sanitised hostname
-// under the suffix its scope hands out, PTR for an address inside a scope,
-// and NODATA for any other type of a name a lease does answer to. Everything
-// else goes on to the next stage untouched, which is what keeps this in
-// front of the zones stage rather than in place of it.
-//
-// **Call it once.** It subscribes to the manager, and a second call would
-// report every name collision twice.
+// Names answers lease-based A and PTR queries. Explicit zone records take priority.
 func Names(m *Manager, scopes func() []store.Scope, zc ZoneCheck) dnssrv.Middleware {
 	var view atomic.Pointer[[]store.Scope]
 	initial := scopes()
 	view.Store(&initial)
-	// Collisions are a property of the table, not of a query, so they are
-	// reported once when the table changes. On the query path this would be
-	// a line per lookup for as long as both leases live.
+	// Collisions are a property of the table, not of a query, so they are reported
+	// once when the table changes.
 	m.Subscribe(func(t *Table) {
 		current := scopes()
 		view.Store(&current)
@@ -62,12 +48,8 @@ func Names(m *Manager, scopes func() []store.Scope, zc ZoneCheck) dnssrv.Middlew
 			}
 			name, table := req.QName(), m.Table()
 			var rr dns.RR
-			// held is a name this server hands out but has no record of this
-			// type for. Answering it NODATA rather than forwarding it is
-			// what keeps an internal name off the public internet: a
-			// resolver asked for the AAAA of every A it looks up, and a
-			// forwarded one both leaks the name and comes back with
-			// whatever the internet says about it.
+			// held is a name this server hands out but has no record of this type
+			// for.
 			var held bool
 			switch req.QType() {
 			case dns.TypeA:
@@ -77,10 +59,6 @@ func Names(m *Manager, scopes func() []store.Scope, zc ZoneCheck) dnssrv.Middlew
 			default:
 				_, held = leaseFor(table, name)
 			}
-			// The zone is asked only about a name this stage would answer:
-			// every other query is one it has no opinion on, and asking
-			// about all of them would put a zone lookup in front of every
-			// forwarded query for nothing.
 			if (rr == nil && !held) || (zc != nil && zc(name)) {
 				return next.ServeDNS(ctx, req)
 			}
@@ -95,9 +73,7 @@ func Names(m *Manager, scopes func() []store.Scope, zc ZoneCheck) dnssrv.Middlew
 	}
 }
 
-// leaseFor is the live lease a name resolves to. A lease that has run out is
-// not one, which is what keeps the NODATA answer and the A answer agreeing
-// about which names this server holds.
+// leaseFor is the live lease a name resolves to.
 func leaseFor(t *Table, name string) (LeaseEntry, bool) {
 	label, suffix, ok := strings.Cut(name, ".")
 	if !ok {
@@ -154,11 +130,8 @@ func reverse(t *Table, qname, name string, scopes []store.Scope) dns.RR {
 	}
 }
 
-// ttlFor is min(300, what is left of the lease), and reports false for a
-// lease that has already run out: Kea keeps an expired lease in its database
-// until it reclaims it, and the address may be someone else's by then, so it
-// is not a name this server hands out at all. A reservation nothing has
-// leased has no expiry to shorten the TTL with.
+// ttlFor caps the TTL at 300 seconds or the remaining lease lifetime and rejects
+// expired leases.
 func ttlFor(e LeaseEntry) (uint32, bool) {
 	if e.ExpiresAt.IsZero() {
 		return uint32(maxNameTTL / time.Second), true
@@ -201,10 +174,7 @@ func inAnyScope(addr netip.Addr, scopes []store.Scope) bool {
 	return false
 }
 
-// logCollisions reports every lease that wanted a name another lease kept
-// (§8.1). The table has already picked the winner; without this the loser is
-// simply missing from DNS, with nothing anywhere saying why, and "why does
-// my-laptop resolve to the wrong machine" is the question it answers.
+// logCollisions reports every lease that wanted a name another lease kept.
 func logCollisions(log *slog.Logger, t *Table) {
 	wanted := map[string][]LeaseEntry{}
 	for _, e := range t.All() {

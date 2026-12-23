@@ -36,11 +36,6 @@ this is not a domain line
 	}
 }
 
-// TestParseListWildcardLines covers hagezi's wildcard/* format, which is
-// mainstream and which the parser used to reject line by line: validDomain's
-// charset has no `*`, so a 4.5 MB file of `*.host.tld` produced zero entries
-// and a silently-useless list. Only a *leading* `*.` is stripped — a star
-// anywhere else is still not a domain.
 func TestParseListWildcardLines(t *testing.T) {
 	in := `*.analytics.004gmbh.de
 *.cdn.007moms.com
@@ -63,18 +58,11 @@ ads.*.example.com
 			t.Fatalf("block[%d]=%q want %q", i, res.Block[i], d)
 		}
 	}
-	// ads.*.example.com, *ads.example.net (star not its own label), *.com
-	// (bare TLD once stripped) and *.*.doubled.example (only one leading
-	// label is stripped) must all still be rejected.
 	if res.Skipped != 4 {
 		t.Fatalf("skipped %d, want 4", res.Skipped)
 	}
 }
 
-// TestParseListWildcardKeepsABPGuard pins the boundary: stripping a leading
-// `*.` for plain/hosts lines must not loosen abpDomain, which deliberately
-// refuses ABP rules containing / ^ $ * | because their semantics aren't
-// implemented.
 func TestParseListWildcardKeepsABPGuard(t *testing.T) {
 	res, err := ParseList(strings.NewReader("||*.starred.example^\n@@||*.starred.example^\n"))
 	if err != nil {
@@ -88,10 +76,6 @@ func TestParseListWildcardKeepsABPGuard(t *testing.T) {
 	}
 }
 
-// TestWildcardEntryBlocksApexAndSubdomains documents the one deliberate
-// difference from strict AdGuard `*.x` semantics: the stripped entry covers
-// the apex too, matching dnsmasq's address=/x/ reading. Both directions are
-// asserted so a future "fix" to exclude the apex has to argue with a test.
 func TestWildcardEntryBlocksApexAndSubdomains(t *testing.T) {
 	res, err := ParseList(strings.NewReader("*.analytics.example.com\n"))
 	if err != nil {
@@ -111,9 +95,6 @@ func TestWildcardEntryBlocksApexAndSubdomains(t *testing.T) {
 	}
 }
 
-// TestParseListSkipsTheBOM: a UTF-8 BOM is not whitespace, so it used to
-// glue itself to the first line — the first entry of a BOM-prefixed list was
-// silently dropped, and a BOM-prefixed comment stopped being a comment.
 func TestParseListSkipsTheBOM(t *testing.T) {
 	res, err := ParseList(strings.NewReader("\uFEFF0.0.0.0 first.example.com\n0.0.0.0 second.example.com\n"))
 	if err != nil {
@@ -131,9 +112,6 @@ func TestParseListSkipsTheBOM(t *testing.T) {
 	}
 }
 
-// TestParseListConvertsIDN: entries arrive in Unicode, queries arrive as
-// punycode. Rejecting the Unicode spelling on the ASCII charset meant a list
-// naming пример.рф never blocked xn--e1afmkfd.xn--p1ai.
 func TestParseListConvertsIDN(t *testing.T) {
 	res, err := ParseList(strings.NewReader("0.0.0.0 пример.рф\n||münchen.example^\n"))
 	if err != nil {
@@ -150,9 +128,6 @@ func TestParseListConvertsIDN(t *testing.T) {
 	}
 }
 
-// TestParseListSkipsOverlongLines: one absurd line used to abort the scanner
-// with ErrTooLong, which failed the whole list — a million usable entries
-// discarded because of one. It counts as skipped, and parsing continues.
 func TestParseListSkipsOverlongLines(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("0.0.0.0 before.example.com\n")
@@ -171,10 +146,6 @@ func TestParseListSkipsOverlongLines(t *testing.T) {
 	}
 }
 
-// TestParseListLineShapes pins the formats a list may arrive in: CRLF from a
-// Windows-authored file, a comment after an entry, the `::`/`::1` hosts
-// prefixes, `||domain` without the trailing `^`, ABP `$`-modifier lines
-// (unsupported, skipped), and uppercase normalisation.
 func TestParseListLineShapes(t *testing.T) {
 	in := "0.0.0.0 CRLF.Example.com\r\n" +
 		"0.0.0.0 mid.example.com # why it is here\r\n" +
@@ -200,10 +171,6 @@ func TestParseListLineShapes(t *testing.T) {
 	}
 }
 
-// TestRulePattern is what a manual rule is validated against: the same label
-// rules a list entry gets, plus single labels, minus the "must contain a
-// dot" requirement — and with the leading `*.` stripped, because stored
-// verbatim it becomes a label the trie can never match.
 func TestRulePattern(t *testing.T) {
 	for _, tc := range []struct {
 		in, want string

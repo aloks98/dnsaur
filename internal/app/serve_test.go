@@ -23,9 +23,6 @@ import (
 // file carries, and the ServerName every test client verifies against.
 const testCertName = "dot.test"
 
-// writeCert puts a keypair on disk in certbot's layout (a PEM certificate,
-// a PEM key) and returns the two paths — what CertProvider, and so the
-// reconciler, actually reads.
 func writeCert(t *testing.T, dir, name string, cert tls.Certificate) (certPath, keyPath string) {
 	t.Helper()
 	certPath = filepath.Join(dir, name+".crt")
@@ -39,12 +36,6 @@ func writeCert(t *testing.T, dir, name string, cert tls.Certificate) (certPath, 
 	return certPath, keyPath
 }
 
-// freeTCPAddr finds a currently-unused loopback TCP address by binding to
-// port 0 and immediately releasing it, so a test can name a real,
-// deterministic address before anything is listening on it — needed for
-// the address-change and occupied-port tests, where ":0" itself would
-// defeat the point (the reconciler has to be told a real address to move
-// to or fail to bind).
 func freeTCPAddr(t *testing.T) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -58,9 +49,6 @@ func freeTCPAddr(t *testing.T) string {
 	return addr
 }
 
-// newServingTestApp builds an App with a real (mock) default upstream and a
-// self-signed keypair on disk for testCertName, ready to be pointed at by
-// serve.tls.cert/key.
 func newServingTestApp(t *testing.T) (a *App, pool *x509.CertPool, certPath, keyPath string) {
 	t.Helper()
 	pub := mockDNS(t, answerA("5.6.7.8"))
@@ -70,12 +58,7 @@ func newServingTestApp(t *testing.T) (a *App, pool *x509.CertPool, certPath, key
 	return a, pool, certPath, keyPath
 }
 
-// setInternal is Settings().SetInternal with the test's Fatal wired in. It
-// (deliberately, like main_test.go's withSetting/SetInternal calls) does
-// not go through the Changes() notification the live settings watcher
-// reacts to — every test here calls a.applySettings itself, synchronously,
-// so an assertion runs against a reconcile pass that has actually
-// returned rather than one merely believed to have happened by now.
+// setInternal is Settings().SetInternal with the test's Fatal wired in.
 func setInternal(t *testing.T, a *App, key, value string) {
 	t.Helper()
 	if err := a.Store().Settings().SetInternal(context.Background(), key, value); err != nil {
@@ -129,9 +112,6 @@ func askOverDoT(t *testing.T, pool *x509.CertPool, addr, name string) {
 	}
 }
 
-// Test 1 (load-bearing): enabling DoT actually starts a listener that
-// answers a real query over a real TLS connection — not merely a
-// servingState that claims it did.
 func TestServingEnablingDoTStartsAListener(t *testing.T) {
 	a, pool, certPath, keyPath := newServingTestApp(t)
 	addr := freeTCPAddr(t)
@@ -152,12 +132,6 @@ func TestServingEnablingDoTStartsAListener(t *testing.T) {
 	askOverDoT(t, pool, status.Addr, "example.com")
 }
 
-// Test 2 (load-bearing): toggling DoH must not drop a live DoT connection.
-// dns.Client keeps no connection of its own, so the persistent connection
-// is dialled explicitly and reused via ExchangeWithConnContext — the same
-// pattern internal/upstream/dot.go's pool uses. This is the test a
-// reconciler that stops and restarts every listener on every reconcile
-// fails, and nothing else in this file would catch it.
 func TestServingTogglingDoHLeavesALiveDoTConnectionWorking(t *testing.T) {
 	ctx := context.Background()
 	a, pool, certPath, keyPath := newServingTestApp(t)
@@ -209,9 +183,6 @@ func TestServingTogglingDoHLeavesALiveDoTConnectionWorking(t *testing.T) {
 	askOnConn("after.example")
 }
 
-// Test 3: disabling actually stops the listener — the port becomes
-// bindable again by something else, not merely "the setting now reads
-// false".
 func TestServingDisablingStopsTheListener(t *testing.T) {
 	ctx := context.Background()
 	a, _, certPath, keyPath := newServingTestApp(t)
@@ -237,9 +208,8 @@ func TestServingDisablingStopsTheListener(t *testing.T) {
 	_ = ln.Close()
 }
 
-// Test 4: a bind failure — the ordinary "the port is already in use" kind —
-// is recorded in servingState rather than merely logged. Ports 853 and 443
-// are privileged, so this is not a corner case in production.
+// Test 4: a bind failure — the ordinary "the port is already in use" kind — is
+// recorded in servingState rather than merely logged.
 func TestServingBindFailureIsRecorded(t *testing.T) {
 	a, _, certPath, keyPath := newServingTestApp(t)
 	addr := freeTCPAddr(t)
@@ -262,17 +232,12 @@ func TestServingBindFailureIsRecorded(t *testing.T) {
 	if !status.Enabled {
 		t.Error("DoT.Enabled is false; the setting still says true even though the bind failed — intent and reality must both be visible")
 	}
-	// Fix round 1: the address that failed to bind is the useful half of a
-	// privileged-port error ("bind :853: address already in use") — Task
-	// 9's status UI can only name *that* something failed without it.
 	if status.Addr != addr {
 		t.Errorf("DoT.Addr = %q after a failed bind, want %q — the address is what makes the error actionable", status.Addr, addr)
 	}
 }
 
-// Test 5: an address change is a real move. The new address serves, and
-// nothing is left listening on the old one — a stop-then-start, not a
-// second listener alongside the first.
+// Test 5: an address change is a real move.
 func TestServingAddressChangeMovesTheListener(t *testing.T) {
 	ctx := context.Background()
 	a, pool, certPath, keyPath := newServingTestApp(t)
@@ -301,12 +266,8 @@ func TestServingAddressChangeMovesTheListener(t *testing.T) {
 	askOverDoT(t, pool, addr2, "example.com")
 }
 
-// Test 6: a settings write with nothing to do with serving must disturb
-// neither listener. Mechanically this exercises the same "leave alone"
-// branch Test 2 does, reached through a different trigger — an unrelated
-// key rather than the other protocol — so a reconciler keyed narrowly on
-// "did a serve.* key change" rather than "does the desired state differ"
-// could pass one and fail the other.
+// Test 6: a settings write with nothing to do with serving must disturb neither
+// listener.
 func TestServingUnrelatedSettingsWriteDisturbsNeitherListener(t *testing.T) {
 	ctx := context.Background()
 	a, pool, certPath, keyPath := newServingTestApp(t)
@@ -347,27 +308,13 @@ func TestServingUnrelatedSettingsWriteDisturbsNeitherListener(t *testing.T) {
 	}
 }
 
-// --- Rule 3: "enabled but no usable certificate" is a live state ----------
-//
-// Fix round 1 added coverage for both directions the brief's rule 3
-// describes: a certificate that never loads in the first place, and one
-// that stops being loadable after a listener is already up and using it.
-// Neither was in the original six-test list.
-
-// Rule 3, direction 1: a certificate that cannot be loaded at all is an
-// ordinary bind-time failure — reported through servingState, with the
-// port left free — not a listener that silently comes up unable to serve
-// a single handshake.
 func TestServingUnreadableCertificateReportsAndLeavesPortFree(t *testing.T) {
 	a, _, _, _ := newServingTestApp(t)
 	addr := freeTCPAddr(t)
 	dir := t.TempDir()
 
-	// Absolute paths — satisfying the API's own grammar for serve.tls.* —
-	// naming files that simply do not exist. Task 7's review established
-	// enabling against a certificate that never loads is a reachable
-	// stored state; this is the simplest way to reach it directly, without
-	// going through a save that first had to succeed with a valid pair.
+	// Absolute paths — satisfying the API's own grammar for serve.tls.* — naming
+	// files that simply do not exist.
 	setInternal(t, a, "serve.tls.cert", filepath.Join(dir, "missing.crt"))
 	setInternal(t, a, "serve.tls.key", filepath.Join(dir, "missing.key"))
 	setInternal(t, a, "serve.dot.listen", addr)
@@ -392,11 +339,8 @@ func TestServingUnreadableCertificateReportsAndLeavesPortFree(t *testing.T) {
 	_ = ln.Close()
 }
 
-// Rule 3, direction 2: a certificate deleted out from under an
-// already-running listener must not take the listener down. Its
-// CertProvider already has a successfully-loaded keypair cached (Task 4),
-// and nothing here may re-probe the filesystem for a listener the diff
-// says is unchanged.
+// Rule 3, direction 2: a certificate deleted out from under an already-running
+// listener must not take the listener down.
 func TestServingCertificateDeletedUnderARunningListenerLeavesItServing(t *testing.T) {
 	a, pool, certPath, keyPath := newServingTestApp(t)
 	addr := freeTCPAddr(t)
@@ -413,9 +357,6 @@ func TestServingCertificateDeletedUnderARunningListenerLeavesItServing(t *testin
 		t.Fatalf("removing the key: %v", err)
 	}
 
-	// A reconcile triggered by something that has nothing to do with DoT —
-	// the same shape as any unrelated settings write reaching
-	// applySettings while the certificate happens to be gone.
 	setInternal(t, a, "blocking.mode", "nxdomain")
 	a.applySettings(context.Background())
 
@@ -424,19 +365,11 @@ func TestServingCertificateDeletedUnderARunningListenerLeavesItServing(t *testin
 		t.Fatalf("DoT = %+v after its certificate files were deleted; want it left running, untouched", status)
 	}
 
-	// The load-bearing assertion: the listener's own CertProvider is still
-	// serving the keypair it loaded before the files vanished, proven end
-	// to end with a real handshake rather than by inspecting state.
 	askOverDoT(t, pool, status.Addr, "still-alive.example")
 }
 
 // --- Fix round 1: cert-path change detection and settings-read safety -----
 
-// Repointing serve.tls.cert/key at a *different, valid* keypair while a
-// listener is up is a save the API accepts (Task 7) and must actually take
-// effect: the listener has to restart and serve the new certificate, not
-// silently keep the old one running under a status that still claims
-// success.
 func TestServingCertificatePathChangeRestartsTheListener(t *testing.T) {
 	a, pool1, certPath1, keyPath1 := newServingTestApp(t)
 	addr := freeTCPAddr(t)
@@ -464,10 +397,6 @@ func TestServingCertificatePathChangeRestartsTheListener(t *testing.T) {
 		t.Fatalf("DoT moved address (%s -> %s) from a certificate-only change; only the certificate changed", before.Addr, after.Addr)
 	}
 
-	// The load-bearing assertion: a client trusting the NEW certificate
-	// completes a handshake and gets an answer — proof the listener
-	// actually restarted with the new keypair rather than going on serving
-	// the old one, unnoticed, from a diff that only ever compared addresses.
 	client := &dns.Client{
 		Net: "tcp-tls", Timeout: 5 * time.Second,
 		TLSConfig: &tls.Config{ServerName: secondCertName, RootCAs: pool2, MinVersion: tls.VersionTLS12},
@@ -479,12 +408,8 @@ func TestServingCertificatePathChangeRestartsTheListener(t *testing.T) {
 	}
 }
 
-// A settings-store read failure must not read as "the operator disabled
-// encrypted DNS". Simulated with an already-canceled context: verified
-// separately that Settings().Get returns a real error ("context canceled")
-// against one, which is what actually distinguishes this from a merely
-// absent key (("", false, nil), not an error) — the distinction
-// reconcileServing has to preserve for this test to mean anything.
+// A settings-store read failure must not read as "the operator disabled encrypted
+// DNS".
 func TestServingSettingsReadFailureLeavesListenersUntouched(t *testing.T) {
 	a, pool, certPath, keyPath := newServingTestApp(t)
 	addr := freeTCPAddr(t)
@@ -512,12 +437,6 @@ func TestServingSettingsReadFailureLeavesListenersUntouched(t *testing.T) {
 	askOverDoT(t, pool, before.DoT.Addr, "still-alive.example")
 }
 
-// DoT and DoH read the same serve.tls.cert/key settings, so they must be
-// built from the exact same CertProvider instance rather than two
-// independent ones each caching the on-disk keypair's mtime on their own —
-// two such caches can disagree briefly across a renewal. This pins the
-// sharing primitive itself: identical paths return the identical instance,
-// and different paths do not.
 func TestServingCertProviderForSharesOneInstancePerPathPair(t *testing.T) {
 	a, _, certPath, keyPath := newServingTestApp(t)
 
@@ -535,13 +454,10 @@ func TestServingCertProviderForSharesOneInstancePerPathPair(t *testing.T) {
 	}
 }
 
-// --- Task 9: status and certificate-expiry reporting -----------------------
+// Listener status and certificate expiry.
 
 // Serving satisfies api.ResolverStatus by converting the reconciler's own
-// protocolState into api.ProtocolStatus. This proves the conversion is
-// faithful for both a working listener and one that failed to bind — DoT
-// and DoH fail independently, so the API has to be able to tell them apart
-// rather than reporting one aggregated boolean.
+// protocolState into api.ProtocolStatus.
 func TestServingReportsThroughTheAPIInterface(t *testing.T) {
 	a, _, certPath, keyPath := newServingTestApp(t)
 	dotAddr := freeTCPAddr(t)
@@ -576,10 +492,6 @@ func TestServingReportsThroughTheAPIInterface(t *testing.T) {
 	}
 }
 
-// A fresh install, or one where neither encrypted protocol has ever been
-// enabled, has no certificate loaded at all — CertExpiry must report that
-// as ok=false rather than as a zero-value NotAfter that would look like a
-// certificate that expired long ago.
 func TestCertExpiryWithNothingLoadedReportsNotOk(t *testing.T) {
 	a, _, _, _ := newServingTestApp(t)
 	if _, _, ok := a.CertExpiry(); ok {
@@ -587,10 +499,6 @@ func TestCertExpiryWithNothingLoadedReportsNotOk(t *testing.T) {
 	}
 }
 
-// newServingTestAppWithCertExpiry builds an App and enables DoT against a
-// freshly minted certificate expiring dur from now — enough to force the
-// shared CertProvider to actually load it (buildTLSConfig's eager load), so
-// Leaf(), and so CertExpiry, has something to report.
 func newServingTestAppWithCertExpiry(t *testing.T, dur time.Duration) *App {
 	t.Helper()
 	pub := mockDNS(t, answerA("5.6.7.8"))
@@ -604,9 +512,6 @@ func newServingTestAppWithCertExpiry(t *testing.T, dur time.Duration) *App {
 	return a
 }
 
-// The 14-day threshold (certExpiryWarningWindow) has to be tested on both
-// sides: a certificate that only checked the warning case could not tell a
-// working threshold from one that always fires.
 func TestCertExpiryWarnsInsideTheThresholdNotOutsideIt(t *testing.T) {
 	t.Run("13 days out warns", func(t *testing.T) {
 		a := newServingTestAppWithCertExpiry(t, 13*24*time.Hour)
@@ -632,9 +537,7 @@ func TestCertExpiryWarnsInsideTheThresholdNotOutsideIt(t *testing.T) {
 }
 
 // dohClient builds an http.Client speaking DNS-over-HTTPS against a server
-// presenting a certificate for testCertName, trusted via pool. HTTP/2 is
-// forced on: setting TLSClientConfig disables net/http's own automatic
-// attempt, and the DoH listener negotiates h2 by default.
+// presenting a certificate for testCertName, trusted via pool.
 func dohClient(pool *x509.CertPool) *http.Client {
 	return &http.Client{
 		Timeout: 5 * time.Second,
@@ -681,17 +584,6 @@ func askOverDoH(t *testing.T, pool *x509.CertPool, addr, name string) {
 	}
 }
 
-// Enabling DoH actually starts an endpoint that answers a real query
-// through the real pipeline — the DoH half of Test 1, which was declared
-// load-bearing on the argument that a servingState claiming success is not
-// proof of anything.
-//
-// That argument was never applied to DoH: enableDoH appears three times
-// above and nothing ever dialled the address it produced, so every DoH
-// assertion in this file stopped at "the socket bound". A DoH listener
-// wired to a nil handler, or to a mux with the wrong path, or holding a
-// tls.Config whose certificate never loads for a real handshake, would have
-// satisfied all of them.
 func TestServingEnablingDoHStartsAnEndpointThatAnswers(t *testing.T) {
 	a, pool, certPath, keyPath := newServingTestApp(t)
 	addr := freeTCPAddr(t)
@@ -709,14 +601,8 @@ func TestServingEnablingDoHStartsAnEndpointThatAnswers(t *testing.T) {
 	askOverDoH(t, pool, status.Addr, "example.com")
 }
 
-// A bind failure whose cause the operator has since cleared is retried, and
-// the state corrects itself with no settings write at all.
-//
-// Spec §8 promises the warning clears "on its own … when a later reconcile
-// binds successfully". Until this existed nothing *caused* a later
-// reconcile: reconcileServing ran only from applySettings, so an operator
-// who stopped whatever was holding the port watched the banner stay up
-// until some unrelated setting happened to be saved.
+// A bind failure whose cause the operator has since cleared is retried, and the
+// state corrects itself with no settings write at all.
 func TestServingRetriesAFailedBindOnItsOwn(t *testing.T) {
 	// Shortened for the test only; restored before anything else runs.
 	prev := servingRetryEvery
@@ -760,9 +646,6 @@ func TestServingRetriesAFailedBindOnItsOwn(t *testing.T) {
 }
 
 // The retry only fires for a protocol that is enabled and not listening.
-// Without this, the guard could be dropped and the ticker would put six
-// settings reads on a clock forever, for the overwhelmingly common case
-// where nothing is wrong.
 func TestNeedsRetryOnlyForEnabledButNotListening(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -780,11 +663,6 @@ func TestNeedsRetryOnlyForEnabledButNotListening(t *testing.T) {
 }
 
 // Turning both protocols off stops the certificate being reported at all.
-//
-// The shared CertProvider used to be built once and never cleared, so
-// CertExpiry went on answering ok=true from the last keypair that loaded —
-// and the "expires in N days" banner went on nagging about a certificate
-// nothing serves, until the process restarted.
 func TestCertExpiryStopsReportingOnceBothProtocolsAreOff(t *testing.T) {
 	a, _, certPath, keyPath := newServingTestApp(t)
 	enableDoT(t, a, certPath, keyPath, freeTCPAddr(t))
@@ -800,9 +678,6 @@ func TestCertExpiryStopsReportingOnceBothProtocolsAreOff(t *testing.T) {
 	}
 }
 
-// Blanking the certificate paths, with nothing enabled, has the same
-// effect: there is no certificate to describe any more, so nothing is
-// described.
 func TestCertExpiryStopsReportingOnceThePathsAreBlanked(t *testing.T) {
 	a, _, certPath, keyPath := newServingTestApp(t)
 	enableDoT(t, a, certPath, keyPath, freeTCPAddr(t))
@@ -820,13 +695,8 @@ func TestCertExpiryStopsReportingOnceThePathsAreBlanked(t *testing.T) {
 	}
 }
 
-// A renewal on disk moves the reported expiry without anyone having to
-// connect first.
-//
-// CertProvider.Leaf only advances when a handshake forces a reload, so
-// reading it alone left a quiet resolver reporting the old NotAfter — and
-// the expiry warning up — indefinitely after certbot had already fixed the
-// problem the warning was about.
+// A renewal on disk moves the reported expiry without anyone having to connect
+// first.
 func TestCertExpiryFollowsARenewalWithoutAHandshake(t *testing.T) {
 	a, _, seedCertPath, _ := newServingTestApp(t)
 	near, _ := certtest.ForWithExpiry(t, testCertName, time.Now().Add(3*24*time.Hour))
@@ -861,15 +731,6 @@ func TestCertExpiryFollowsARenewalWithoutAHandshake(t *testing.T) {
 
 // --- Follow-up: a shutdown and a reconcile pass cannot interleave ---------
 
-// Once shutdownAll has run, a reconcile pass starts nothing — over a
-// configuration the first half of this test proves does start a listener,
-// so "nothing started" below cannot be the settings' doing.
-//
-// This is the pass App.Shutdown races. applySettings ends in a reconcile
-// and a.wg.Wait waits for it, and a pass already past its settings read
-// consults nothing further that a shutdown changes: before shutdownAll held
-// passMu, such a pass went on to bind fresh listeners and commit them into
-// the reconciler that had just been emptied.
 func TestServingReconcilingAfterShutdownAllStartsNothing(t *testing.T) {
 	ctx := context.Background()
 	a, _, certPath, keyPath := newServingTestApp(t)
@@ -898,14 +759,8 @@ func TestServingReconcilingAfterShutdownAllStartsNothing(t *testing.T) {
 	_ = ln.Close()
 }
 
-// reopenForTest puts the reconciler back into its just-constructed state,
-// so the next iteration below races a shutdown that has not happened yet.
-// Taken under both locks, so it is ordered against the retry loop the test
-// App is running.
-//
-// Test-only, and deliberately not a method in serve.go: closed is one-way
-// in production because a reopen is the only way back into the race
-// shutdownAll closes.
+// reopenForTest puts the reconciler back into its just-constructed state, so the
+// next iteration below races a shutdown that has not happened yet.
 func reopenForTest(r *servingReconciler) {
 	r.passMu.Lock()
 	defer r.passMu.Unlock()
@@ -916,13 +771,8 @@ func reopenForTest(r *servingReconciler) {
 	r.state = servingState{}
 }
 
-// A reconcile pass and a shutdown started together leave nothing bound,
-// whichever of the two wins the lock. Only those two orderings exist —
-// the pass finishes and the shutdown stops what it started, or the
-// shutdown wins and the pass starts nothing — and this asserts the
-// property they share, on a real socket rather than on servingState.
-//
-// Run under -race, it also pins closed's write and read to one lock.
+// A reconcile pass and a shutdown started together leave nothing bound, whichever of
+// the two wins the lock.
 func TestServingConcurrentShutdownAndReconcileLeaveNothingBound(t *testing.T) {
 	ctx := context.Background()
 	a, _, certPath, keyPath := newServingTestApp(t)

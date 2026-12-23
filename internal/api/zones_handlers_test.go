@@ -21,12 +21,6 @@ import (
 	"github.com/miekg/dns"
 )
 
-// zoneTestServer is a thin convenience wrapper over the package's existing
-// testServer/doReq/login harness (server_test.go): it adds the zone-focused
-// helpers (do/zone/records) the brief's tests are written against, without
-// duplicating any of what testServer/doReq/login already do — every request
-// still goes through the real Server.Handler(), and store.Zones() is used
-// only to read back what a handler wrote, never to bypass one.
 type zoneTestServer struct {
 	srv    *Server
 	store  store.Store
@@ -64,10 +58,6 @@ func (ts *zoneTestServer) records(t *testing.T, zoneID int64) []store.ZoneRecord
 	return recs
 }
 
-// recordsByType is records() narrowed to one RR type — for assertions about
-// a single type in a zone that also holds records the test didn't write
-// (every API-created zone gets an apex NS, and a reverse zone gets its PTRs
-// alongside it).
 func (ts *zoneTestServer) recordsByType(t *testing.T, zoneID int64, recType string) []store.ZoneRecord {
 	t.Helper()
 	var out []store.ZoneRecord
@@ -90,11 +80,8 @@ func (ts *zoneTestServer) allZones(t *testing.T) []store.Zone {
 	return zs
 }
 
-// createZone creates a zone through POST /api/v1/zones and returns its id,
-// failing the test if the create didn't. Unlike newTestServerWithZone
-// (zonerecords_handlers_test.go), which seeds through the store to leave the
-// apex bare, this goes through the handler — so the zone is exactly what a
-// user would get, apex NS included.
+// createZone creates a zone through POST /api/v1/zones and returns its id, failing
+// the test if the create didn't.
 func (ts *zoneTestServer) createZone(t *testing.T, name string) int64 {
 	t.Helper()
 	rec := ts.do(t, "POST", "/api/v1/zones", fmt.Sprintf(`{"name":%q}`, name))
@@ -128,10 +115,7 @@ func createdID(t *testing.T, rec *httptest.ResponseRecorder) int64 {
 	return got.ID
 }
 
-// zoneIDByName looks up a seeded zone's id by name. The built-in zones
-// (store.BuiltinZones) are seeded by migration rather than created through
-// the API, so tests that need one of their ids can't get it back from a
-// create response the way every other zone test does.
+// zoneIDByName looks up a seeded zone's id by name.
 func (ts *zoneTestServer) zoneIDByName(t *testing.T, name string) int64 {
 	t.Helper()
 	zs := ts.allZones(t)
@@ -172,12 +156,8 @@ func TestZoneCreateRejectsBadName(t *testing.T) {
 	}
 }
 
-// dns.IsDomainName documents itself as "extremely liberal" and accepts a
-// semicolon, a quote, an exclamation mark and a NUL inside a label. None of
-// those survive a round trip through the things a zone name is put into: a
-// zone named "a;b.lan" exports `$ORIGIN a;b.lan.`, where `;` starts a
-// comment, so the file it hands the operator cannot be imported back; and
-// `a"b.lan` closes the quoted filename in Content-Disposition.
+// dns.IsDomainName documents itself as "extremely liberal" and accepts a semicolon,
+// a quote, an exclamation mark and a NUL inside a label.
 func TestZoneCreateRejectsPunctuationInLabels(t *testing.T) {
 	srv := newTestServer(t)
 	for _, name := range []string{`a;b.lan`, `a"b.lan`, `a!b.lan`, "a\x00b.lan", `a\\b.lan`, `*.lan`} {
@@ -198,11 +178,8 @@ func TestZoneCreateRejectsPunctuationInLabels(t *testing.T) {
 	}
 }
 
-// soa_ns and soa_mbox go straight into the zone's SOA and, for soa_ns, into
-// the apex NS record seeded beside it. Unvalidated, `POST /zones
-// {"soa_ns":"not a hostname"}` answered 201 and wrote an NS row whose rdata
-// fails ToRR: the answer path drops it silently and every outbound AXFR
-// errors, with a zone that looks fine in the dashboard.
+// soa_ns and soa_mbox go straight into the zone's SOA and, for soa_ns, into the apex
+// NS record seeded beside it.
 func TestZoneCreateValidatesSOAFields(t *testing.T) {
 	srv := newTestServer(t)
 	for _, body := range []string{
@@ -216,20 +193,12 @@ func TestZoneCreateValidatesSOAFields(t *testing.T) {
 			t.Errorf("POST %s status = %d body = %s, want 400", body, rec.Code, rec.Body)
 		}
 	}
-	// A mailbox whose local part contains a dot spells it `\.` (RFC 1035
-	// §8), and that escape has to survive the check rather than be read as
-	// a label separator with a stray backslash in it.
 	if rec := srv.do(t, "POST", "/api/v1/zones",
 		`{"name":"ok.e412.in","soa_ns":"ns1.e412.in.","soa_mbox":"first\\.last.e412.in."}`); rec.Code != http.StatusCreated {
 		t.Fatalf("valid SOA fields: status = %d body = %s", rec.Code, rec.Body)
 	}
 }
 
-// The seeded apex NS is written through buildZoneRecord — the same validator
-// a hand write goes through — rather than straight into AddRecord, so it
-// cannot be a row the resolver refuses to serve. Checking existence is not
-// enough: the defect this pins produced an NS row that existed and could not
-// be parsed.
 func TestZoneCreateSeedsAServableApexNS(t *testing.T) {
 	srv := newTestServer(t)
 	id := srv.createZone(t, "e412.in")
@@ -272,15 +241,6 @@ func TestZonePatchValidatesNameAndSOAFields(t *testing.T) {
 	}
 }
 
-// A PATCH is a read-merge-write of the whole row, so two of them touching
-// different fields used to overwrite each other: whichever committed second
-// wrote the whole zone from a snapshot taken before the first one landed.
-//
-// The hook fires once, on the read the outer PATCH performs, and runs a
-// second complete PATCH inside that window — the exact interleaving, made
-// deterministic instead of hoped for. The outer write must then notice the
-// row moved, redo its merge against the row as it now is, and land both
-// fields.
 func TestZonePatchDoesNotClobberAConcurrentPatch(t *testing.T) {
 	srv := newTestServer(t)
 	id := srv.createZone(t, "e412.in")
@@ -304,9 +264,8 @@ func TestZonePatchDoesNotClobberAConcurrentPatch(t *testing.T) {
 	}
 }
 
-// hookedStore/hookedZoneStore let a test run code inside the window between
-// a handler's read of a zone and its write of one. Everything but Zone() is
-// the real store: this is a seam for timing, not a fake.
+// hookedStore/hookedZoneStore let a test run code inside the window between a
+// handler's read of a zone and its write of one.
 type hookedStore struct {
 	store.Store
 	zones store.ZoneStore
@@ -316,9 +275,7 @@ func (h *hookedStore) Zones() store.ZoneStore { return h.zones }
 
 type hookedZoneStore struct {
 	store.ZoneStore
-	// afterRead runs once, after the first Zone() read completes. Guarded by
-	// an atomic rather than a sync.Once because the hook itself reads a zone,
-	// and Once.Do is not reentrant.
+	// afterRead runs once, after the first Zone() read completes.
 	afterRead func()
 	fired     atomic.Bool
 }
@@ -331,16 +288,9 @@ func (h *hookedZoneStore) Zone(ctx context.Context, id int64) (store.Zone, error
 	return z, err
 }
 
-// primary, secondary, forwarder and stub are the four types this API can
-// create. internal is the RFC 6303 built-ins seeded at migration and stays
-// refused — a type that cannot be created cannot misbehave. Any type outside
-// the four must 400, not just nonsense values.
-//
-// stub and forwarder were in this list through Milestone D6's Task 4 (see
-// TestZoneCreateAcceptsForwarderAndStub); dropped once each became
-// creatable, the same way secondary was dropped when D2 landed — keeping a
-// type here after it becomes creatable would measure nothing, the failure
-// mode TestZonePatchRejectsAnUnservableType's doc comment already names.
+// primary, secondary, forwarder and stub are the four types this API can create.
+// internal is the RFC 6303 built-ins seeded at migration and stays refused — a type
+// that cannot be created cannot misbehave.
 func TestZoneCreateRejectsAnUnservableType(t *testing.T) {
 	srv := newTestServer(t)
 	for _, zt := range []string{"internal", "banana"} {
@@ -365,9 +315,6 @@ func TestZoneDeleteTakesRecords(t *testing.T) {
 	var got struct{ ID int64 }
 	_ = json.Unmarshal(rec.Body.Bytes(), &got)
 
-	// Add a second record beyond the auto-created apex NS, so the delete
-	// assertion below proves every record went with the zone, not just the
-	// seeded one.
 	if _, err := srv.store.Zones().AddRecord(t.Context(), store.ZoneRecord{
 		ZoneID: got.ID, Name: "www", Type: "A", TTL: 300, RData: "192.168.1.9", Enabled: true,
 	}); err != nil {
@@ -401,10 +348,8 @@ func TestZoneCreateMakesApexNS(t *testing.T) {
 	}
 }
 
-// store.AddZone binds soa_ttl explicitly, so a zero SOATTL is written as 0
-// rather than falling back to the schema's DEFAULT 900. The negative-answer
-// TTL is min(SOAMinimum, SOATTL), so a zero here silently makes every
-// NXDOMAIN this zone hands out uncacheable.
+// store.AddZone binds soa_ttl explicitly, so a zero SOATTL is written as 0 rather
+// than falling back to the schema's DEFAULT 900.
 func TestZoneCreateDefaultsSOATTLNonZero(t *testing.T) {
 	srv := newTestServer(t)
 	rec := srv.do(t, "POST", "/api/v1/zones", `{"name":"e412.in"}`)
@@ -439,11 +384,6 @@ func TestZonesListAndGet(t *testing.T) {
 	} else {
 		var zs []store.Zone
 		_ = json.Unmarshal(rec.Body.Bytes(), &zs)
-		// Every fresh store also carries the RFC 6303 built-in zones
-		// (store.BuiltinZones), so the list holds those plus the one zone
-		// this test created — an exact count, not just "contains it", so a
-		// bug that duplicates or leaks an extra zone through this exact
-		// create+list path would still be caught.
 		if want := 1 + len(store.BuiltinZones); len(zs) != want {
 			t.Fatalf("list = %d zones (%+v), want %d (the built-ins + the created zone)", len(zs), zs, want)
 		}
@@ -507,13 +447,7 @@ func TestZonePatch(t *testing.T) {
 	}
 }
 
-// The PATCH twin of TestZoneCreateRejectsAnUnservableType. Renamed from
-// TestZonePatchRejectsNonPrimaryType, which used "secondary" as its rejected
-// type and so measured nothing once secondary became creatable — it would
-// have kept passing on the missing primaries alone, which is
-// TestPatchToSecondaryRequiresPrimaries' job. stub and forwarder were
-// dropped from the list the same way, once D6's Task 4 made them creatable
-// too — see TestZoneCreateAcceptsForwarderAndStub.
+// The PATCH twin of TestZoneCreateRejectsAnUnservableType.
 func TestZonePatchRejectsAnUnservableType(t *testing.T) {
 	srv := newTestServer(t)
 	rec := srv.do(t, "POST", "/api/v1/zones", `{"name":"e412.in"}`)
@@ -551,9 +485,7 @@ func TestZoneDeleteUnknownIs404(t *testing.T) {
 	}
 }
 
-// A built-in zone is infrastructure, not content. The UI already hides these
-// controls; without a server guard the API would honour a request the UI
-// never offers, and a built-in could be edited or deleted out from under it.
+// A built-in zone is infrastructure, not content.
 func TestInternalZoneRejectsWrites(t *testing.T) {
 	srv := newTestServer(t)
 	id := srv.zoneIDByName(t, "localhost")
@@ -601,14 +533,8 @@ func TestSecondaryZoneRejectsAnUnknownTSIGKey(t *testing.T) {
 	}
 }
 
-// The two tests above assert a refusal, and a handler that refused every
-// secondary would satisfy both. This is the one that says a secondary is
-// creatable at all, and it pins the three things that make it one: the
-// primaries string is stored exactly as written (a hostname primary has to
-// survive its address changing, so nothing is resolved at write), the TSIG
-// key is recorded, and no apex NS is invented — a secondary's contents come
-// from its primary, and seeding a record dnsaur made up would put data in a
-// zone it does not own.
+// The two tests above assert a refusal, and a handler that refused every secondary
+// would satisfy both.
 func TestSecondaryZoneIsCreatable(t *testing.T) {
 	srv := newTestServer(t)
 	keyID := createTSIGKey(t, srv, "xfer.e412.in.")
@@ -647,9 +573,7 @@ func TestSecondaryZoneRejectsMalformedPrimaries(t *testing.T) {
 	}
 }
 
-// primaries and tsig_key_id describe a transfer. A primary zone has none, so
-// accepting them there would store configuration that nothing will ever read
-// and that the UI would show as if it meant something.
+// primaries and tsig_key_id describe a transfer.
 func TestPrimaryZoneRejectsTransferFields(t *testing.T) {
 	srv := newTestServer(t)
 	if rec := srv.do(t, "POST", "/api/v1/zones",
@@ -663,9 +587,6 @@ func TestPrimaryZoneRejectsTransferFields(t *testing.T) {
 	}
 }
 
-// PATCH has to enforce the same rule as POST or it is the way around it: a
-// primary patched to secondary without primaries would be exactly the zone
-// TestSecondaryZoneRequiresPrimaries refuses to create.
 func TestPatchToSecondaryRequiresPrimaries(t *testing.T) {
 	srv := newTestServer(t)
 	rec := srv.do(t, "POST", "/api/v1/zones", `{"name":"e412.in"}`)
@@ -686,12 +607,6 @@ func TestPatchToSecondaryRequiresPrimaries(t *testing.T) {
 	}
 }
 
-// allow_transfer joins checkZoneTransferConfig's (type, primaries,
-// tsig_key_id) triple for the same reason primaries and tsig_key_id do — "a
-// rule enforced on POST and not on PATCH is a rule with a way around it".
-// What's stored is zones.FormatACL's canonical spelling, never the raw
-// input: Task 2's TSIG-key delete guard matches key:<name> inside the
-// stored string in SQL and depends on that spelling exactly.
 func TestZoneCreateStoresAllowTransferCanonically(t *testing.T) {
 	srv := newTestServer(t)
 	createTSIGKey(t, srv, "NS2")
@@ -744,7 +659,7 @@ func TestZonePatchValidatesAllowTransferToo(t *testing.T) {
 	}
 }
 
-// A secondary re-serves what it pulled (§9.5.3), so allow_transfer is not
+// A secondary re-serves what it pulled, so allow_transfer is not
 // secondary-only the way primaries is.
 func TestAllowTransferIsAcceptedOnBothServingTypes(t *testing.T) {
 	srv := newTestServer(t)
@@ -758,9 +673,6 @@ func TestAllowTransferIsAcceptedOnBothServingTypes(t *testing.T) {
 	}
 }
 
-// notify_to joins allow_transfer as applying to both primary and secondary —
-// unlike primaries and tsig_key_id, which are secondary-only — because a
-// secondary that re-serves what it pulled has its own downstream secondaries.
 func TestZoneCreateAcceptsNotifyToOnBothTransferTypes(t *testing.T) {
 	for _, zoneType := range []string{"primary", "secondary"} {
 		t.Run(zoneType, func(t *testing.T) {
@@ -775,9 +687,6 @@ func TestZoneCreateAcceptsNotifyToOnBothTransferTypes(t *testing.T) {
 				t.Fatalf("status %d, body %s", rec.Code, rec.Body)
 			}
 			id := createdID(t, rec)
-			// Stored canonical, not as typed — the delete guard matches
-			// key:<name> inside this column in SQL and can only do that
-			// because the spelling is known.
 			if got := srv.zone(t, id).NotifyTo; got != "10.0.0.2:53, 10.0.0.3:5353" {
 				t.Errorf("notify_to = %q, want the canonical spelling", got)
 			}
@@ -785,11 +694,6 @@ func TestZoneCreateAcceptsNotifyToOnBothTransferTypes(t *testing.T) {
 	}
 }
 
-// The built-ins are the only reachable `internal` zones, and stub/forwarder
-// cannot be created at all — see the type gate at the top of
-// handleZoneCreate — so the create path with a type the API refuses outright
-// is where this rule is observable; a notify list on any of them is
-// configuration nothing reads.
 func TestZoneNotifyToRefusedOnNonTransferTypes(t *testing.T) {
 	srv := newTestServer(t)
 	rec := srv.do(t, "POST", "/api/v1/zones", `{"name":"example.com","type":"internal","notify_to":"10.0.0.2"}`)
@@ -822,9 +726,6 @@ func TestZoneNotifyToRejectsMalformedAndUnknownKeys(t *testing.T) {
 	}
 }
 
-// A rule enforced on POST and not on PATCH is a rule with a way around it —
-// checkZoneTransferConfig's own doc comment, and the reason it validates the
-// zone as it would be *stored* rather than the request body.
 func TestZonePatchValidatesNotifyTo(t *testing.T) {
 	srv := newTestServer(t)
 	rec := srv.do(t, "POST", "/api/v1/zones", `{"name":"example.com","type":"primary"}`)
@@ -837,13 +738,6 @@ func TestZonePatchValidatesNotifyTo(t *testing.T) {
 	if bad := srv.do(t, "PATCH", path, `{"notify_to":"10.0.0.2:0"}`); bad.Code != http.StatusBadRequest {
 		t.Fatalf("PATCH with a bad port: status %d, body %s", bad.Code, bad.Body)
 	}
-	// A malformed value is also caught by canonicalNotifyTo's own re-parse,
-	// so the case above alone doesn't pin checkZoneTransferConfig's presence
-	// on the patch path — an unknown key is checked nowhere else, so this
-	// one does: skipping checkZoneTransferConfig on PATCH (verified by hand)
-	// lets this 204 through with a notify_to naming a key that does not
-	// exist, which is exactly the "rule with a way around it" the create
-	// path already refuses (TestZoneNotifyToRejectsMalformedAndUnknownKeys).
 	if badKey := srv.do(t, "PATCH", path, `{"notify_to":"10.0.0.2 key:nope"}`); badKey.Code != http.StatusBadRequest {
 		t.Fatalf("PATCH with an unknown key: status %d, body %s", badKey.Code, badKey.Body)
 	}
@@ -855,9 +749,6 @@ func TestZonePatchValidatesNotifyTo(t *testing.T) {
 		t.Errorf("notify_to = %q, want the canonical spelling", got)
 	}
 
-	// Clearing it back to empty must work — a zone that stops notifying is
-	// an ordinary edit, and an empty string must not be read as "unset, keep
-	// what was there".
 	if cleared := srv.do(t, "PATCH", path, `{"notify_to":""}`); cleared.Code != http.StatusNoContent {
 		t.Fatalf("clearing PATCH: status %d, body %s", cleared.Code, cleared.Body)
 	}
@@ -866,20 +757,12 @@ func TestZonePatchValidatesNotifyTo(t *testing.T) {
 	}
 }
 
-// fakeZoneRefresher stands in for zones.Refresher. The real one transfers by
-// opening a TCP connection to a primary and speaking AXFR; what this handler
-// owes is the plumbing around that — which zone it asks for, what it does
-// with the answer, and what it does with the error — and none of that needs
-// a primary to be standing up. internal/zones/refresh_test.go is where the
-// transfer itself is tested.
+// fakeZoneRefresher stands in for zones.Refresher.
 type fakeZoneRefresher struct {
 	mu     sync.Mutex
 	calls  []int64
 	result zones.TransferResult
 	err    error
-	// status is what Status reports for every zone; the zero value means the
-	// scheduler has never seen one, which is what a server with no pass yet
-	// reports and what every other test here wants.
 	status zones.RefreshStatus
 	seen   bool
 }
@@ -922,10 +805,8 @@ func createSecondary(t *testing.T, srv *zoneTestServer, name, primaries string) 
 	return createdID(t, rec)
 }
 
-// The response is the outcome, not an acknowledgement — see
-// handleZoneRefresh on why this endpoint is synchronous. `primary` and
-// `records` are the two fields the zone row cannot supply afterwards, so
-// they are the ones worth asserting on.
+// The response is the outcome, not an acknowledgement — see handleZoneRefresh on why
+// this endpoint is synchronous.
 func TestZoneRefreshReportsTheTransferOutcome(t *testing.T) {
 	fake := &fakeZoneRefresher{result: zones.TransferResult{
 		Primary:     netip.MustParseAddrPort("203.0.113.9:53"),
@@ -960,11 +841,6 @@ func TestZoneRefreshReportsTheTransferOutcome(t *testing.T) {
 	}
 }
 
-// The error text is the only account of a failed transfer the API ever gives
-// — the scheduler's own record of one is process-local and does not survive a
-// restart — so it goes through verbatim rather than being replaced with a
-// generic message. 502 because nothing here is broken: a server this one
-// depends on could not be reached.
 func TestZoneRefreshPassesTheTransferErrorThrough(t *testing.T) {
 	fake := &fakeZoneRefresher{err: errors.New(
 		"203.0.113.9:53: dial tcp 203.0.113.9:53: connect: connection refused")}
@@ -986,14 +862,6 @@ func TestZoneRefreshPassesTheTransferErrorThrough(t *testing.T) {
 	}
 }
 
-// A stub pulls from a master too — two ordinary queries for the apex SOA and
-// NS instead of an AXFR — so the button means something for it, and the
-// scheduler behind it has handled one since stub zones were put on the
-// schedule.
-//
-// expires_at comes back 0 and that is the answer, not a missing value: a stub
-// is never given an expiry (§9.11.8). A client must render it as "does not
-// expire" rather than as an expiry at the epoch.
 func TestZoneRefreshAcceptsAStubZone(t *testing.T) {
 	fake := &fakeZoneRefresher{result: zones.TransferResult{
 		Primary:     netip.MustParseAddrPort("203.0.113.9:53"),
@@ -1028,14 +896,6 @@ func TestZoneRefreshAcceptsAStubZone(t *testing.T) {
 	}
 }
 
-// The other side of the same boundary, which is what stops it from being
-// widened to "any zone at all".
-//
-// A primary is authored here and a forwarder names its upstreams outright in
-// forward_to: neither has a master, so refreshing one is a no-op wearing a
-// button. Refused here rather than left to come back as a 502 from the
-// fetcher's own type check, which would read as "the other server failed"
-// about a fetch that was never attempted.
 func TestZoneRefreshRefusesAZoneWithNoMaster(t *testing.T) {
 	for _, tc := range []struct{ zoneType, body string }{
 		{"primary", `{"name":"e412.in","type":"primary"}`},
@@ -1073,10 +933,6 @@ func TestZoneRefreshOnAnUnknownZoneIs404(t *testing.T) {
 	}
 }
 
-// A server built without the scheduler (every test server, and any future
-// mode that runs the API without the DNS side) answers rather than panicking
-// on a nil dependency. 503, not 404: the zone exists, this server just is not
-// the thing that transfers it.
 func TestZoneRefreshWithoutASchedulerIsUnavailable(t *testing.T) {
 	srv := newTestServer(t)
 	id := createSecondary(t, srv, "e412.in", "203.0.113.9")
@@ -1222,11 +1078,7 @@ func TestZonePatchValidatesForwardTo(t *testing.T) {
 	}
 }
 
-// PATCH forward_to onto a zone that is not a forwarder. Only
-// checkZoneTransferConfig refuses this — canonicalForwardTo parses the
-// value happily, because the value itself is well-formed. So this is the
-// case that fails if the type gate is removed or reordered on the patch
-// path, and the malformed-port case above is not.
+// PATCH forward_to onto a zone that is not a forwarder.
 func TestZonePatchRefusesForwardToOnAnotherType(t *testing.T) {
 	ts := newTestServer(t)
 	rec := ts.do(t, "POST", "/api/v1/zones", `{"name":"ad.corp.example","type":"stub","primaries":"10.0.0.9"}`)
@@ -1240,12 +1092,6 @@ func TestZonePatchRefusesForwardToOnAnotherType(t *testing.T) {
 	}
 }
 
-// A second shape of the same gap: patching a forwarder's type to stub
-// without touching forward_to in the same request leaves the merged zone —
-// the value checkZoneTransferConfig actually validates — with forward_to
-// still set from before. Refused for the same reason as the case above: the
-// stored value was well-formed when it was written, so only the type gate
-// catches this, not a re-parse.
 func TestZonePatchRefusesTypeChangeThatLeavesForwardToStale(t *testing.T) {
 	ts := newTestServer(t)
 	rec := ts.do(t, "POST", "/api/v1/zones", `{"name":"corp.example","type":"forwarder","forward_to":"10.0.0.1"}`)
@@ -1259,14 +1105,6 @@ func TestZonePatchRefusesTypeChangeThatLeavesForwardToStale(t *testing.T) {
 	}
 }
 
-// TestZonesListFilters covers ?type= and ?enabled= on GET /zones.
-//
-// Without them a dashboard that wants the forwarders fetches every zone —
-// built-in reverse zones included, sixteen of them on a fresh install — and
-// throws most of it away. The filtering is done in the handler rather than
-// in SQL: ZoneStore.Zones takes no options, and a homelab's zone count is
-// the sixteen seeded ones plus a handful, so a WHERE clause would be a
-// store-interface change to save a slice scan.
 func TestZonesListFilters(t *testing.T) {
 	srv, s, _ := testServer(t)
 	h := srv.Handler()
@@ -1311,9 +1149,6 @@ func TestZonesListFilters(t *testing.T) {
 	if got := names("?type=internal"); len(got) == 0 || slices.Contains(got, "home.test") {
 		t.Errorf("?type=internal = %v, want the built-in zones and nothing else", got)
 	}
-	// An empty parameter is not a filter: ?type= is the shape a form sends
-	// for "no choice made", and answering nothing to it would be a listing
-	// that silently empties itself.
 	if got := names("?type=&enabled="); len(got) != len(all) {
 		t.Errorf("?type=&enabled= returned %d zones, want all %d", len(got), len(all))
 	}
@@ -1327,10 +1162,6 @@ func TestZonesListFilters(t *testing.T) {
 	}
 }
 
-// The scheduler's own view of a zone has no column — it is process-local
-// (zones.Refresher.Status) — so the only way it reaches a screen is on the
-// zone the API answers with. Both routes carry it, because both are read by
-// a page that shows it.
 func TestZoneReadsCarryTheSchedulerStatus(t *testing.T) {
 	fake := &fakeZoneRefresher{status: zones.RefreshStatus{
 		NotBefore: time.UnixMilli(1754000240000),
@@ -1383,9 +1214,6 @@ func TestZoneReadsCarryTheSchedulerStatus(t *testing.T) {
 	}
 }
 
-// A zone the scheduler has never seen — a primary, or a secondary in a
-// process that has not run a pass yet — reports zeroes rather than a stale
-// number from another zone.
 func TestZoneReadsCarryZeroesWhenTheSchedulerHasNoState(t *testing.T) {
 	srv := newTestServer(t)
 	rec := srv.do(t, "POST", "/api/v1/zones", `{"name":"e412.in"}`)
@@ -1409,9 +1237,6 @@ func TestZoneReadsCarryZeroesWhenTheSchedulerHasNoState(t *testing.T) {
 
 // ── POST /zones/{id}/clone ────────────────────────────────────────────────
 
-// A second site's zone is the first one's with a different apex: the same
-// hosts, the same ACL, the same notify targets. Building it by hand is thirty
-// record writes and one forgotten allow_transfer.
 func TestZoneCloneCopiesTheConfigurationAndTheRecords(t *testing.T) {
 	srv := newTestServer(t)
 	rec := srv.do(t, "POST", "/api/v1/zones",
@@ -1439,18 +1264,12 @@ func TestZoneCloneCopiesTheConfigurationAndTheRecords(t *testing.T) {
 
 	clone := srv.zone(t, id)
 	source := srv.zone(t, src)
-	// The name is the one thing that differs, normalised like any other zone
-	// name — and the serial starts over, because this zone has published
-	// nothing yet and inheriting a serial would claim it had.
 	if clone.Name != "e412.dev" {
 		t.Errorf("name = %q, want %q", clone.Name, "e412.dev")
 	}
 	if clone.SOASerial != 1 {
 		t.Errorf("soa_serial = %d, want 1", clone.SOASerial)
 	}
-	// The SOA's two names carry over verbatim: they name *servers*, not
-	// records inside the zone, and rewriting them would silently repoint the
-	// clone at a nameserver nobody asked for.
 	for _, f := range []struct {
 		name      string
 		got, want any

@@ -12,12 +12,8 @@ function wrapper(client: QueryClient) {
   );
 }
 
-// POST /tokens is the only place the plaintext token exists, and the account
-// page shows it once and lets it go. Without gcTime: 0 the mutation result —
-// the token itself — stayed readable through the mutation cache for the
-// default five minutes after the dialog closed, on a screen the operator has
-// already walked away from. use-totp.ts pins the same rule for the TOTP
-// secret.
+// POST /tokens is the only place the plaintext token exists, and the account page
+// shows it once and lets it go.
 test("the created token does not linger in the mutation cache", async () => {
   server.use(
     http.post("/api/v1/tokens", () =>

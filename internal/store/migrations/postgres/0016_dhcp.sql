@@ -1,12 +1,5 @@
 -- +goose Up
--- DHCP scopes and reservations. dnsaur is the control plane and ISC Kea is
--- the engine: these two tables are the whole of what an operator edits, and
--- the engine's config is rendered from them. Kea's own lease database is not
--- here — it is the engine's state, read back rather than written.
---
--- Both tables travel in a config bundle under the main's ids, so a
--- reservation means the same row on both boxes, exactly as rules and zones do.
--- See docs/superpowers/specs/2026-09-13-dhcp-design.md sections 4.3 and 4.4.
+-- Replicate scopes and reservations. Kea stores and synchronizes leases.
 
 CREATE TABLE dhcp_scopes (
   id BIGSERIAL PRIMARY KEY,
@@ -50,10 +43,7 @@ CREATE TABLE dhcp_scopes (
   next_server TEXT NOT NULL DEFAULT '',
   server_hostname TEXT NOT NULL DEFAULT '',
   boot_file TEXT NOT NULL DEFAULT '',
-  -- The escape hatch, as JSON: [{"code":150,"hex":"0A2A0005"}]. Any option
-  -- with no column of its own, handed to the engine as raw bytes. Codes the
-  -- renderer already emits by name are refused (store.ValidateScope), so one
-  -- option never has two answers.
+  -- Custom DHCP options carry a numeric code and hex data.
   options TEXT NOT NULL DEFAULT '[]',
   -- False makes Kea key a lease on the hardware address alone and ignore
   -- option 61, which is what cloned VMs sharing a client id need.
@@ -67,10 +57,7 @@ CREATE TABLE dhcp_scopes (
 
 CREATE TABLE dhcp_reservations (
   id BIGSERIAL PRIMARY KEY,
-  -- No ON DELETE CASCADE: DHCPStore.DeleteScope removes a scope's
-  -- reservations itself, in the same transaction, so the bundle's prune can
-  -- keep its one rule — children before parents — for this pair as for
-  -- every other.
+  -- Require explicit reservation removal before deleting the scope.
   scope_id BIGINT NOT NULL REFERENCES dhcp_scopes(id),
   -- Canonical lowercase 'aa:bb:cc:dd:ee:ff' (store.CanonicalMAC). Stored
   -- canonically so the unique index below actually means "this NIC",

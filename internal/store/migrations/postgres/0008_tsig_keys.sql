@@ -1,9 +1,6 @@
 -- +goose Up
--- A TSIG key authenticates a zone transfer (RFC 8945). Unlike an API token,
--- which is stored as a sha256 hash because it only ever needs comparing, a
--- TSIG secret must be recoverable: the server signs with it. That follows the
--- TOTP precedent in users, not the auth_tokens one -- and it means this table
--- is credential material in the clear.
+-- TSIG signing requires the original secret, so protect database backups
+-- accordingly.
 CREATE TABLE tsig_keys (
   id BIGSERIAL PRIMARY KEY,
   -- A domain name, canonical form (lowercase, trailing dot): it arrives as

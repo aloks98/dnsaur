@@ -7,9 +7,6 @@ import (
 	"testing"
 )
 
-// noConfigFile puts the test in a directory with no dnsaur.yaml in it, so
-// Load(DefaultPath) exercises the "no config file at all" setup rather than
-// picking up whatever happens to sit in the working directory.
 func noConfigFile(t *testing.T) string {
 	t.Helper()
 	t.Chdir(t.TempDir())
@@ -47,12 +44,6 @@ func TestFileAndEnvPrecedence(t *testing.T) {
 	}
 }
 
-// TestTrustedProxies covers the one bootstrap key whose value decides
-// whether a forwarded header is believed at all: written either way (YAML
-// list or env), a bare address accepted as a single host, and a value that
-// is not an address refused at startup rather than silently ignored — a
-// typo'd CIDR that loaded as "trust nothing" would ship the session cookie
-// without Secure and say nothing.
 func TestTrustedProxies(t *testing.T) {
 	if c, err := Load(noConfigFile(t)); err != nil || len(c.TrustedProxies) != 0 {
 		t.Fatalf("default should trust nothing: %v %v", c.TrustedProxies, err)
@@ -104,9 +95,6 @@ func TestPostgresRequiresDSN(t *testing.T) {
 	}
 }
 
-// A named config file that is not there is a typo, not a deployment running
-// without one: starting on defaults hides the typo behind a server that
-// answers but resolves nothing the operator configured.
 func TestExplicitMissingFileRejected(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "dnsuar.yaml") // the classic transposition
 	_, err := Load(p)
@@ -128,9 +116,8 @@ func TestMalformedYAMLRejected(t *testing.T) {
 	}
 }
 
-// dns_listen written as a scalar is the natural thing to type for a single
-// address, and koanf's Strings returns nothing for it. Unchecked, that bound
-// no DNS listener at all and the server ran answering no queries.
+// dns_listen written as a scalar is the natural thing to type for a single address,
+// and koanf's Strings returns nothing for it.
 func TestScalarDNSListen(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "c.yaml")
 	if err := os.WriteFile(p, []byte("dns_listen: \":5353\"\n"), 0o644); err != nil {
@@ -172,9 +159,7 @@ func TestEmptyDNSListenRejected(t *testing.T) {
 	})
 }
 
-// The env list is hand-written, so it arrives with the spacing a human
-// types. Every entry goes to net.Listen verbatim, and " :5353" does not
-// bind.
+// The env list is hand-written, so it arrives with the spacing a human types.
 func TestEnvDNSListenParsing(t *testing.T) {
 	t.Setenv("DNSAUR_DNS_LISTEN", " :53, 127.0.0.1:5353 ,")
 	c, err := Load(noConfigFile(t))
@@ -192,9 +177,6 @@ func TestEnvDNSListenParsing(t *testing.T) {
 	}
 }
 
-// A file list and an env list naming the same addresses have to produce the
-// same value: they are the same configuration written two ways, and only one
-// of them was being trimmed.
 func TestFileAndEnvDNSListenAgree(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "c.yaml")
 	if err := os.WriteFile(p, []byte("dns_listen:\n  - \" :53\"\n  - \"127.0.0.1:5353 \"\n"), 0o644); err != nil {
@@ -238,11 +220,8 @@ func TestValidLogLevelsAccepted(t *testing.T) {
 	}
 }
 
-// log_format defaults to json, because every install that predates the key
-// was logging json and an upgrade must not change what their log shipper is
-// parsing. An unreadable value is refused for the same reason log_level is:
-// silently falling back leaves an operator who asked for text logs reading
-// json and nothing saying why.
+// log_format defaults to json, because every install that predates the key was
+// logging json and an upgrade must not change what their log shipper is parsing.
 func TestLogFormat(t *testing.T) {
 	if c, err := Load(noConfigFile(t)); err != nil || c.LogFormat != "json" {
 		t.Fatalf("default log_format = %q (%v), want json", c.LogFormat, err)
@@ -266,11 +245,6 @@ func TestLogFormat(t *testing.T) {
 	}
 }
 
-// The startup log has to say where each bootstrap value came from:
-// "log_level=info" on its own never distinguishes a level the operator set
-// from the one they got by not setting it, which is the whole question when
-// the config file turns out not to be the one being read. A file+env mix is
-// where that gets reported wrong, so it is what this pins.
 func TestEffectiveReportsSourcePerKey(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "c.yaml")
 	body := "http_listen: \":9999\"\ndata_dir: /var/lib/dnsaur\n" +

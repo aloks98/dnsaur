@@ -46,11 +46,8 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
       title="Command palette"
       description="Jump to a page in dnsaur"
     >
-      {/* rnui's CommandDialog is only the Dialog shell — unlike shadcn's, it
-          does NOT wrap its children in the cmdk root. Every Command* part
-          below reads cmdk's store off a context that defaults to undefined,
-          so without this <Command> the palette throws "Cannot read properties
-          of undefined (reading 'subscribe')" the moment it opens. */}
+      {/* rnui's CommandDialog is only the Dialog shell — unlike shadcn's, it does NOT
+          wrap its children in the cmdk root. */}
       <Command>
         <CommandInput placeholder="Jump to a page…" />
         <CommandList>

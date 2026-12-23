@@ -104,12 +104,8 @@ function recordRows(): HTMLElement[] {
 }
 
 /**
- * The scrolling list's children in DOM order, each named by the slot it
- * carries: a plain record row, or the form that has taken one row's place.
- *
- * Order is the assertion these enable — an edited record's form has to sit
- * where its own row was, not above the list. The add band is deliberately
- * outside this container, so it never shows up here.
+ * The scrolling list's children in DOM order, each named by the slot it carries: a
+ * plain record row, or the form that has taken one row's place.
  */
 function listSlots(): string[] {
   const list = screen.getByTestId("zone-record-list");
@@ -127,10 +123,6 @@ async function openAddRow(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByLabelText(/zone record name/i);
 }
 
-/** Mocks both the zone and its records fetch and renders the detail page for
- * it — used by tests that only care about the zone itself (its type) rather
- * than a specific record set, so they don't have to call mockZone/mockRecords
- * separately. */
 function renderZoneDetail({ zone: z, records = [] }: { zone: Zone; records?: ZoneRecord[] }) {
   mockZone(z);
   mockRecords(z.id, records);
@@ -138,16 +130,8 @@ function renderZoneDetail({ zone: z, records = [] }: { zone: Zone; records?: Zon
 }
 
 /**
- * Every path MSW served during the test, so a click can be proven to have
- * actually reached the network.
- *
- * Export needs this specifically: its whole effect is a browser download, so
- * there is nothing left in the DOM to assert on afterwards — the anchor is
- * created, clicked and removed. Asserting on that anchor instead would pass
- * just as happily if the request had never fired at all.
- *
- * Listeners are torn down in the afterEach below, alongside MSW's own
- * per-test handler reset in test/setup.ts.
+ * Every path MSW served during the test, so a click can be proven to have actually
+ * reached the network.
  */
 function trackFetchedPaths(): string[] {
   const paths: string[] = [];
@@ -163,10 +147,8 @@ afterEach(() => {
   server.events.removeAllListeners();
 });
 
-// Record `name` is zone-apex-relative — "@" is the literal, stored value
-// for the apex record, never the zone's own name. A row that quietly
-// substituted the zone name back in would make every apex record
-// indistinguishable from a record actually named after the zone.
+// Record `name` is zone-apex-relative — "@" is the literal, stored value for the
+// apex record, never the zone's own name.
 test("the apex row shows @ rather than the zone name", async () => {
   mockZone(zone({ id: 1, name: "example.com" }));
   mockRecords(1, [record({ id: 1, name: "@", type: "NS", rdata: "ns.example.com." })]);
@@ -182,10 +164,8 @@ test("the apex row shows @ rather than the zone name", async () => {
   expect(within(row).queryByText("example.com")).not.toBeInTheDocument();
 });
 
-// The row is closed on load — no add/edit band until something opens it —
-// and cannot be dismissed once open unless the X actually closes it. These
-// three pin the bug directly, each a state the row-is-always-visible defect
-// made impossible to reach.
+// The row is closed on load — no add/edit band until something opens it — and cannot
+// be dismissed once open unless the X actually closes it.
 test("the create/edit row is not in the document on load", async () => {
   mockZone(zone({ id: 1 }));
   mockRecords(1, [record({ id: 1, name: "bifrost" })]);
@@ -225,10 +205,8 @@ test("the X closes the row", async () => {
   expect(screen.queryByTestId("record-form-row")).not.toBeInTheDocument();
 });
 
-// The API validates rdata with dns.NewRR, so its 400 message *is* the
-// parser's own text. The brief is explicit that this must reach the admin
-// verbatim rather than get replaced with generic copy — this test pins the
-// exact string landing on screen, not just "some error appeared".
+// The API validates rdata with dns.NewRR, so its 400 message *is* the parser's own
+// text.
 test("a parser error from the API lands on the data field", async () => {
   const user = userEvent.setup();
   mockZone(zone({ id: 1 }));
@@ -262,9 +240,6 @@ test("a parser error from the API lands on the data field", async () => {
   expect(Array.from(row?.children ?? []).indexOf(cell as Element)).toBe(3);
 });
 
-// One text input serves nine record types; the DNS parser (not a per-type
-// form) is what actually validates the value, so the placeholder is the
-// only per-type guidance the row gives.
 test("the placeholder follows the selected type", async () => {
   const user = userEvent.setup();
   mockZone(zone({ id: 1 }));
@@ -281,12 +256,6 @@ test("the placeholder follows the selected type", async () => {
   await user.selectOptions(screen.getByLabelText(/^record type$/i), "CAA");
   expect(screen.getByPlaceholderText('0 issue "letsencrypt.org"')).toBeInTheDocument();
 });
-
-// ── The Name and Data fields' suffix chips ────────────────────────────────
-// Names are relative in the Name column and absolute in Data, and nothing
-// on screen said so: a dotless CNAME target (the Cloudflare habit) is a
-// valid record pointing somewhere else entirely. These chips are the whole
-// fix — labels, not validation, so nothing below asserts on a warning.
 
 test("the name field carries the zone's apex beside what's typed", async () => {
   const user = userEvent.setup();
@@ -325,9 +294,8 @@ test("a long apex keeps its head and clips the tail, whole apex still reachable"
   renderZoneDetail({ zone: zone({ id: 1, name: "150.168.192.in-addr.arpa" }) });
   await openAddRow(user);
 
-  // Every IPv4 reverse zone ends in in-addr.arpa, so the tail is the shared
-  // part and the leading octets are what say *which* zone this is. The clip
-  // therefore keeps the head — the reverse of what CSS truncation does.
+  // Every IPv4 reverse zone ends in in-addr.arpa, so the tail is the shared part and
+  // the leading octets are what say *which* zone this is.
   const suffix = screen.getByTestId("zone-name-suffix");
   expect(suffix.textContent).toBe(".150.168.192…");
   expect(suffix.textContent).not.toContain("in-addr");
@@ -382,8 +350,6 @@ test("TTL renders right-aligned and thousands-grouped", async () => {
   expect(await screen.findByText("1,234,567")).toBeInTheDocument();
 });
 
-// @ and wildcard names are the two shapes worth scanning for in a long
-// list — the artboard makes them primary/600, everything else stays plain.
 test("the apex and a wildcard name render highlighted; an ordinary name does not", async () => {
   mockZone(zone({ id: 1 }));
   mockRecords(1, [
@@ -462,9 +428,6 @@ test("creating a record posts the zone-relative name and the row appears", async
   await waitFor(() => expect(screen.getByLabelText(/zone record name/i)).toHaveValue(""));
 });
 
-// Fix round 1, Finding 1: a zod failure must never be a silent no-op. Before
-// this fix, an invalid TTL set aria-invalid and blocked submit with nothing
-// on screen explaining why — the Add button just looked dead.
 test("a non-numeric TTL shows its validation message and never posts", async () => {
   const user = userEvent.setup();
   let posted = false;
@@ -528,10 +491,6 @@ test("editing a record seeds the row and PUTs the update", async () => {
   expect(requestUrl).toMatch(/\/api\/v1\/zones\/1\/records\/7$/);
 });
 
-// PUT is a full replace and zones.BuildRecord defaults an absent `enabled`
-// to true and an absent `comment` to "", so a payload carrying neither
-// re-enables a disabled record and wipes its comment — for an edit that only
-// touched the TTL.
 test("editing a disabled, commented record keeps both in the PUT body", async () => {
   const user = userEvent.setup();
   let body: unknown;
@@ -599,10 +558,8 @@ test("a disabled record's row says so", async () => {
   expect(rows[1].dataset.enabled).toBe("true");
 });
 
-// The server takes any type dns.NewRR parses, so a zone imported from
-// elsewhere can hold one the select has no option for. Without a passthrough
-// option the browser shows the first option instead ("A"), and saving would
-// rewrite the record's type to it.
+// The server takes any type dns.NewRR parses, so a zone imported from elsewhere can
+// hold one the select has no option for.
 test("a record of an unlisted type can be edited without changing its type", async () => {
   const user = userEvent.setup();
   let body: unknown;
@@ -680,12 +637,6 @@ test("TXT rdata gets a textarea, other types a single-line input", async () => {
   expect(screen.getByLabelText(/^data$/i).tagName).toBe("TEXTAREA");
 });
 
-// ── Editing happens in the record's own row ───────────────────────────────
-// The pencil used to open the form as a band above the list, which left the
-// record on screen twice — once in the band, once in its own row — and read
-// as a duplicate. The row *is* the form now. Adding is unchanged: a new
-// record has no row to become, so it stays a band at the top.
-
 test("editing puts the form in the record's own row, and the record is not also listed", async () => {
   const user = userEvent.setup();
   mockZone(zone({ id: 1, name: "e412.in" }));
@@ -757,9 +708,6 @@ test("Cancel returns the edited row to a plain row and writes nothing", async ()
   expect(put).toBe(false);
 });
 
-// Two live forms would put two "Zone record name" fields in the document,
-// which breaks every selector that reaches for one and is incoherent besides
-// — there is one row being written at a time.
 test("opening an edit closes the add band", async () => {
   const user = userEvent.setup();
   mockZone(zone({ id: 1, name: "e412.in" }));
@@ -779,12 +727,6 @@ test("opening an edit closes the add band", async () => {
   await waitFor(() => expect(screen.getByLabelText(/zone record name/i)).toHaveValue("git"));
 });
 
-// Fix round 1, Finding 4: opening the row is the header's "Add record"
-// button's obvious job now, but this pins the case that's still easy to get
-// wrong — clicking it while a record is being edited must return to add mode
-// (blank, focused on Name), not leave the in-progress edit sitting there
-// under an "Add record" label. The edit now lives in the record's own row
-// rather than a band, so that row also has to go back to being a plain row.
 test("the header's Add record button returns an in-progress edit to add mode", async () => {
   const user = userEvent.setup();
   mockZone(zone({ id: 1 }));
@@ -807,10 +749,6 @@ test("the header's Add record button returns an in-progress edit to add mode", a
   expect(listSlots()).toEqual(["zone-record-row"]);
 });
 
-// One row at a time. The other rows keep their pencil and trash on screen —
-// removing them would make the list jump — but they are genuinely inert, not
-// just faded: `disabled` rather than pointer-events alone, so a keyboard
-// press cannot reach them either.
 test("while a record is being edited the other rows' actions are inert", async () => {
   const user = userEvent.setup();
   mockZone(zone({ id: 1, name: "e412.in" }));
@@ -831,12 +769,7 @@ test("while a record is being edited the other rows' actions are inert", async (
 });
 
 // ── Touching a filter closes an in-progress edit ──────────────────────────
-// Unconditionally, and whichever filter it is. A rule that closed the edit
-// only when the edited row stopped matching would make an admin work out
-// which case they were in before knowing whether their typing survived;
-// "touch a filter, the edit closes" needs no reasoning. The discard is
-// silent — the row was right there, and a confirm on a keystroke would be
-// worse than the thing it guards.
+// Unconditionally, and whichever filter it is.
 
 test("typing in the name filter closes an in-progress edit, even when the row still matches", async () => {
   const user = userEvent.setup();
@@ -885,9 +818,6 @@ test("changing the type filter closes an in-progress edit", async () => {
   expect(listSlots()).toEqual(["zone-record-row"]);
 });
 
-// The other half of the rule: the add band is not a record and has nothing
-// to match, so filtering a list of records says nothing about it. It stays,
-// and keeps what has been typed into it.
 test("a filter change leaves the add band open and untouched", async () => {
   const user = userEvent.setup();
   mockZone(zone({ id: 1, name: "e412.in" }));
@@ -980,10 +910,6 @@ test("the SOA band starts collapsed and shows a one-line summary", async () => {
   expect(screen.queryByLabelText(/^primary ns$/i)).not.toBeInTheDocument();
 });
 
-// The server owns soa_serial — it bumps on every record write — so the
-// field is read-only, but (fix round 1: the artboard notes' first draft
-// wrongly said the number itself is never shown) the box's content IS the
-// actual serial, with AUTO as a marker beside it, not a substitute for it.
 test("opening the SOA band shows editable fields, a serial box with the real number and an AUTO marker, and a disabled Save until something changes", async () => {
   const user = userEvent.setup();
   mockZone(zone({ id: 1, soa_serial: 42 }));
@@ -1005,10 +931,6 @@ test("opening the SOA band shows editable fields, a serial box with the real num
   expect(save).not.toBeDisabled();
 });
 
-// Fix round 1, Finding 1: a zod failure must never be a silent no-op — the
-// button blocking submit with nothing on screen explaining why. Clearing a
-// required SOA field is the regression this pins: Save SOA looks clickable
-// (dirty), but must show *why* it did nothing rather than just doing nothing.
 test("clearing a required SOA field shows its validation message and blocks the PATCH", async () => {
   const user = userEvent.setup();
   let patched = false;
@@ -1172,16 +1094,8 @@ test("a built-in zone offers no way to change it", async () => {
   expect(screen.queryByRole("button", { name: /disable zone/i })).not.toBeInTheDocument();
   // Its records are still listed — reading is the point of showing it at all.
   expect(await screen.findByText(/built-in · read-only/i)).toBeInTheDocument();
-  // §9.5.3 refuses a transfer of a built-in zone with NOTAUTH regardless of
-  // its ACL, and handleZonePatch 409s every PATCH to one outright — so the
-  // allow-transfer row, whose only content is an editable field with a
-  // working-looking Save, must not be offered here at all, on the same
-  // terms as Add record/Delete zone/Disable zone above.
   expect(screen.queryByRole("button", { name: /^edit allow transfer$/i })).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/^allow transfer$/i)).not.toBeInTheDocument();
-  // notify_to is refused with 400 on the same terms (checkZoneTransferConfig
-  // applies to both fields identically) — the NOTIFY OUT row must not be
-  // offered here either.
   expect(screen.queryByRole("button", { name: /^edit notify targets$/i })).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/^notify to$/i)).not.toBeInTheDocument();
 });
@@ -1194,18 +1108,14 @@ function zoneFile(name = "e412.in.zone"): File {
   return new File([ZONE_FILE], name, { type: "text/dns" });
 }
 
-/** Opens the import dialog the way a user does: press Import, then choose a
- * file. The dialog opens on selection, before the dry run has answered, so
- * callers still wait on whichever state they expect it to settle into. */
+/** Opens the import dialog the way a user does: press Import, then choose a file. */
 async function chooseFile(user: ReturnType<typeof userEvent.setup>, file = zoneFile()) {
   await user.click(await screen.findByRole("button", { name: /^import$/i }));
   await user.upload(screen.getByLabelText("Zone file"), file);
 }
 
-// Named for what it observes, not for the whole feature: this reaches as far
-// as the response body arriving at the download path. What downloadBlob then
-// does with it — the anchor, its href and download attributes, and the click
-// that is the actual mechanism — is pinned in lib/download.test.ts.
+// Named for what it observes, not for the whole feature: this reaches as far as the
+// response body arriving at the download path.
 test("Export fetches the zone file and passes the response body to the download", async () => {
   const user = userEvent.setup();
   const fetchedPaths = trackFetchedPaths();
@@ -1340,9 +1250,6 @@ test("a rejected import shows every problem the server named, verbatim", async (
   expect(committed).toBe(false);
 });
 
-// Re-importing a file that was just exported is the ordinary way to reach an
-// empty diff, and three empty groups under three zeroes would read as a
-// failure to load rather than as "nothing would change".
 test("a file identical to the zone says so instead of showing an empty diff", async () => {
   const user = userEvent.setup();
   server.use(
@@ -1357,11 +1264,6 @@ test("a file identical to the zone says so instead of showing an empty diff", as
   expect(await screen.findByText(/this file matches the zone/i)).toBeInTheDocument();
 });
 
-// The dry run is not instant: the server re-parses and re-diffs the whole
-// file, which on a large zone is seconds of work (measured on a real build:
-// ~1s at 10k records, ~5.5s at 33k). Opening the dialog only once it answers
-// left the page looking frozen for that whole time, and the Import button
-// live enough to fire a second full-cost request on top of the first.
 test("a dry run still in flight shows progress and cannot be fired twice", async () => {
   const user = userEvent.setup();
   const posted: unknown[] = [];
@@ -1383,19 +1285,10 @@ test("a dry run still in flight shows progress and cannot be fired twice", async
   // The wait is on screen from the moment the file is chosen, rather than
   // the page sitting inert until the answer arrives.
   expect(await screen.findByText(/checking what this file would change/i)).toBeInTheDocument();
-  // `hidden: true` because the open dialog takes the rest of the page out of
-  // the accessibility tree — the button is still there, and still has to be
-  // disabled, or a second click buys a second full-cost parse of the file.
   expect(screen.getByRole("button", { name: /^import$/i, hidden: true })).toBeDisabled();
 
-  // The button is only the visible affordance; the input is what actually
-  // starts the request, so that is where the guard has to hold. Fired with
-  // fireEvent rather than userEvent deliberately: it dispatches the change
-  // event straight at the input, ignoring the `disabled` attribute the way a
-  // programmatic .click() or a future change to the dialog's focus handling
-  // could. Exactly one request must ever leave.
-  // Exact, not /zone file/i: the open dialog is itself labelled "Import
-  // zone file", so a loose match now finds two elements.
+  // The button is only the visible affordance; the input is what actually starts the
+  // request, so that is where the guard has to hold.
   const input = screen.getByLabelText("Zone file");
   expect(input).toBeDisabled();
   fireEvent.change(input, { target: { files: [zoneFile("second.zone")] } });
@@ -1406,9 +1299,6 @@ test("a dry run still in flight shows progress and cannot be fired twice", async
   expect(posted).toHaveLength(1);
 });
 
-// Cancelling closes the dialog, and the dry run it was waiting on is still in
-// flight: without a token to compare against, its onSuccess set phase = diff
-// and the dialog reopened by itself seconds after being dismissed.
 test("Cancel during the dry run keeps the dialog closed when the result lands", async () => {
   const user = userEvent.setup();
   let release!: () => void;
@@ -1443,10 +1333,6 @@ test("Cancel during the dry run keeps the dialog closed when the result lands", 
   expect(screen.queryByText(/1 record/i)).not.toBeInTheDocument();
 });
 
-// An over-cap body is a 413 carrying only the flat `{"error": …}` envelope —
-// no `errors` array to render — so this is the path where zoneFileErrors'
-// fallback to the summary is what keeps the dialog from coming up blank.
-// The message is the server's own (internal/api/zonefile_handlers.go).
 test("an oversize file is reported as too large, in the rejected state", async () => {
   const user = userEvent.setup();
   server.use(
@@ -1476,12 +1362,6 @@ test("a built-in zone offers no Import, but still exports", async () => {
   expect(screen.getByRole("button", { name: /^export$/i })).toBeInTheDocument();
 });
 
-// ── A secondary zone ────────────────────────────────────────────────────────
-// A copy of someone else's zone, and the page has to say so in three places:
-// the header (what it is and whether it can answer), the transfer band (where
-// it comes from and how current it is) and the record list (which is not
-// yours to edit).
-
 /** A healthy secondary: transferred recently, well inside its expiry. */
 function secondary(overrides: Partial<Zone> = {}): Zone {
   return zone({
@@ -1499,10 +1379,6 @@ function secondary(overrides: Partial<Zone> = {}): Zone {
   });
 }
 
-// All four record-write routes answer 409 for a secondary, so every control
-// that would produce one is absent rather than left to fail on click. Import
-// is absent for the same reason and one more: the next transfer would replace
-// whatever it wrote.
 test("a secondary's records are read-only — no Add record, no row actions, no Import", async () => {
   renderZoneDetail({ zone: secondary(), records: [record({ id: 1, name: "bifrost" })] });
   await screen.findByText("e412.in");
@@ -1519,8 +1395,6 @@ test("a secondary's records are read-only — no Add record, no row actions, no 
 });
 
 // A secondary's SOA is its primary's, replaced wholesale by every transfer.
-// An editable SOA form here would offer to write values the next transfer
-// silently discards.
 test("a secondary shows the transfer band in place of the SOA form", async () => {
   renderZoneDetail({ zone: secondary() });
   await screen.findByText("e412.in");
@@ -1531,14 +1405,9 @@ test("a secondary shows the transfer band in place of the SOA form", async () =>
   expect(screen.getByText("Last refresh")).toBeInTheDocument();
   expect(screen.getByText("2h ago")).toBeInTheDocument();
   // A 7h refresh against a transfer 2h ago: the next one is about 5h out.
-  // Matched loosely because the fixture's "now" and the render's are a few
-  // milliseconds apart, which is enough to move 5h to 4h 59m.
   expect(screen.getByText(/^in [45]h/)).toBeInTheDocument();
 });
 
-// The select that attaches a key is valued by id; this is the other end of
-// the same mapping — the band has to turn that id back into the name the peer
-// knows the key by.
 test("the transfer band names the TSIG key, resolving it from its id", async () => {
   server.use(
     http.get("/api/v1/tsig-keys", () =>
@@ -1567,9 +1436,6 @@ test("a secondary with no TSIG key says unsigned rather than showing a zero", as
   expect(screen.queryByText("0")).not.toBeInTheDocument();
 });
 
-// The other half of the same mapping: an id the loaded list has no key for
-// is a key deleted out from under the zone, and saying so takes the list
-// having actually arrived.
 test("an id the loaded key list cannot name is marked missing", async () => {
   server.use(http.get("/api/v1/tsig-keys", () => HttpResponse.json([])));
   renderZoneDetail({ zone: secondary({ tsig_key_id: 3 }) });
@@ -1578,9 +1444,6 @@ test("an id the loaded key list cannot name is marked missing", async () => {
   expect(await screen.findByText("#3 (missing)")).toBeInTheDocument();
 });
 
-// The badge an `enabled` flag alone gets most wrong: this zone is enabled in
-// the database and answering SERVFAIL for its whole suffix, because past
-// expires_at it can no longer vouch for what it holds (Zone.Serving).
 test("an expired secondary reads Not answering, not Enabled", async () => {
   renderZoneDetail({
     zone: secondary({
@@ -1598,11 +1461,7 @@ test("an expired secondary reads Not answering, not Enabled", async () => {
   expect(screen.getByText("Answering nothing until a transfer succeeds.")).toBeInTheDocument();
 });
 
-// The whole reason last_error is a column. It arrives with the zone, so it
-// reads the same after a restart as before one — and it is shown verbatim,
-// because the resolver's own words are the only actionable part. The band
-// leads with the failure and prints the whole message under it; neither is a
-// rewrite of what the server said.
+// The whole reason last_error is a column.
 test("the last transfer error is shown verbatim, with when it happened", async () => {
   renderZoneDetail({
     zone: secondary({
@@ -1643,10 +1502,6 @@ test("an error with nothing to lead out of is shown once, not on two lines", asy
   expect(screen.queryByTestId("transfer-error-raw")).not.toBeInTheDocument();
 });
 
-// The defect this band had: the error and the neutral note were siblings on
-// one flex row with nothing separating them, so a long error ran straight
-// into "Still serving the copy from …" and pushed it off the end. They are
-// two elements now, and the note is the one that never gives way.
 test("a long transfer error does not run into the note or crowd it out", async () => {
   const longError = `zone "e412.in": every primary failed: ${"203.0.113.9:53: dial tcp 203.0.113.9:53: no route to host: ".repeat(8)}connection refused`;
   renderZoneDetail({
@@ -1657,9 +1512,6 @@ test("a long transfer error does not run into the note or crowd it out", async (
   const note = await screen.findByTestId("transfer-note");
   expect(note.textContent).toBe("Still serving the copy from 2h ago.");
 
-  // The lead is short whatever the message's length, so the actionable part
-  // survives however little of the line is drawn — and it is only the error,
-  // with none of the note run into the end of it.
   const lead = screen.getByTestId("transfer-error");
   expect(lead.textContent).toBe("connection refused");
 
@@ -1698,10 +1550,8 @@ test("Refresh now transfers the zone and reports what arrived", async () => {
   );
 });
 
-// The failure is not kept in component state: the server wrote it to the zone
-// row, the mutation refetches either way, and the band renders what came
-// back. That is what makes it survive a reload instead of vanishing with the
-// component.
+// The failure is not kept in component state: the server wrote it to the zone row,
+// the mutation refetches either way, and the band renders what came back.
 test("a failed Refresh now leaves the server's reason in the band, from the refetched zone", async () => {
   const user = userEvent.setup();
   let refreshed = false;
@@ -1746,11 +1596,7 @@ test("a primary zone shows the SOA form and no transfer band", async () => {
   expect(screen.queryByText("Next refresh")).not.toBeInTheDocument();
 });
 
-// The state the band had no opinion about, and so contradicted the header
-// about. A disabled zone is skipped by the scheduler outright (RefreshDue) and
-// skipped again at answer time (Index.Find), so "retrying every 1h" and "still
-// serving the copy from …" are both false — while the badge two rows above
-// says Disabled.
+// The state the band had no opinion about, and so contradicted the header about.
 test("a disabled secondary does not claim to be retrying or serving", async () => {
   renderZoneDetail({
     zone: secondary({
@@ -1765,18 +1611,10 @@ test("a disabled secondary does not claim to be retrying or serving", async () =
   expect(screen.queryByText(/retrying every/i)).not.toBeInTheDocument();
   expect(screen.queryByText(/still serving the copy/i)).not.toBeInTheDocument();
   expect(screen.getByText("not while disabled")).toBeInTheDocument();
-  // And it must not claim to answer nothing either. A disabled zone is
-  // skipped by Index.Find, so names under it fall through upstream — the zone
-  // stops being consulted rather than starting to refuse, and "answers
-  // nothing" is the one behaviour it does not have. What that costs a
-  // split-horizon zone is docs/dashboard.md's to explain, not this line's.
   expect(screen.queryByText(/answers nothing/i)).not.toBeInTheDocument();
   expect(screen.getByText("Nothing transfers while this zone is disabled.")).toBeInTheDocument();
 });
 
-// A disabled zone that had failed before it was switched off keeps that
-// failure on screen — it is dated, and it is still the last thing that
-// happened — but the consequence beside it is the switch, not the failure.
 test("a disabled secondary keeps its recorded failure but not the failure's consequence", async () => {
   renderZoneDetail({
     zone: secondary({
@@ -1792,9 +1630,8 @@ test("a disabled secondary keeps its recorded failure but not the failure's cons
   expect(screen.getByText("Nothing transfers while this zone is disabled.")).toBeInTheDocument();
 });
 
-// `overdue` is the state added beyond the design boards: the refresh deadline
-// passed with no failure recorded against it, so nothing claims to have tried.
-// An enabled zone reaches it when the process has only just started.
+// `overdue` is the state added beyond the design boards: the refresh deadline passed
+// with no failure recorded against it, so nothing claims to have tried.
 test("an enabled secondary past its deadline with nothing recorded reads Overdue", async () => {
   renderZoneDetail({
     zone: secondary({
@@ -1814,14 +1651,6 @@ test("an enabled secondary past its deadline with nothing recorded reads Overdue
   // Nothing recorded a reason, so none is invented.
   expect(screen.queryByTestId("transfer-error")).not.toBeInTheDocument();
 });
-
-// ── Keeping up with the scheduler ───────────────────────────────────────────
-//
-// This page is the one place in the app whose subject changes with nobody
-// touching it: the scheduler transfers on the SOA's refresh, retries when a
-// primary comes back, and lets an unreachable zone expire. So the zone query
-// polls — but only while the zone is a secondary, and the record list never
-// does. See use-zones.ts's watchesTransfers and useRecordsFollowTransfers.
 
 test("a failing secondary recovers on screen, with nobody touching the page", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -1853,9 +1682,8 @@ test("a failing secondary recovers on screen, with nobody touching the page", as
   await waitFor(() => expect(screen.queryByTestId("transfer-error")).not.toBeInTheDocument());
 });
 
-// A primary owns its data outright: nothing about it can change unless
-// someone changes it, and whoever does has already invalidated. So the page
-// reads once and stops — the whole reason the poll is conditional.
+// A primary owns its data outright: nothing about it can change unless someone
+// changes it, and whoever does has already invalidated.
 test("a primary's page is read once and never again", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const paths = trackFetchedPaths();
@@ -1870,10 +1698,8 @@ test("a primary's page is read once and never again", async () => {
   expect(paths.filter((p) => p === "/api/v1/zones/1/records")).toHaveLength(1);
 });
 
-// The trap this design exists to avoid: a secondary's records change exactly
-// when a transfer replaces them, which the zone row already reports. Polling
-// both would double the request rate to learn one fact — so the record list
-// is re-read when `refreshed_at` moves, and at no other time.
+// The trap this design exists to avoid: a secondary's records change exactly when a
+// transfer replaces them, which the zone row already reports.
 test("a transfer landing replaces the records, and the record list is never polled for it", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const paths = trackFetchedPaths();
@@ -1911,11 +1737,8 @@ test("a transfer landing replaces the records, and the record list is never poll
   expect(paths.filter((p) => p === "/api/v1/zones/1").length).toBeGreaterThan(2);
 });
 
-// Refresh now goes through the same door as the scheduler's own transfer:
-// the mutation refetches the zone, and the record list follows the zone. The
-// mutation invalidating the records itself would fetch the same list twice
-// for one transfer — and would fetch it after a *failed* refresh, which
-// replaced no record at all.
+// Refresh now goes through the same door as the scheduler's own transfer: the
+// mutation refetches the zone, and the record list follows the zone.
 test("Refresh now brings the new records in, in one read of them", async () => {
   const user = userEvent.setup();
   const paths = trackFetchedPaths();
@@ -1953,14 +1776,6 @@ test("Refresh now brings the new records in, in one read of them", async () => {
   expect(await screen.findByText("heimdall")).toBeInTheDocument();
   expect(paths.filter((p) => p === "/api/v1/zones/1/records")).toHaveLength(2);
 });
-
-// ── The allow-transfer row ────────────────────────────────────────────────
-// Serving transfers applies to both primary and secondary zones — a
-// secondary re-serves what it pulled — so this is neither part of SoaBand
-// (primary-only) nor TransferBand (secondary-only, and about the transfers
-// this zone *pulls*). It answers a different question from both: who may
-// take this zone from us, and who last did. Read is the default; the pencil
-// opens editing, and the row returns to read on Save or Cancel.
 
 /** Opens the row's editing state the way a user does — the input is closed
  * until the pencil is clicked. */
@@ -2111,20 +1926,10 @@ test("shows the band for a secondary too", async () => {
   });
   await screen.findByText("e412.in");
 
-  // Both bands render for a secondary: TransferBand (about what it pulls)
-  // and this row (about who may take it from here), and they must not be
-  // confused with each other.
   expect(screen.getByText("Primaries")).toBeInTheDocument();
   expect(screen.getByText("key:ns2.")).toBeInTheDocument();
   expect(screen.getByText("Last served 5m ago to 203.0.113.20")).toBeInTheDocument();
 });
-
-// ── The notify-out row (Task 12) ────────────────────────────────────────
-// Read is the default, the pencil opens editing, exactly as allow_transfer
-// works above — but the read line also carries a roll-up over GET
-// /zones/{id}/notifies (mockNotifies/notifyRow above), since "who" and "how
-// each of them is doing" are two different questions this row answers at
-// once.
 
 /** Opens the row's editing state the way a user does. */
 async function openNotifyEdit(user: ReturnType<typeof userEvent.setup>) {
@@ -2169,10 +1974,6 @@ test("all targets current rolls up to one line, with no rows shown by default", 
   expect(screen.queryByTestId("notify-target-row")).not.toBeInTheDocument();
 });
 
-// Ruled 2026-09-02 by the design's author: nothing is behind here (never
-// doesn't count), so the artboard's own arithmetic would say "all 4
-// current" — a false statement about a target that has been told nothing
-// yet. The roll-up names it instead.
 test("a never-notified target with nothing behind is named, not folded into current", async () => {
   const user = userEvent.setup();
   mockNotifies(1, [
@@ -2225,9 +2026,6 @@ test("only the behind target gets a row by default; the caret expands the rest",
   expect(screen.queryByText("+ 1 current")).not.toBeInTheDocument();
 });
 
-// The "+N" hint under a behind row has the identical false-statement risk
-// the roll-up itself does when the collapsed rest is a mix — it must name
-// a never-notified target rather than lumping it in with "current" too.
 test("the collapsed hint names a never-notified target among the rest, not just current", async () => {
   mockNotifies(1, [
     notifyRow({ target: "10.0.0.2:53", state: "gave_up", attempts: 5, last_error: "REFUSED" }),
@@ -2271,11 +2069,6 @@ test("retrying shows its attempt count, and a never-notified target shows — an
   expect(within(neverRow as HTMLElement).getByText("added 2m ago")).toBeInTheDocument();
 });
 
-// notified_at != 0, attempts == 0 is also the state of every previously-
-// current target in the window between a serial bump and the notify pass's
-// first attempt (the mutation's response returns before the async pass
-// runs), so "try 0/5" there would read as nonsense on an ordinary record
-// edit. Drop the counter at attempts === 0 and leave plain "retrying".
 test("retrying with no attempts yet drops the try counter", async () => {
   mockNotifies(1, [
     notifyRow({ target: "10.0.0.2:53", state: "retrying", attempts: 0, max_attempts: 5 }),
@@ -2324,10 +2117,6 @@ test("rejects a malformed entry before sending it", async () => {
   await openNotifyEdit(user);
 
   const field = screen.getByLabelText(/^notify to$/i);
-  // A single token, no whitespace: "not a host" would trip the *key*
-  // branch instead ("expected `key:<name>` after the host", since a space
-  // is what separates a target from its key suffix) — this exercises the
-  // host-format check on its own.
   await user.type(field, "not/a/host");
   await user.click(screen.getByRole("button", { name: /^save$/i }));
 
@@ -2370,15 +2159,6 @@ test("shows the row for a secondary too", async () => {
   expect(await screen.findByText("all 1 current")).toBeInTheDocument();
 });
 
-// ── A forwarder zone ──────────────────────────────────────────────────────
-// A forwarder answers nothing of its own: it claims a suffix and sends every
-// query beneath it to the addresses typed into `forward_to`. So its page is
-// short by design — header, one row, zone actions — and every band that
-// assumes authored data is gone. The tests below are mostly *absences*,
-// because that is where the gating actually lives: a test that only asserted
-// the FORWARD TO row is present would pass just as happily with the SOA form
-// still under it.
-
 /** A forwarder with two upstreams, in the canonical spelling the server
  * reads `forward_to` back in (port always explicit). */
 function forwarder(overrides: Partial<Zone> = {}): Zone {
@@ -2400,11 +2180,7 @@ test("a forwarder shows its upstreams in the FORWARD TO row, counted", async () 
   expect(screen.getByText("2 upstreams")).toBeInTheDocument();
 });
 
-// The line that stops a three-element page reading as one that failed to
-// load. It is also the single most surprising thing about the type: a
-// claimed suffix does *not* fall back to the default resolvers, so a
-// forwarder whose upstreams are all down takes its whole suffix down with
-// it. §9.11.5 — stated, with the reasoning left to docs/dashboard.md.
+// The line that stops a three-element page reading as one that failed to load.
 test("a forwarder states the SERVFAIL consequence of claiming its suffix", async () => {
   renderZoneDetail({ zone: forwarder() });
   await screen.findByText("Forward to");
@@ -2414,16 +2190,11 @@ test("a forwarder states the SERVFAIL consequence of claiming its suffix", async
   ).toBeInTheDocument();
 });
 
-// Every band on this page assumes a zone that holds records. A forwarder
-// holds none, so all of them go — including the records grid itself, which
-// is the one a stub keeps.
+// Every band on this page assumes a zone that holds records.
 test("a forwarder has no SOA band, no records grid and no record controls", async () => {
   renderZoneDetail({ zone: forwarder(), records: [record({ id: 1, name: "bifrost" })] });
   await screen.findByText("Forward to");
 
-  // The SOA band is the specific regression: the old
-  // `isSecondary ? <TransferBand/> : <SoaBand/>` put a forwarder in the else
-  // branch, offering an editable SOA form for a zone whose SOA nobody reads.
   expect(screen.queryByRole("button", { name: /^soa$/i })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^save soa$/i })).not.toBeInTheDocument();
   // No grid at all — not an empty one. Even a record that somehow exists on
@@ -2433,16 +2204,11 @@ test("a forwarder has no SOA band, no records grid and no record controls", asyn
   expect(screen.queryByLabelText(/filter by name/i)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /add record/i })).not.toBeInTheDocument();
   expect(screen.queryByTestId("record-form-row")).not.toBeInTheDocument();
-  // §9.5.3 refuses a transfer of a forwarder with NOTAUTH regardless of its
-  // ACL, and checkZoneTransferConfig 400s both fields on one outright.
+  // Forwarders cannot serve zone transfers.
   expect(screen.queryByRole("button", { name: /^edit allow transfer$/i })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^edit notify targets$/i })).not.toBeInTheDocument();
 });
 
-// Refresh is `secondary || stub`, never a forwarder: a forwarder has no
-// master and nothing to fetch, and POST /zones/{id}/refresh answers it 400
-// ("only secondary and stub zones pull from a master"). Export goes for a
-// different reason — there is nothing under the apex to render into a file.
 test("a forwarder offers neither Refresh now nor Export, but keeps the zone actions", async () => {
   renderZoneDetail({ zone: forwarder() });
   await screen.findByText("Forward to");
@@ -2478,9 +2244,6 @@ test("editing the FORWARD TO row PATCHes forward_to and returns to read mode", a
   await waitFor(() => expect(screen.queryByLabelText(/^forward to$/i)).not.toBeInTheDocument());
 });
 
-// "" is a configuration, not a gap — the zone still claims the suffix and
-// SERVFAILs it — so the server accepts it and this row must not invent a
-// client-side rule the server does not have.
 test("a forwarder with no upstreams says so and can still be saved empty", async () => {
   const user = userEvent.setup();
   let body: unknown;
@@ -2507,14 +2270,6 @@ test("one upstream is counted in the singular", async () => {
 
   expect(screen.getByText("1 upstream")).toBeInTheDocument();
 });
-
-// ── A stub zone ───────────────────────────────────────────────────────────
-// A stub claims a suffix and routes it too, but fetches the addresses rather
-// than being told them: an SOA and an NS query with glue against its master,
-// not an AXFR. So it keeps the records grid — a fetched NS set is worth
-// seeing — read-only, and its primaries row carries the state of the fetch.
-// Every one of its states carries its own date: an error with no date is a
-// claim about the present made by an unknown past.
 
 /** A stub whose last fetch landed 26 minutes ago. */
 function stub(overrides: Partial<Zone> = {}): Zone {
@@ -2544,9 +2299,6 @@ test("a stub shows its master and dates the NS set it fetched", async () => {
   expect(screen.getByText("fetched 26m ago")).toBeInTheDocument();
 });
 
-// The NS set is the whole point of the type, so it is listed — but it came
-// off the wire, and the next fetch replaces it wholesale (DiffRecords in
-// StubFetcher.Fetch), so nothing here may be edited.
 test("a stub lists its NS set, read-only", async () => {
   renderZoneDetail({ zone: stub(), records: NS_SET });
   await screen.findByText("ad.corp.example");
@@ -2566,24 +2318,15 @@ test("a stub has no SOA band, no record filter, no allow-transfer row and no not
   renderZoneDetail({ zone: stub(), records: NS_SET });
   await screen.findByText("ad.corp.example");
 
-  // Same regression as the forwarder's: the else branch would have offered
-  // an editable SOA form for an SOA the master owns and the next fetch
-  // overwrites (StubFetcher.Fetch writes all seven fields).
   expect(screen.queryByRole("button", { name: /^soa$/i })).not.toBeInTheDocument();
-  // The filter row is dropped for *both* routing types, and asserting it on
-  // the forwarder alone left half the gate deletable with the suite green —
-  // a forwarder has no grid to filter, so `!isForwarder` there would look
-  // right and silently give a stub a filter over three rows that are all
-  // named "@" and all of type NS.
   expect(screen.queryByLabelText(/filter by name/i)).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/filter by record type/i)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^edit allow transfer$/i })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^edit notify targets$/i })).not.toBeInTheDocument();
 });
 
-// Refresh is `secondary || stub` — a stub has a master and something to
-// fetch from it, which is exactly the condition the API's own gate uses.
-// Export stays: a fetched delegation is worth reading out.
+// Refresh is `secondary || stub` — a stub has a master and something to fetch from
+// it, which is exactly the condition the API's own gate uses.
 test("a stub can be refreshed and exported", async () => {
   renderZoneDetail({ zone: stub(), records: NS_SET });
   await screen.findByText("ad.corp.example");
@@ -2614,9 +2357,7 @@ test("Refresh now on a stub fetches, and reports it as a fetch rather than a tra
   await waitFor(() => expect(success).toHaveBeenCalledWith("Fetched 5 records from 10.0.0.9:53"));
 });
 
-// State two of three. The first fetch has not landed, so there is no set to
-// date — and the grid says which master is being asked, which is the only
-// other fact there is.
+// State two of three.
 test("a stub with no NS set yet says so and names the master", async () => {
   renderZoneDetail({ zone: stub({ refreshed_at: 0 }), records: [] });
   await screen.findByText("ad.corp.example");
@@ -2625,9 +2366,6 @@ test("a stub with no NS set yet says so and names the master", async () => {
   expect(screen.getByText("Fetching the NS set from 10.0.0.9:53")).toBeInTheDocument();
 });
 
-// State three. The error verbatim, the date of the attempt that produced it,
-// and the age of the set still being routed to — three facts, none of which
-// means anything without the other two.
 test("a failed stub fetch shows the error verbatim, dated, beside what is still being served", async () => {
   renderZoneDetail({
     zone: stub({
@@ -2647,9 +2385,6 @@ test("a failed stub fetch shows the error verbatim, dated, beside what is still 
   expect(screen.getByText("from 3d ago")).toBeInTheDocument();
 });
 
-// The one case where "still serving" would be a lie: nothing has ever been
-// fetched, so the zone claims its suffix with no addresses behind it and
-// SERVFAILs every name under it (see Refresher.firstAttempt).
 test("a stub that has never fetched does not claim to be serving an NS set", async () => {
   renderZoneDetail({
     zone: stub({
@@ -2667,21 +2402,11 @@ test("a stub that has never fetched does not claim to be serving an NS set", asy
   );
   expect(screen.getByText("Answering nothing until the first fetch succeeds.")).toBeInTheDocument();
   expect(screen.queryByText(/serving what arrived/i)).not.toBeInTheDocument();
-  // …and the empty grid does not claim to be fetching either. "Fetching the
-  // NS set from …" is present tense, and this stub is not fetching — its last
-  // attempt failed, which the primaries row above states with its date. The
-  // artboard draws the present-tense line unconditionally; this is the one
-  // place this page departs from it, and without this assertion the departure
-  // could be undone with the whole suite green.
+  // …and the empty grid does not claim to be fetching either.
   expect(screen.getByText("No NS set yet.")).toBeInTheDocument();
   expect(screen.queryByText(/fetching the NS set from/i)).not.toBeInTheDocument();
 });
 
-// A stub is never *given* an expires_at (§9.11.8) — but a row retyped from
-// secondary to stub keeps the column, and internal/zones/refresh.go makes
-// this exact carve-out for exactly that reason. Reading it here would put a
-// zone that is routing perfectly well on screen as expired and not
-// answering, and send an operator hunting an outage that is not happening.
 test("a stale expires_at left on a stub is never rendered as an expiry", async () => {
   renderZoneDetail({
     zone: stub({
@@ -2723,9 +2448,8 @@ test("editing a stub's primaries row PATCHes primaries and returns to read mode"
   await waitFor(() => expect(screen.queryByLabelText(/^primaries$/i)).not.toBeInTheDocument());
 });
 
-// The server 400s a stub with no primaries — it would never fetch, so it
-// would claim its suffix and SERVFAIL it forever. Caught here only to save
-// the round trip, which is the same reason the create row catches it.
+// The server 400s a stub with no primaries — it would never fetch, so it would claim
+// its suffix and SERVFAIL it forever.
 test("a stub cannot be saved with no primaries, and the empty value is never sent", async () => {
   const user = userEvent.setup();
   let patched = false;
@@ -2747,10 +2471,8 @@ test("a stub cannot be saved with no primaries, and the empty value is never sen
   expect(patched).toBe(false);
 });
 
-// The server's own words, on the field's own row — the same treatment
-// allow_transfer and notify_to already get. The client checks nothing about
-// the grammar here (zones.ValidateForwardTo is the real check), so the
-// server's message is the only account of what was wrong.
+// The server's own words, on the field's own row — the same treatment allow_transfer
+// and notify_to already get.
 test("a server rejection of the upstreams is surfaced verbatim", async () => {
   const user = userEvent.setup();
   const error = vi.spyOn(toast, "error").mockImplementation(() => "");
@@ -2772,11 +2494,6 @@ test("a server rejection of the upstreams is surfaced verbatim", async () => {
   );
 });
 
-// The other half of the poll's bargain, on the type that most looks like it
-// should be watched and must not be. A forwarder's upstreams are typed in by
-// hand and nothing in the background ever writes to its row — no scheduler
-// wakes for it (pullsFromAMaster covers `secondary || stub` only) — so a poll
-// here would ask a question whose answer cannot change.
 test("a forwarder's page is read once and never again", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const paths = trackFetchedPaths();
@@ -2788,17 +2505,11 @@ test("a forwarder's page is read once and never again", async () => {
   });
 
   expect(paths.filter((p) => p === "/api/v1/zones/1")).toHaveLength(1);
-  // Read once and never rendered: the grid is dropped for a forwarder, so
-  // this is one request whose answer is always [] and always unused. Kept
-  // rather than gated because the gate would have to wait for the zone query
-  // to say what type it is, which is a second round trip's worth of
-  // sequencing to save one request that costs nothing.
+  // Read once and never rendered: the grid is dropped for a forwarder, so this is
+  // one request whose answer is always [] and always unused.
   expect(paths.filter((p) => p === "/api/v1/zones/1/records")).toHaveLength(1);
 });
 
-// The stub half of the same rule, and the reason it is not a forwarder's:
-// the scheduler fetches a stub's NS set on the SOA's own schedule, so its row
-// does change with nobody touching the page.
 test("a stub's page keeps asking, because its NS set arrives on a schedule", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const paths = trackFetchedPaths();
@@ -2811,11 +2522,6 @@ test("a stub's page keeps asking, because its NS set arrives on a schedule", asy
 
   expect(paths.filter((p) => p === "/api/v1/zones/1").length).toBeGreaterThan(1);
 });
-
-// ── A secondary's primaries and key are editable ──────────────────────────
-// PATCH /zones/{id} takes both on a secondary, but the page only ever
-// printed them: a primary that changed address meant deleting the secondary
-// and building it again, losing allow_transfer and notify_to with it.
 
 test("a secondary's primaries can be edited, and the PATCH carries them", async () => {
   const user = userEvent.setup();
@@ -2967,9 +2673,6 @@ test("a 404 on delete drops the row rather than leaving it", async () => {
   expect(listReads).toBeGreaterThan(before);
 });
 
-// The same record, edited rather than deleted: "record not found" is not a
-// complaint about the rdata that was typed, and leaving the form open on it
-// invited retyping a record that no longer exists.
 test("a 404 on save closes the edit and refetches instead of blaming the data", async () => {
   const user = userEvent.setup();
   let gone = false;
@@ -3045,9 +2748,6 @@ test("a zone with hundreds of records renders all of them, and the filter narrow
   await waitFor(() => expect(recordRows()).toHaveLength(250), { timeout: 10_000 });
   expect(screen.getByText("250 records")).toBeInTheDocument();
 
-  // Set in one go rather than typed: six keystrokes across 400 rows is six
-  // full re-renders, and what is under test is the filtering, not the
-  // typing.
   fireEvent.change(screen.getByLabelText(/filter by name/i), { target: { value: "host24" } });
   // host24, host240..host249 — eleven names carry that prefix.
   await waitFor(() => expect(recordRows()).toHaveLength(11));
@@ -3110,13 +2810,6 @@ test("a double-clicked Save sends one request", async () => {
 
 // ── The scheduler's own view, beside the durable one ──────────────────────
 
-/**
- * `next_attempt_at` and `failures` come from the running process rather than
- * a column, so they are the two things the last-error line cannot say: when
- * the retry actually falls, and how many have gone the same way. They sit
- * beside that line rather than replacing it, because a restart forgets them
- * and the line does not.
- */
 test("a failing secondary says when the next attempt falls and how many have failed", async () => {
   renderZoneDetail({
     zone: secondary({
@@ -3164,12 +2857,6 @@ test("a failing stub says the same beside its fetch error", async () => {
 
 // ── Bulk TTL over the filtered set ────────────────────────────────────────
 
-/**
- * The action is on the filter bar and only while a filter is on, because the
- * filtered set is the only thing it can mean: with no filter it would read as
- * "retune the whole zone", which is a much bigger claim than the button has
- * any way to confirm.
- */
 test("the bulk TTL action appears only while a filter narrows the list", async () => {
   const user = userEvent.setup();
   renderZoneDetail({
@@ -3250,9 +2937,6 @@ test("a refused bulk TTL keeps the dialog open and shows the server's reason", a
   expect(screen.getByRole("dialog")).toBeInTheDocument();
 });
 
-// A secondary's records are its primary's, and the server 409s every write
-// into one — so the control that would produce that 409 is not drawn, the
-// same rule the add and edit controls already follow.
 test("a zone whose records are read-only offers no bulk TTL", async () => {
   renderZoneDetail({
     zone: secondary(),
@@ -3265,12 +2949,6 @@ test("a zone whose records are read-only offers no bulk TTL", async () => {
 
 // ── Copy buttons ──────────────────────────────────────────────────────────
 
-/**
- * The values on this page that get copied into somebody else's config — a
- * primary's ACL entry, a notify target, the SOA's two names, the serial an
- * operator is comparing against `dig` — get a button rather than a
- * select-and-drag over mono text in a truncating cell.
- */
 test("the SOA band's names and serial carry copy buttons", async () => {
   const user = userEvent.setup();
   renderZoneDetail({ zone: zone({ soa_serial: 42 }) });
@@ -3323,9 +3001,6 @@ test("n opens the add-record row and Esc closes it", async () => {
   fireEvent.keyDown(document.body, { key: "n" });
   const name = await screen.findByLabelText(/zone record name/i);
 
-  // Esc from inside the form, which is where the focus already is: a
-  // shortcut that only worked with focus somewhere else could never close
-  // the thing it just opened.
   fireEvent.keyDown(name, { key: "Escape" });
   await waitFor(() => expect(screen.queryByLabelText(/zone record name/i)).not.toBeInTheDocument());
 });
@@ -3383,10 +3058,6 @@ test("the filter bar says what the two keys do", async () => {
 
 // --- replica mode ---------------------------------------------------------
 
-// On a replica a primary zone is as read-only as a secondary is on a main:
-// every record write and every zone field belongs to the box this one
-// follows, and answers 409 before the store is touched (spec §7). Export
-// stays — reading is never refused.
 test("a replica says who manages it and leaves a primary zone read-only", async () => {
   server.use(...replicaHandlers("https://main.lan"));
   renderZoneDetail({

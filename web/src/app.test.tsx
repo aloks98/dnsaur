@@ -38,15 +38,6 @@ test("authenticated user gets the two-row shell: nav groups above, the active gr
   expect(within(monitorTabs).getByRole("link", { name: /query log/i })).toBeInTheDocument();
 });
 
-// The dashboard is a full-bleed grid of hairline rules that have to meet
-// the viewport edges; the shell's 24px page gutter would leave every one of
-// them floating inside a frame, and a non-flex <main> would stop the split
-// claiming the leftover height its vertical rule needs.
-// Every screen is a full-bleed grid of hairline-separated bands, so <main>
-// carries no gutter and does not scroll — each page owns its own scrolling
-// pane. This used to branch per route while the screens were rebuilt one at
-// a time; Account was the last padded one, and once it went the branch
-// always took the same side.
 test("the shell gives every route the full viewport, and never scrolls itself", async () => {
   for (const route of [
     "/",
@@ -63,9 +54,6 @@ test("the shell gives every route the full viewport, and never scrolls itself", 
     const main = screen.getByRole("main");
     expect(main.className).not.toContain("p-6");
     expect(main.className).toContain("overflow-hidden");
-    // flex-col + min-h-0 is what lets a page claim the leftover height and
-    // still shrink; without it a long table pushes <main> past the viewport
-    // and the page's own scroller never engages.
     expect(main.className).toContain("flex-col");
     expect(main.className).toContain("min-h-0");
     view.unmount();
@@ -110,11 +98,6 @@ test("a deep-linked panel opens directly, instead of resetting to the first tab"
   );
 });
 
-// The route loop above asserts only <main>'s classes, which the not-found
-// screen satisfies just as well — so it would stay green if /tsig-keys were
-// never wired to a page at all. Both halves of the wiring are pinned here:
-// the chrome marking System's second tab, and something only the page
-// itself renders.
 test("/tsig-keys renders the TSIG keys screen under System, not the not-found page", async () => {
   renderWithProviders(<App />, { route: "/tsig-keys" });
 
@@ -167,16 +150,11 @@ test("a session that dies mid-session returns to login instead of stranding a sh
   renderWithProviders(<App />);
   await screen.findByRole("link", { name: "Query Log" });
 
-  // The session is revoked (logged out elsewhere, token revoked, DB reset);
-  // the next panel fetch is the first thing to notice. The window selector
-  // lives in the chrome now and writes `?window=` — the dashboard refetches
-  // off that, so this still drives a real authenticated request.
+  // The session is revoked (logged out elsewhere, token revoked, DB reset); the next
+  // panel fetch is the first thing to notice.
   signedIn = false;
   await user.click(screen.getByRole("button", { name: "Last hour" }));
 
-  // Two sequential round trips before the form can appear: the 401 from the
-  // stats refetch, then the re-run of /auth/me the interceptor triggers —
-  // with the gate's spinner in between. One second isn't reliably enough.
   await waitFor(() => expect(screen.getByLabelText(/^password$/i)).toBeInTheDocument(), {
     timeout: 3000,
   });
@@ -219,10 +197,6 @@ test("a crash on an unauthenticated screen is caught, not left as a blank page",
   expect(await screen.findByText(/something went wrong/i)).toBeInTheDocument();
 });
 
-// The failure mode this pins: `me` retried nothing and any error at all was
-// read as "not signed in", so a server restart mid-load walked an operator
-// with a perfectly valid session cookie to the login form — where signing in
-// again is the one thing that cannot work while the server is down.
 test("a 503 on auth/me shows the unreachable banner, never the login form", async () => {
   server.use(
     http.get("/api/v1/auth/me", () =>
@@ -296,13 +270,8 @@ test("api unreachable (both auth/me and setup fail) shows the unreachable banner
 });
 
 test("refocusing the tab on the login screen keeps the form (no gate flicker)", async () => {
-  // jsdom never fires visibilitychange, so drive query-core's focusManager
-  // directly — the same entry point the browser listener calls.
-  //
-  // The second /auth/me is deliberately slow: query-core flips an errored,
-  // data-less query back to `pending` while it refetches, but if the retry
-  // rejects instantly React batches pending+error into one commit and the
-  // spinner never renders, which would make this test pass either way.
+  // jsdom never fires visibilitychange, so drive query-core's focusManager directly
+  // — the same entry point the browser listener calls.
   let meCalls = 0;
   server.use(
     http.get("/api/v1/auth/me", async () => {

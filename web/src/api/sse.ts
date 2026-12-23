@@ -5,37 +5,16 @@ export type SseState = "open" | "reconnecting" | "closed" | "failed";
 const TAIL_PATH = "/api/v1/queries/tail";
 const INITIAL_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 30_000;
-// EventSource.onerror carries no status code, so a 401 (expired session) is
-// indistinguishable from a network blip — retrying forever would leave a
-// dead session spinning "Reconnecting…" until the tab is closed. After this
-// many consecutive failures with no *working* stream in between (see
-// STABLE_OPEN_MS), give up and report a terminal state the UI can offer an
-// explicit retry from.
+// EventSource hides HTTP status codes. Bound retries so an expired session cannot
+// reconnect forever.
 const MAX_CONSECUTIVE_FAILURES = 6;
-// How long an open connection has to hold before it counts as a working
-// stream. A 401 on the tail endpoint reaches EventSource as an ordinary
-// error *after* the connection opened, so "it opened" on its own is not
-// evidence of anything: treating it as evidence reset the backoff on every
-// attempt, which turned that loop into a flat 1s retry that never gave up.
-// A delivered row is the other, better proof — a quiet resolver just may
-// not have one to send.
+// Count a stream as healthy only after it stays open long enough to rule out an
+// immediate authentication failure.
 const STABLE_OPEN_MS = 5_000;
 
 /**
  * Subscribes to the live query-log tail: `GET /api/v1/queries/tail`, a
  * `text/event-stream` where each event is `data: <QueryEntry JSON>\n\n`.
- * The session cookie rides along automatically via EventSource — no auth
- * header is possible or needed.
- *
- * Reconnects on error with a doubling, capped backoff (1s → 30s) so a
- * server restart or network blip doesn't hammer the endpoint, reporting
- * each transition through `onState` — and stops after
- * MAX_CONSECUTIVE_FAILURES with a terminal "failed" state, since the most
- * likely cause of an endpoint that never comes back is a session that no
- * longer exists. Returns an unsubscribe function that
- * closes the connection and cancels any pending reconnect — call it on
- * unmount, or whenever the caller no longer wants live data (e.g. the
- * query log switching into filtered/paged mode).
  */
 export function subscribeQueries(
   onEntry: (entry: QueryEntry) => void,

@@ -33,10 +33,8 @@ test("non-2xx throws ApiError with the error message", async () => {
   });
 });
 
-// A reverse proxy's own 502/413/504 page is HTML, and `Response.statusText`
-// is empty over HTTP/2 — the protocol dropped the reason phrase. Together
-// that used to produce ApiError.message === "": an empty toast, and an empty
-// string in the zone import's `errors` list.
+// A reverse proxy's own 502/413/504 page is HTML, and `Response.statusText` is empty
+// over HTTP/2 — the protocol dropped the reason phrase.
 test("a non-json body with no status text still names the status", async () => {
   vi.stubGlobal(
     "fetch",
@@ -83,10 +81,7 @@ test("api.file surfaces a failure as the same ApiError as everything else", asyn
   });
 });
 
-// fetch rejects rather than resolving when the server is unreachable. That
-// is not an ApiError and must not be dressed up as one — lib/query-client's
-// 401 handler and every call site's `instanceof ApiError` check depend on
-// the distinction.
+// fetch rejects rather than resolving when the server is unreachable.
 test("a network failure propagates as the fetch TypeError, not an ApiError", async () => {
   vi.stubGlobal(
     "fetch",

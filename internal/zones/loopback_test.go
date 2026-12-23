@@ -15,34 +15,10 @@ import (
 )
 
 // D2's client (Transferrer, transfer.go) and D3's server (TransferServer,
-// transferserver.go) were each written against the RFCs, not against each
-// other. This file is the one place both halves are ours at once: a dnsaur
-// primary (xfrFixture, transferserver_test.go) serving to a dnsaur secondary
-// (transferFixture, transfer_test.go). A disagreement between the two — a
-// TSIG signature one generates and the other refuses, an rdata spelling that
-// survives the wire differently than either side expects — has nowhere else
-// to hide, because everywhere else in this milestone one end is the library.
-//
-// The primary and secondary zones deliberately share a name: transferApex
-// ("xfer.e412.in", transfer_test.go), since newTransferFixture hardcodes it
-// as the secondary's own. Reusing it here, rather than inventing a third
-// apex, is what lets newXFRFixture (the primary) and newTransferFixture (the
-// secondary) be pointed at each other with nothing else to reconcile.
+// transferserver.go) were each written against the RFCs, not against each other.
 
-// loopbackRecords is half a dozen record types whose presentation format is
-// easy to get subtly wrong across a wire round trip: A, AAAA, MX, TXT,
-// CNAME, SRV. Every rdata below is already in the canonical presentation
-// form miekg's own String() produces, because the secondary stores whatever
-// RDataOf derives from the RR it unpacked off the wire (Transferrer.build) —
-// a value typed here in a non-canonical spelling would make the record-set
-// comparison fail for a reason that has nothing to do with what this test is
-// checking. The primary itself never runs that normalisation: newXFRFixture
-// writes rows straight to the store, unlike the API's BuildRecord.
-//
-// disabled is the record TestAZoneServedOverAXFRExcludesDisabledRecords is
-// about: the snapshot the primary serves from already dropped it (NewZone),
-// so it is not present in xfrRecords()'s sense of "what a querier sees"
-// either.
+// loopbackRecords is half a dozen record types whose presentation format is easy to
+// get subtly wrong across a wire round trip: A, AAAA, MX, TXT, CNAME, SRV.
 func loopbackRecords() []store.ZoneRecord {
 	return []store.ZoneRecord{
 		{Name: "@", Type: "NS", TTL: 300, RData: "ns1." + transferApex + ".", Enabled: true},
@@ -58,12 +34,6 @@ func loopbackRecords() []store.ZoneRecord {
 	}
 }
 
-// loopbackBigRecordCount is a zone that cannot be carried in one message,
-// let alone one envelope: 2,000 A records under 20-character labels, roughly
-// 44 uncompressed bytes each, so about 88 KiB against a 16 KiB envelope
-// target and the 65535 a single DNS message can hold at all. Sized to match
-// transferserver_test.go's bigZoneRecordCount, which is the multi-envelope
-// shape the miekg-client tests use.
 const loopbackBigRecordCount = 2000
 
 // loopbackBigRecords is that zone, under transferApex so both fixtures agree
@@ -82,11 +52,6 @@ func loopbackBigRecords(n int) []store.ZoneRecord {
 	return recs
 }
 
-// loopbackPrimaryZone is the primary side of the pair: same apex the
-// secondary fixture hard-codes, an ACL, and a serial distinct from both 1
-// (newTransferFixture's initial placeholder) and 3 (transferserver_test.go's
-// xfrZone), so a passing assertion on SOA serial cannot be an accident of
-// two fixtures agreeing by coincidence.
 func loopbackPrimaryZone(acl string) store.Zone {
 	return store.Zone{
 		Name: transferApex, Type: "primary", Enabled: true, AllowTransfer: acl,
@@ -96,20 +61,12 @@ func loopbackPrimaryZone(acl string) store.Zone {
 	}
 }
 
-// recordFingerprint is what "the same record" means for the comparison
-// below: owner name, type, TTL and rdata — exactly the four things the task
-// asks the loopback test to prove survive the round trip. ID and ZoneID are
-// deliberately excluded: they are storage identifiers with no counterpart on
-// the wire.
 type recordFingerprint struct {
 	name, typ string
 	ttl       uint32
 	rdata     string
 }
 
-// recordFingerprints counts each enabled record's fingerprint, so a record
-// duplicated or dropped in transit is caught as well as one whose rdata
-// merely changed shape.
 func recordFingerprints(recs []store.ZoneRecord) map[recordFingerprint]int {
 	out := make(map[recordFingerprint]int, len(recs))
 	for _, r := range recs {
@@ -121,9 +78,6 @@ func recordFingerprints(recs []store.ZoneRecord) map[recordFingerprint]int {
 	return out
 }
 
-// assertRecordSetMatchesLoopback fails unless got is exactly
-// loopbackRecords()'s enabled records, name+type+ttl+rdata, no more and no
-// fewer.
 func assertRecordSetMatchesLoopback(t *testing.T, got []store.ZoneRecord) {
 	t.Helper()
 	gotSet := recordFingerprints(got)
@@ -141,11 +95,6 @@ func assertRecordSetMatchesLoopback(t *testing.T, got []store.ZoneRecord) {
 	}
 }
 
-// loopbackKey writes one TSIG key — same name, algorithm and secret — into
-// both stores, the way an operator pairs a primary and a secondary in real
-// configuration. Returns the id each store gave it, since the two are
-// independent sqlite databases and there is no reason their autoincrement
-// counters agree.
 func loopbackKey(t *testing.T, primary, secondary store.Store, name string) (primaryID, secondaryID int64) {
 	t.Helper()
 	ctx := context.Background()
@@ -194,9 +143,6 @@ func TestADnsaurSecondaryTransfersFromADnsaurPrimary(t *testing.T) {
 	}
 	assertRecordSetMatchesLoopback(t, got)
 
-	// A zone that installed correctly but is not being served is a zone that
-	// failed: the secondary's own resolver has to actually answer, not just
-	// hold the right rows.
 	m := sec.ask(t, "bifrost."+transferApex, dns.TypeA)
 	if m.Rcode != dns.RcodeSuccess || len(m.Answer) == 0 {
 		t.Fatalf("secondary did not answer bifrost.%s after transfer: rcode=%s answers=%v",
@@ -210,10 +156,6 @@ func TestADnsaurSecondaryTransfersFromADnsaurPrimary(t *testing.T) {
 
 func TestTheLoopbackTransferIsSignedEndToEnd(t *testing.T) {
 	keyName := "ns2." + transferApex
-	// allow_transfer names only the key: an unsigned transfer has nothing to
-	// match and would be REFUSED (TestAXFRWithAKeyEntryRequiresASignature
-	// covers that refusal on its own), so a transfer that completes here can
-	// only have done so signed.
 	primary := newXFRFixture(t, loopbackPrimaryZone("key:"+dns.CanonicalName(keyName)), loopbackRecords())
 	sec := newTransferFixture(t, primary.addr, 0)
 
@@ -246,19 +188,6 @@ func TestTheLoopbackTransferIsSignedEndToEnd(t *testing.T) {
 }
 
 func TestASignedLoopbackTransferCrossesEnvelopeBoundaries(t *testing.T) {
-	// The loopback tests above transfer ten records, which is one envelope:
-	// both halves are ours, but the seam D3 actually invented — a stream of
-	// messages whose TSIG MAC chains from one to the next, timers-only after
-	// the first (RFC 8945 §5.3.1) — never comes up. On the wire that seam is
-	// otherwise verified only against miekg's own client, and the chaining is
-	// the part where two implementations most easily disagree while each
-	// looks right on its own.
-	//
-	// So: a zone too big for one message, signed. There is no envelope count
-	// to assert on — Transferrer reports records, not messages — and none is
-	// needed. A stream that tried one message could not be packed at all, and
-	// a MAC that broke at the second would fail verification inside the
-	// client, which is the D2 half of the pair doing the asserting.
 	keyName := "ns2." + transferApex
 	primary := newXFRFixture(t,
 		loopbackPrimaryZone("key:"+dns.CanonicalName(keyName)),
@@ -326,11 +255,6 @@ func TestAZoneServedOverAXFRExcludesDisabledRecords(t *testing.T) {
 	}
 }
 
-// listenNotify stands the secondary's DNS listener up around a NotifyServer,
-// which newTransferFixture does not do — it asks its resolver's middleware
-// directly and never binds a socket. A real NOTIFY needs a real listener.
-//
-// Returns the address the primary's notify_to should name.
 func listenNotify(t *testing.T, f *transferFixture) string {
 	t.Helper()
 	ns := zones.NewNotifyServer(f.resolver, f.st.Zones(), f.refresher(),
@@ -353,10 +277,8 @@ func listenNotify(t *testing.T, f *transferFixture) string {
 	return srv.Addr()
 }
 
-// awaitAnswer polls the secondary's resolver until qname resolves, or the
-// deadline passes. Polling rather than sleeping a fixed interval: the whole
-// point is that the transfer happens promptly, and a fixed sleep would either
-// be flaky or slow.
+// awaitAnswer polls the secondary's resolver until qname resolves, or the deadline
+// passes.
 func awaitAnswer(t *testing.T, f *transferFixture, qname string, qtype uint16) *dns.Msg {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -374,9 +296,6 @@ func awaitAnswer(t *testing.T, f *transferFixture, qname string, qtype uint16) *
 	return nil
 }
 
-// addRecordAndBump adds one A record to the primary and advances its serial,
-// the way an API write does — through the store, with no notifier call, so
-// what makes this reach the secondary is the pass noticing the serial.
 func addRecordAndBump(t *testing.T, f *xfrFixture, name, addr string) {
 	t.Helper()
 	ctx := context.Background()
@@ -393,23 +312,12 @@ func addRecordAndBump(t *testing.T, f *xfrFixture, name, addr string) {
 	}
 }
 
-// dnsaur notifying dnsaur, end to end: a record changes on the primary, the
-// primary notifies, the secondary probes, sees a newer serial, transfers, and
-// answers the new record — all before any refresh timer could have fired.
-//
-// **The secondary's refresh interval is set beyond the test's lifetime on
-// purpose.** Without that, this test would pass on a build where NOTIFY does
-// nothing at all, because the scheduler would eventually transfer anyway. The
-// only thing that can make the record appear inside the deadline is the
-// NOTIFY.
 func TestLoopbackNotifyDrivesTheTransfer(t *testing.T) {
 	ctx := context.Background()
 	primary := newXFRFixture(t, loopbackPrimaryZone("127.0.0.0/8"), loopbackRecords(), withResolvingPipeline())
 	sec := newTransferFixture(t, primary.addr, 0)
 	secAddr := listenNotify(t, sec)
 
-	// A first transfer, so refreshed_at != 0 and the rest of this exercises
-	// the probe path rather than Task 7's never-transferred shortcut.
 	if _, err := sec.transferrer().Transfer(ctx, sec.zone(t)); err != nil {
 		t.Fatalf("initial transfer: %v", err)
 	}
@@ -452,23 +360,11 @@ func TestLoopbackNotifyDrivesTheTransfer(t *testing.T) {
 	}
 
 	// The mechanism, not just the outcome: WithNotifyProbes actually ran.
-	// Without it act skips straight to a transfer and this test would pass
-	// exactly the same way — the record still arrives, just with no SOA
-	// asked first — so this is what catches WithNotifyProbes quietly being
-	// dropped from the wiring, which nothing else here would notice.
 	if n := primary.probeQueries.Load(); n == 0 {
 		t.Error("the secondary never asked the primary for its SOA before transferring: WithNotifyProbes is not wired")
 	}
 }
 
-// The signed path, which is what a per-target key exists for: without it a
-// dnsaur primary sends unsigned, and a dnsaur secondary whose zone names a
-// key refuses it — dnsaur unable to notify itself through a configuration it
-// fully supports.
-//
-// The secondary's zone carries tsig_key_id, so Task 6's gate REFUSES an
-// unsigned NOTIFY. A transfer that happens here can only have been caused by
-// a signed one.
 func TestLoopbackNotifyIsSignedWhenTheTargetNamesAKey(t *testing.T) {
 	ctx := context.Background()
 	keyName := "ns2." + transferApex
@@ -506,10 +402,6 @@ func TestLoopbackNotifyIsSignedWhenTheTargetNamesAKey(t *testing.T) {
 	}
 }
 
-// The unsigned control for the test above: with the secondary's zone keyed
-// and the primary's notify_to naming no key, the NOTIFY is refused and
-// nothing transfers inside the window. Without this, the signed test could
-// pass on a build that ignores keys entirely.
 func TestLoopbackUnsignedNotifyToAKeyedSecondaryIsRefused(t *testing.T) {
 	ctx := context.Background()
 	keyName := "ns2." + transferApex
@@ -552,13 +444,9 @@ func TestLoopbackUnsignedNotifyToAKeyedSecondaryIsRefused(t *testing.T) {
 		t.Fatal("an unsigned NOTIFY to a keyed secondary caused a transfer")
 	}
 
-	// The absence above proves only that no transfer happened — which is
-	// also what a NOTIFY that never left the process, or never reached the
-	// secondary, would look like. Read the queue row back to prove the
-	// packet was actually sent, reached the secondary's gate, and was
-	// refused by policy: the secondary answers REFUSED, so maybeSend takes
-	// the ErrNotifyDelivered branch and writes attempts == MaxNotifyAttempts
-	// with a last_error naming it (notifier.go).
+	// The absence above proves only that no transfer happened — which is also what a
+	// NOTIFY that never left the process, or never reached the secondary, would look
+	// like.
 	rows, err := primary.st.Notifies().ByZone(ctx, primary.zoneID)
 	if err != nil {
 		t.Fatalf("ByZone: %v", err)

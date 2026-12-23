@@ -15,11 +15,6 @@ export function relativeTime(epochMs: number): string {
   return `${diffDay}d ago`;
 }
 
-/** A file size as `812 B` / `4.1 KB` / `2.3 MB` — the size shown beside a
- * chosen zone file's name in the import dialog, and beside the backup a
- * settings-page press just wrote. Binary units (1024), since
- * the number describes bytes held in memory rather than anything a disk or a
- * transfer rate reports. */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   const kb = bytes / 1024;
@@ -28,14 +23,8 @@ export function formatBytes(bytes: number): string {
 }
 
 /**
- * A forward-looking duration as `1h 14m` / `42m` / `2d 6h` — how long until
- * a secondary zone's next scheduled transfer.
- *
- * Two units at most, and never a smaller one beside a larger: "2d 6h 13m"
- * reads as a measurement when the thing being said is "some time on
- * Thursday". Under a minute has no useful number left in it at this
- * resolution, so it says so in words rather than counting down seconds a
- * reader would have to watch.
+ * A forward-looking duration as `1h 14m` / `42m` / `2d 6h` — how long until a
+ * secondary zone's next scheduled transfer.
  */
 export function formatDuration(ms: number): string {
   const totalMin = Math.floor(Math.max(0, ms) / 60_000);

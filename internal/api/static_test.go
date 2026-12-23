@@ -109,10 +109,7 @@ func TestStaticHandlerGzipsAssets(t *testing.T) {
 	}
 }
 
-// A HEAD must report the size the equivalent GET would return (RFC 9110
-// §9.3.2). ServeContent writes no body for HEAD, so compressing it left the
-// gzip writer emitting nothing but its own header+trailer — which net/http
-// then measured as Content-Length: 23 for every asset, whatever its size.
+// A HEAD must report the size the equivalent GET would return (RFC 9110 §9.3.2).
 func TestStaticHandlerHeadReportsIdentitySize(t *testing.T) {
 	original := []byte(strings.Repeat("console.log('dnsaur');\n", 500))
 	h := StaticHandler(fstest.MapFS{
@@ -137,9 +134,8 @@ func TestStaticHandlerHeadReportsIdentitySize(t *testing.T) {
 	}
 }
 
-// Compression must be scoped to the static mount only: /api/v1/queries/tail
-// is SSE and buffering it would break live tailing. Runs against a server
-// that HAS the static mount enabled, so a mis-scoped wrapper would show up.
+// Compression must be scoped to the static mount only: /api/v1/queries/tail is SSE
+// and buffering it would break live tailing.
 func TestGzipAndCSPDoNotTouchAPIOrSSE(t *testing.T) {
 	s, err := store.Open(context.Background(), "sqlite", t.TempDir()+"/t.db")
 	if err != nil {
@@ -171,9 +167,7 @@ func TestGzipAndCSPDoNotTouchAPIOrSSE(t *testing.T) {
 	if got := resp.Header.Get("Content-Security-Policy"); got != "" {
 		t.Fatalf("API got CSP %q", got)
 	}
-	// Body is plain, readable SSE — not gzip framing. Reaching this line at
-	// all is the unbuffered part: a wrapper that held the response would not
-	// have produced it before the read timed out.
+	// Body is plain, readable SSE — not gzip framing.
 	if !strings.HasPrefix(line, "data: ") || !strings.Contains(line, "live.example") {
 		t.Fatalf("sse line: %q", line)
 	}

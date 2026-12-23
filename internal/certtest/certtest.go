@@ -1,11 +1,5 @@
-// Package certtest mints self-signed certificates for tests that need a TLS
-// server with a known, trusted-by-the-test certificate.
-//
-// It takes a *testing.T rather than returning an error, and it imports
-// "testing" despite not being a _test.go file — both unusual for a
-// non-test package. That is deliberate: this package exists only to be
-// called from tests, and t.Fatalf on a minting failure is what every
-// caller would otherwise do by hand with the error return.
+// Package certtest mints self-signed certificates for tests that need a TLS server
+// with a known, trusted-by-the-test certificate.
 package certtest
 
 import (
@@ -21,9 +15,7 @@ import (
 	"time"
 )
 
-// For mints a self-signed certificate valid for name, and the pool that
-// trusts it. Returned separately so a test can hand the pool to one
-// exchanger and deliberately not to another.
+// For mints a self-signed certificate valid for name, and the pool that trusts it.
 func For(t *testing.T, name string) (tls.Certificate, *x509.CertPool) {
 	t.Helper()
 	return ForWithExpiry(t, name, time.Now().Add(time.Hour))

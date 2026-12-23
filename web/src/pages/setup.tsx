@@ -33,13 +33,9 @@ import { DEFAULT_GROUP_ID } from "../lib/query-rows";
 const STARTER_GROUP_ID = DEFAULT_GROUP_ID;
 
 /**
- * Every URL here is fetched on first run, so a dead one is the worst
- * possible first impression: the wizard reports success and the instance
- * filters nothing.
- *
- * hagezi's path is `wildcard/`, not `hosts/`. The `hosts/pro.txt` this
- * previously shipped 404s — verified — which meant every fresh install
- * subscribed to a list that could never load.
+ * Every URL here is fetched on first run, so a dead one is the worst possible first
+ * impression: the wizard reports success and the instance filters nothing. hagezi's
+ * path is `wildcard/`, not `hosts/`.
  */
 const STARTER_LISTS = [
   {
@@ -77,14 +73,8 @@ const STARTER_LISTS = [
 ] as const;
 
 /**
- * The account step's rules, mirroring POST /setup (internal/api's
- * handleSetup rejects an empty username and a password under 8
- * characters). Nothing is trimmed: whitespace can be part of a password,
- * and both fields are sent exactly as typed.
- *
- * The confirmation field is not in the artboard, and is kept deliberately:
- * there is no password recovery flow, so a typo here is unrecoverable
- * without shell access. The design's own hint says as much.
+ * The account step's rules, mirroring POST /setup (internal/api's handleSetup
+ * rejects an empty username and a password under 8 characters).
  */
 const accountFormSchema = z
   .object({
@@ -114,11 +104,7 @@ interface Outcome {
   chosen: number;
   /** Named so the last screen can say which one to look at. */
   failed: string[];
-  /**
-   * Domains actually compiled and enforcing, read back after the assign.
-   * 0 means "we couldn't read it", not "none" — the done screen falls back
-   * to describing the fetch rather than printing a zero it isn't sure of.
-   */
+  /** Domains actually compiled and enforcing, read back after the assign. */
   entries: number;
   /** False when the silent post-setup sign-in didn't work. */
   signedIn: boolean;
@@ -192,18 +178,6 @@ function DoneCheck({ ok, label, detail }: { ok: boolean; label: string; detail: 
   );
 }
 
-/**
- * First-run setup wizard: welcome, create the admin account, optionally seed
- * starter blocklists, then report what landed.
- *
- * POST /setup only creates the account — it does not start a session. Once
- * it succeeds, the wizard silently signs in (useSetupSignIn) to get a
- * session cookie for the optional list writes, but deliberately does not
- * invalidate the `me`/`setup` queries until the very end: doing so earlier
- * would flip the app's auth gate (App.tsx) out from under this component
- * mid-wizard. If the silent sign-in fails, the list step is skipped and the
- * last screen points at the login page instead.
- */
 export function Setup() {
   const qc = useQueryClient();
   const [stage, setStage] = useState<Stage>("welcome");
@@ -282,15 +256,7 @@ export function Setup() {
     void qc.invalidateQueries({ queryKey: authKeys.me });
   }
 
-  /**
-   * Best-effort, and honest about how far it got.
-   *
-   * A list that is created but never assigned to a group is dead weight — it
-   * exists in the catalog and filters nothing. So a failure partway through
-   * the loop does not abandon the ids already created: whatever was created
-   * still gets attached, and the last screen says what actually landed
-   * rather than implying the whole step was a no-op.
-   */
+  /** Best-effort, and honest about how far it got. */
   async function applyStarterLists() {
     const chosen = STARTER_LISTS.filter((l) => selected[l.key]);
     const created: number[] = [];
@@ -312,20 +278,14 @@ export function Setup() {
     if (created.length > 0) {
       try {
         await assignGroupLists.mutateAsync({ groupId: STARTER_GROUP_ID, listIds: created });
-        // PUT /groups/{id}/lists refreshes filters *synchronously* — unlike
-        // POST /filters/lists, which backgrounds it (see
-        // internal/api/filters_handlers.go). So by the time that resolves,
-        // every list has been fetched, parsed and compiled: the pause you
-        // feel on this button is the download itself. Which means the
-        // counts are real and readable right now, rather than something to
-        // promise will appear later.
+        // PUT /groups/{id}/lists refreshes filters *synchronously* — unlike POST
+        // /filters/lists, which backgrounds it (see
+        // internal/api/filters_handlers.go).
         const lists = await api.get<List[]>("/filters/lists");
         entries = lists.reduce((sum, l) => sum + l.entry_count, 0);
       } catch {
-        // Created but unattached filters nothing, so this counts as zero
-        // applied — and the last screen has to say so. A failed *read* also
-        // lands here, leaving entries at 0, which the done screen treats as
-        // "unknown" rather than "none".
+        // Created but unattached filters nothing, so this counts as zero applied —
+        // and the last screen has to say so.
         applied = 0;
       }
     }
@@ -341,14 +301,6 @@ export function Setup() {
   // own LAN address, and the browser already resolved one that works.
   const resolverHost = typeof window === "undefined" ? "dnsaur" : window.location.hostname;
 
-  // No eyebrow: "FIRST RUN" was the same four times over, above headings
-  // that already say this is setup, on a screen you only ever reach on a
-  // fresh instance. The step strip carries the position it was standing in
-  // for.
-  //
-  // The last three footers each say something an operator can act on. The
-  // welcome screen has none — what the artboard put there described an API
-  // endpoint, which is the app talking about itself.
   const COPY: Record<Stage, { title: string; footer?: string; width: string }> = {
     welcome: {
       title: "Set up dnsaur",
@@ -446,8 +398,7 @@ export function Setup() {
                       </FormItem>
                     )}
                   />
-                  {/* Not in the artboard, kept on purpose: with no recovery
-                      flow, a typo here costs shell access to undo. */}
+                  {/* Confirm the password because setup has no recovery flow. */}
                   <FormField
                     control={accountForm.control}
                     name="confirmPassword"
@@ -480,10 +431,7 @@ export function Setup() {
           )}
 
           {stage === "lists" && (
-            // A real form, like the account step. A set of checkboxes with a
-            // submit action is a form, and without one Enter did nothing
-            // here — the only step of the wizard the keyboard couldn't
-            // finish.
+            // A real form, like the account step.
             <form
               className="flex flex-col gap-4"
               onSubmit={(e) => {

@@ -9,25 +9,6 @@ import (
 )
 
 // The `allow_transfer` format: who may pull a zone off this server.
-//
-// A comma-separated list, whitespace tolerated, where each entry is one of:
-//
-//	10.0.0.0/24        a prefix
-//	192.168.1.5        a single address (/32, or /128 for v6)
-//	key:secondary-ns2  a request signed under that TSIG key
-//
-// Empty means deny every transfer, which is what a zone is created with.
-// Entries are OR'd: any one match allows it.
-//
-// Unlike primaries.go, parsing is pure — no context, no resolver, no
-// hostnames. An ACL is matched against a socket address on every request, so
-// a hostname here would put a DNS lookup inside the gate of the server that
-// answers DNS. A peer whose address moves is named by a key instead, which is
-// the stronger check anyway.
-//
-// There are no negation entries. A default-deny list has nothing to subtract
-// from, and `!` syntax would introduce an ordering question the OR does not
-// have.
 
 const aclKeyPrefix = "key:"
 
@@ -75,15 +56,8 @@ func parseACLEntry(field string) (ACLEntry, error) {
 		return ACLEntry{Key: dns.CanonicalName(name)}, nil
 	}
 	if p, err := netip.ParsePrefix(field); err == nil {
-		// A bare v4-mapped address is unambiguous — ::ffff:10.0.0.5 names one
-		// host, and unmapping it (below) is that host's canonical spelling. A
-		// *prefix* is not: ::ffff:10.0.0.0/120 and 10.0.0.0/24 are the same
-		// range written two ways, and silently rewriting one into the other
-		// would mean the value read back is not the value written, while
-		// accepting both spellings would give one range two stored forms. So
-		// this is refused rather than unmapped: an operator who typed a
-		// mapped prefix meant the IPv4 prefix, and is told to write it that
-		// way instead of having it rewritten with 96-bit arithmetic.
+		// A bare v4-mapped address is unambiguous — ::ffff:10.0.0.5 names one host,
+		// and unmapping it (below) is that host's canonical spelling.
 		if p.Addr().Is4In6() {
 			return ACLEntry{}, fmt.Errorf("allow_transfer %q: write this as an IPv4 prefix (e.g. 10.0.0.0/24), not an IPv4-mapped IPv6 one", field)
 		}
@@ -99,10 +73,7 @@ func parseACLEntry(field string) (ACLEntry, error) {
 	return ACLEntry{}, fmt.Errorf("allow_transfer %q: expected an IP address, a CIDR prefix, or key:<name>", field)
 }
 
-// FormatACL writes entries back in the spelling ParseACL reads. The API
-// stores this canonical form rather than what was typed, which is what lets
-// the tsig_keys delete guard match a key name in SQL exactly (see
-// tsigKeyStore.Delete) instead of pattern-matching around whitespace.
+// FormatACL writes entries back in the spelling ParseACL reads.
 func FormatACL(es []ACLEntry) string {
 	parts := make([]string, 0, len(es))
 	for _, e := range es {
@@ -110,9 +81,8 @@ func FormatACL(es []ACLEntry) string {
 		case e.Key != "":
 			parts = append(parts, aclKeyPrefix+e.Key)
 		case e.Prefix.Bits() == e.Prefix.Addr().BitLen():
-			// A single address prints without its all-ones mask: 192.168.1.5,
-			// not 192.168.1.5/32. It parses back to the same entry, and it is
-			// what the operator typed.
+			// A single address prints without its all-ones mask: 192.168.1.5, not
+			// 192.168.1.5/32.
 			parts = append(parts, e.Prefix.Addr().String())
 		default:
 			parts = append(parts, e.Prefix.String())
@@ -121,10 +91,7 @@ func FormatACL(es []ACLEntry) string {
 	return strings.Join(parts, ", ")
 }
 
-// ACLKeys returns the canonical TSIG key names s names, in order. An
-// unparseable value names none: callers use this to validate a write and to
-// count a key's usage, and neither has anything to do about an error here
-// that its own caller is not already doing.
+// ACLKeys returns the canonical TSIG key names s names, in order.
 func ACLKeys(s string) []string {
 	es, err := ParseACL(s)
 	if err != nil {
@@ -139,12 +106,9 @@ func ACLKeys(s string) []string {
 	return out
 }
 
-// ACLAllows reports whether a peer at addr, having verified under tsigKey
-// ("" when the request was unsigned or did not verify), matches any entry.
-//
-// addr is unmapped here rather than at the call site. A dual-stack listener
-// reports a v4 peer as ::ffff:10.0.0.5, which does not match 10.0.0.0/24, and
-// the failure mode is an ACL that looks correct and denies everything.
+// ACLAllows reports whether a peer at addr, having verified under tsigKey ("" when
+// the request was unsigned or did not verify), matches any entry. addr is unmapped
+// here rather than at the call site.
 func ACLAllows(es []ACLEntry, addr netip.Addr, tsigKey string) bool {
 	addr = addr.Unmap()
 	key := dns.CanonicalName(tsigKey)

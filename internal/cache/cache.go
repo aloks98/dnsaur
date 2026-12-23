@@ -41,10 +41,8 @@ type Cache struct {
 	lru     *list.List // front = most recent; values are ckey
 	o       Options
 	sf      singleflight.Group
-	// epoch counts purges. A lookup reads it before going to the upstreams
-	// and put refuses an entry whose epoch has moved on since — see Purge.
-	// Bumped and compared under mu; the read at the top of Middleware is a
-	// bare atomic load, so the query path takes no extra lock for it.
+	// epoch invalidates in-flight results when a purge occurs during an upstream
+	// lookup.
 	epoch atomic.Uint64
 }
 
@@ -73,34 +71,8 @@ func (c *Cache) Len() int {
 	return len(c.entries)
 }
 
-// Purge drops every entry for a name at or under one of suffixes, and
-// reports how many it dropped.
-//
-// This is how a routing change reaches the cache. An entry is keyed on
-// (qname, qtype) and records nothing about which upstream produced it, so an
-// answer cached from the default resolvers before a zone claimed that suffix
-// keeps being served afterwards — the routing table is below the cache and is
-// never consulted on a hit. The mirror case is the same defect pointing the
-// other way: releasing a suffix leaves internal answers cached for names that
-// should now resolve publicly. Both are closed by dropping the suffix's
-// entries when its routing changes, which is what app.installConditional
-// calls this for.
-//
-// A name matches a suffix when it *is* that suffix or sits beneath it on a
-// label boundary. Entries are keyed by dnssrv.Request.QName — lower-cased and
-// with the root dot trimmed — so suffixes are normalised the same way here
-// rather than at every call site.
-//
-// It also invalidates the lookups already in flight, which is the half a
-// sweep of the map alone would miss: a query that reached the upstreams
-// *before* the claim existed is still going to come back with a pre-claim
-// answer and put it into the cache, and it would land after the sweep had
-// already passed. Every in-flight put carries the epoch it started under and
-// is dropped if a purge has happened since. The comparison is made under mu,
-// which Purge also holds while bumping, so there is no window between the
-// check and the store; the cost is that a purge for one suffix also drops
-// whatever unrelated lookups were in flight at that instant, which is one
-// extra upstream query each and no wrong answers.
+// Purge removes cached names at or below any listed suffix and returns the count.
+// Routing changes invalidate even stale answers.
 func (c *Cache) Purge(suffixes ...string) int {
 	norm := make([]string, 0, len(suffixes))
 	for _, s := range suffixes {
@@ -124,9 +96,7 @@ func (c *Cache) Purge(suffixes ...string) int {
 	return n
 }
 
-// nameUnder reports whether name is one of suffixes or sits beneath one of
-// them. The label-boundary check is what keeps notcorp.example out of
-// corp.example.
+// nameUnder reports whether name is one of suffixes or sits beneath one of them.
 func nameUnder(name string, suffixes []string) bool {
 	for _, s := range suffixes {
 		if name == s {
@@ -216,12 +186,6 @@ func clamp(d, lo, hi time.Duration) time.Duration {
 	return d
 }
 
-// rewriteQuestion rewrites m's Question section to req's exact question and
-// updates the owner Name of any Answer/Ns/Extra RR that case-insensitively
-// matched m's previous question name, so a cache-constructed response
-// reflects the current requester's casing rather than whichever client's
-// casing happened to populate (or last echo through) the cache entry.
-// Mirrors the 0x20 restore loop in internal/upstream/forwarder.go.
 func rewriteQuestion(m *dns.Msg, req *dnssrv.Request) {
 	if len(req.Msg.Question) == 0 || len(m.Question) == 0 {
 		return
@@ -272,19 +236,8 @@ func (c *Cache) Middleware() dnssrv.Middleware {
 				rewriteQuestion(m, req)
 				return &dnssrv.Response{Msg: m, Decision: dnssrv.DecisionCached}, nil
 			}
-			// **The epoch is part of the key, not decoration.** Without
-			// it the group is route-blind: a query arriving entirely
-			// *after* a claim is installed and the purge has run misses
-			// the now-empty cache and is collapsed onto a leader that was
-			// dispatched to the default upstreams before the claim
-			// existed — and is handed that leader's public answer for a
-			// name a split-horizon zone now claims. Nothing is stored (the
-			// put below is refused for the same reason), so it is
-			// transient; but transient is not the same as harmless, and
-			// the window is one upstream round trip rather than one cache
-			// lookup. Keying on the epoch makes a purge end the in-flight
-			// group as well as the stored entries: a query that arrives
-			// after it cannot join a lookup sent before it.
+			// Include the purge epoch in the lookup key so new requests cannot join
+			// a lookup sent to the previous route.
 			v, err, _ := c.sf.Do(fmt.Sprintf("%d|%s|%d", epoch, k.name, k.qtype), func() (any, error) {
 				resp, err := next.ServeDNS(ctx, req)
 				if err == nil && resp != nil && resp.Msg != nil && resp.Decision == dnssrv.DecisionForwarded {
@@ -300,20 +253,13 @@ func (c *Cache) Middleware() dnssrv.Middleware {
 				// get() is called again here (rather than reusing the earlier
 				// fresh-check result) because the fresh-check above and the
 				// singleflight call below it may race with a concurrent
-				// put()/eviction. Re-checking under the lock is cheap; the TOCTOU
-				// between this get() and any concurrent mutation is intentional and
-				// harmless here — worst case we serve a slightly-more-stale entry or
-				// fall through to the error, both acceptable on the failure path.
+				// put()/eviction.
 				if _, stale := c.get(k); stale != nil {
 					m := withTTLs(stale.msg, func(uint32) uint32 { return 30 })
 					m.Id = req.Msg.Id
 					rewriteQuestion(m, req)
 					return &dnssrv.Response{Msg: m, Decision: dnssrv.DecisionStale}, nil
 				}
-				// resp is shared across every caller collapsed into this
-				// singleflight call; give each caller its own copy with its own
-				// request Id so collapsed followers don't receive a mismatched Id
-				// (a mismatched Id causes clients to drop the reply and time out).
 				if resp != nil && resp.Msg != nil {
 					out := *resp
 					out.Msg = resp.Msg.Copy()

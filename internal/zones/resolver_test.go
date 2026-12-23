@@ -14,8 +14,7 @@ import (
 )
 
 // fakeZoneStore is the store.ZoneStore this package's tests build a Resolver
-// against. Only Zones and AllRecords are exercised — Reload is the sole
-// caller of either — so the rest return zero values.
+// against.
 type fakeZoneStore struct {
 	zones   []store.Zone
 	records map[int64][]store.ZoneRecord
@@ -116,11 +115,8 @@ func TestMiddlewareDoesNotForwardInsideAZone(t *testing.T) {
 	}
 }
 
-// The middleware must not treat "this secondary has nothing to say" as "this
-// name is not covered". Falling through would send a name inside a zone we
-// claim to the upstream forwarder — the leak zones exist to close — and a
-// split-horizon secondary would answer with the public record it was created
-// to shadow.
+// The middleware must not treat "this secondary has nothing to say" as "this name is
+// not covered".
 func TestMiddlewareDoesNotForwardForANeverTransferredSecondary(t *testing.T) {
 	called := false
 	next := dnssrv.HandlerFunc(func(ctx context.Context, req *dnssrv.Request) (*dnssrv.Response, error) {
@@ -154,10 +150,6 @@ func TestMiddlewareDoesNotForwardForANeverTransferredSecondary(t *testing.T) {
 	if resp.Msg.Authoritative {
 		t.Error("aa = true; the zone holds nothing to be authoritative about")
 	}
-	// And the query log must not call it an authoritative answer: an admin
-	// reading decision=authoritative beside rcode=SERVFAIL would go looking
-	// for a defect in the zone rather than for a transfer that has not
-	// happened.
 	if resp.Decision != dnssrv.DecisionError {
 		t.Errorf("decision = %q, want %q", resp.Decision, dnssrv.DecisionError)
 	}
@@ -199,10 +191,7 @@ func rcodeFor(t *testing.T, r *zones.Resolver, name string) int {
 	return resp.Msg.Rcode
 }
 
-// The clock is a seam, not a comment. WithNow is what Task 3's scheduler
-// needs to drive expiry without waiting for it, so this drives a zone across
-// its own deadline by moving the clock and nothing else — same zone, same
-// snapshot, two different answers.
+// The clock is a seam, not a comment.
 func TestResolverClockIsInjectable(t *testing.T) {
 	const deadline int64 = 1786000000000
 	clock := deadline - 1000
@@ -219,10 +208,6 @@ func TestResolverClockIsInjectable(t *testing.T) {
 	}
 }
 
-// And the default clock is the real one. Without this, WithNow could be the
-// only path that works and every deployment would read whatever constant the
-// default happened to be — the two zones here are far enough either side of
-// now that no plausible wrong default answers both correctly.
 func TestResolverDefaultClockIsWallTime(t *testing.T) {
 	now := time.Now().UnixMilli()
 
@@ -236,10 +221,8 @@ func TestResolverDefaultClockIsWallTime(t *testing.T) {
 	}
 }
 
-// parkingZoneStore holds the *first* Reload between its two store reads,
-// which is the window Resolver.Reload's lost update lives in. Every later
-// read runs straight through, so a second Reload is free to overtake the
-// parked one — that overtaking is the whole experiment.
+// parkingZoneStore holds the *first* Reload between its two store reads, which is
+// the window Resolver.Reload's lost update lives in.
 type parkingZoneStore struct {
 	*fakeZoneStore
 
@@ -268,31 +251,6 @@ func (p *parkingZoneStore) add(z store.Zone) {
 	p.mu.Unlock()
 }
 
-// Two concurrent Reloads must not lose the later one's zones.
-//
-// Reload derives its whole Index from the store and swaps it in atomically,
-// which is what makes it safe against *tearing*: no reader ever sees half an
-// Index. It is not safe against *ordering*. Let two reloads overlap and the
-// one that read the store first can Store its Index last, so every zone that
-// appeared between the two reads is gone from what the server serves — and
-// gone permanently, since nothing revisits it until something else reloads.
-//
-// The consequence is not a stale answer. Index.Find stops claiming the zone
-// altogether, so a name inside it falls through to the forwarder and the
-// public internet answers for a name this server holds. That is the §9.11.5
-// leak reached by another route, and it costs a *primary* zone its own names,
-// not just a forwarder zone its routing.
-//
-// None of this is hypothetical or specific to how App calls it.
-// Refresher.RefreshDue starts a goroutine per due secondary and every install
-// reloads, so concurrent whole-store reloads are what that path does by
-// design. sqlite's single connection does not prevent it either:
-// SetMaxOpenConns(1) serialises individual queries, while Reload's two reads
-// are separate QueryContext calls with the connection released between them
-// and no transaction around either, and it governs nothing about snap.Store.
-//
-// The store parks the first reload rather than leaving the interleaving to
-// chance, so this fails on every run rather than one run in ten.
 func TestConcurrentReloadsDoNotLoseAZone(t *testing.T) {
 	ctx := context.Background()
 	ps := &parkingZoneStore{
@@ -348,41 +306,14 @@ func TestConcurrentReloadsDoNotLoseAZone(t *testing.T) {
 	}
 }
 
-// The same property as TestConcurrentReloadsDoNotLoseAZone, against a real
-// store on both drivers.
-//
-// That test parks a *fake* store, which is what makes it deterministic — and
-// also what makes it say nothing about either driver. The lost update it
-// pins is an ordering bug, so the store underneath is irrelevant to whether
-// it reproduces; what is not irrelevant is the claim Reload's comment makes
-// about why the window is open at all. It says sqlite's SetMaxOpenConns(1)
-// (internal/store/store.go) does *not* serialise the two reads, because they
-// are separate QueryContext calls with the connection released in between.
-// Only a real sqlite store can show that, and only a real postgres one can
-// show the other half: postgres sets no such limit, so its two reads are on
-// two connections and genuinely overlap.
-//
-// So: a real store, parked at the same seam (gatedZoneStore.holdList, just
-// after the whole-zone list read returns), so this fails on every run rather
-// than one run in ten — on both drivers. If the sqlite connection *did*
-// serialise the reads, the second reload here could never overtake the first
-// and this test would deadlock on its own gate rather than pass.
-//
-// Parked rather than left to chance deliberately, and that was measured, not
-// assumed: an unparked version of this — two reloads simply started together
-// with a zone appearing between them, repeated — was written and thrown away
-// because it could not be made to fail for the right reason. With rmu
-// removed it still passed at 40 rounds, and only failed on two runs in three
-// at 600, by which point it cost ~10s. An assertion that misses the bug a
-// third of the time is not coverage, so it is not here.
+// Repeat the concurrent reload check with a real store.
 func TestConcurrentReloadsAgainstARealStoreDoNotLoseAZone(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, driver string) {
 		ctx := context.Background()
 		st := openTestStoreOn(t, driver)
 
-		// Held after the first reload has read the zone list and before it
-		// can build or store its Index. Every later read runs straight
-		// through, so the second reload is free to overtake.
+		// Held after the first reload has read the zone list and before it can build
+		// or store its Index.
 		hold := newOneShotHold()
 		defer hold.free()
 		zs := &gatedZoneStore{ZoneStore: st.Zones(), hold: func() {}, holdList: hold.hold}
@@ -437,11 +368,6 @@ func TestConcurrentReloadsAgainstARealStoreDoNotLoseAZone(t *testing.T) {
 	})
 }
 
-// A zone's records are class IN, and nothing here ever read the question's
-// class — so a CH or HS query for a name inside a zone was answered with
-// this zone's IN records and AA set, which is a wrong answer rather than a
-// missing one. It goes to next instead, the way the cache already treats a
-// non-IN question.
 func TestMiddlewarePassesNonINClassesThrough(t *testing.T) {
 	for _, qclass := range []uint16{dns.ClassCHAOS, dns.ClassHESIOD} {
 		called := false

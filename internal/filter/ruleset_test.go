@@ -50,9 +50,6 @@ func TestPrecedence(t *testing.T) {
 	}
 }
 
-// TestPrecedenceRulesBeatLists covers the two crossings the table above
-// leaves out, both of which are the documented promise that a rule always
-// beats a list: a block rule over an allow list, and a regex on either side.
 func TestPrecedenceRulesBeatLists(t *testing.T) {
 	rs := Compile(
 		[]store.Rule{
@@ -85,8 +82,6 @@ func TestPrecedenceRulesBeatLists(t *testing.T) {
 	}
 }
 
-// TestCompileSkipsAnInvalidRegex: one unparseable pattern must cost its own
-// rule and nothing else, which is what the dashboard tells people.
 func TestCompileSkipsAnInvalidRegex(t *testing.T) {
 	rs := Compile([]store.Rule{
 		{ID: 1, Action: "block", Pattern: "ad[", IsRegex: true},
@@ -97,10 +92,6 @@ func TestCompileSkipsAnInvalidRegex(t *testing.T) {
 	}
 }
 
-// TestListExceptionsExcuseTheirOwnList: a block list's `@@||` lines are its
-// author's own carve-outs. Dropping them let subdomain semantics block
-// exactly what the list said to spare — and the carve-out is scoped to that
-// list, so a second list naming the same host still blocks it.
 func TestListExceptionsExcuseTheirOwnList(t *testing.T) {
 	res, err := ParseList(strings.NewReader("||example.com^\n@@||cdn.example.com^\n"))
 	if err != nil {
@@ -125,9 +116,6 @@ func TestListExceptionsExcuseTheirOwnList(t *testing.T) {
 	}
 }
 
-// TestAllowKindListTakesBothSides: a plain domains file subscribed as an
-// allowlist parses into Block, and an ABP one into Allow. Both have to
-// allow.
 func TestAllowKindListTakesBothSides(t *testing.T) {
 	res, err := ParseList(strings.NewReader("plain.example.com\n@@||abp.example.com^\n"))
 	if err != nil {

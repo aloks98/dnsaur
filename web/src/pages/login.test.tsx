@@ -20,10 +20,6 @@ async function fillCredentials(
 
 afterEach(() => vi.restoreAllMocks());
 
-// One rejection, one message, in one place. The inline banner is the one
-// that stays on screen next to the field being corrected; a toast saying the
-// same thing in different words ("Invalid username or password." over
-// "Username or password is wrong.") reads as two separate failures.
 test("bad credentials show one inline error and keep the user on the credentials step", async () => {
   const user = userEvent.setup();
   server.use(
@@ -103,13 +99,6 @@ test("TOTP: a 428 on the first submit reveals a verification-code step, and resu
   ]);
 });
 
-// The status here is the whole point: internal/auth/service.go returns
-// ErrTOTPRequired *only* when no code was supplied, so a supplied-but-wrong
-// code comes back as ErrBadCredentials → 401 (auth_handlers.go). A second
-// 428 is a response the backend cannot produce, and mocking one used to
-// green-light a branch real users never reached — they got the generic
-// "Invalid username or password", a wiped password, and a trip back to the
-// credentials step.
 test("TOTP: a rejected code (401) keeps the user on the code step with the password intact", async () => {
   const user = userEvent.setup();
   const bodies: { username: string; password: string; totp_code?: string }[] = [];

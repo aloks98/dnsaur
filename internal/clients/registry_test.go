@@ -66,9 +66,6 @@ func TestLookupPrecedence(t *testing.T) {
 	}
 }
 
-// TestLookupMostSpecificCIDR is the documented rule (/32 before /24 before
-// /16) and, until now, an untested one: the entries are sorted by prefix
-// length rather than left in insertion order.
 func TestLookupMostSpecificCIDR(t *testing.T) {
 	fs := &fakeClientStore{
 		groups: []store.Group{{ID: 1, Name: "default", Enabled: true}, {ID: 2, Name: "wide"}, {ID: 3, Name: "narrow"}, {ID: 4, Name: "v6"}},
@@ -94,9 +91,6 @@ func TestLookupMostSpecificCIDR(t *testing.T) {
 	}
 }
 
-// TestReloadCanonicalisesStoredMatchers: rows written before the API
-// validated matchers are still in the table. An unmasked prefix, a v4-mapped
-// one and a zoned address all used to load and then match nothing.
 func TestReloadCanonicalisesStoredMatchers(t *testing.T) {
 	fs := &fakeClientStore{
 		groups: []store.Group{{ID: 1, Name: "default", Enabled: true}, {ID: 2, Name: "unmasked"}, {ID: 3, Name: "mapped"}},
@@ -142,10 +136,6 @@ func TestNormalizeMatcher(t *testing.T) {
 	}
 }
 
-// TestMACMatcherFollowsTheLease: a `mac` matcher names a NIC, not an
-// address, so the registry has to resolve it through the lease table and
-// re-resolve it every time that table changes — otherwise a device drops
-// back to the default group the first time DHCP hands it a new address.
 func TestMACMatcherFollowsTheLease(t *testing.T) {
 	fs := &fakeClientStore{
 		groups: []store.Group{{ID: 1, Name: "default", Enabled: true}, {ID: 2, Name: "kids"}},
@@ -186,8 +176,6 @@ func TestMACMatcherFollowsTheLease(t *testing.T) {
 	}
 }
 
-// TestMACMatcherWithNoLeaseMatchesNothing: a MAC the lease table has never
-// seen must not borrow anyone else's address.
 func TestMACMatcherWithNoLeaseMatchesNothing(t *testing.T) {
 	fs := &fakeClientStore{
 		groups: []store.Group{{ID: 1, Name: "default", Enabled: true}, {ID: 2, Name: "kids"}},
@@ -238,11 +226,6 @@ func TestNormalizeMACMatcher(t *testing.T) {
 	}
 }
 
-// TestAMACMatcherLandingOnAnotherMatchersAddressIsLogged: a lease can put a
-// `mac` matcher on an address an explicit matcher already claims, and one of
-// the two rows then silently does nothing — a client that "has a group" on
-// the dashboard and never gets it. Nothing can pick a winner here, so it says
-// so out loud instead.
 func TestAMACMatcherLandingOnAnotherMatchersAddressIsLogged(t *testing.T) {
 	var buf bytes.Buffer
 	previous := slog.Default()

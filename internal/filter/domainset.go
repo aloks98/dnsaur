@@ -2,15 +2,8 @@ package filter
 
 import "strings"
 
-// DomainSet holds normalised domain names and matches on whole-label
-// boundaries: an entry matches itself and every subdomain of it.
-//
-// It is one flat map rather than a per-label trie because a blocklist is
-// mostly leaves, and a trie pays for a Go map at every node on the way down:
-// at 766k entries that is 107 MB live and 226 MB allocated while building,
-// against 32 MB and 56 MB here. Matching is a suffix walk instead of a
-// descent, which also drops the per-lookup allocations — and a query runs one
-// per set, over `2 + len(lists)` sets.
+// DomainSet holds normalised domain names and matches on whole-label boundaries: an
+// entry matches itself and every subdomain of it.
 type DomainSet struct {
 	m map[string]struct{}
 }

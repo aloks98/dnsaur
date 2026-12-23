@@ -16,9 +16,6 @@ import (
 	"github.com/aloks98/dnsaur/internal/store"
 )
 
-// listState is what the store would have persisted for one list after a
-// refresh round — the fields the dashboard reads to tell OK from Stale from
-// Failed.
 type listState struct {
 	lastRefreshed int64
 	lastAttempt   int64
@@ -73,9 +70,6 @@ func (f *fakeFilterStore) MarkListFailed(ctx context.Context, id, at, n int64, w
 	if f.state == nil {
 		f.state = map[int64]listState{}
 	}
-	// Mirrors the real UPDATE: last_refreshed is untouched, so a stale list
-	// keeps dating the copy it is still serving, and the status follows
-	// from whether anything is still enforcing.
 	st := f.state[id]
 	st.lastAttempt, st.entryCount, st.lastError = at, n, why
 	st.status = store.ListStatusFailed
@@ -208,12 +202,6 @@ func TestRefreshPartialDownloadFallsBackToCache(t *testing.T) {
 	}
 }
 
-// TestRefreshRecordsFailedWhenNothingIsServed is the reported bug: a list
-// whose URL 404s with no cached copy used to be persisted as nothing at all
-// — RefreshAll logged "list cache not accessible" and moved on, leaving the
-// row reading `0 entries, never refreshed`, which is also exactly what a
-// list that hasn't refreshed yet looks like. The state must now say failed
-// and name the HTTP status.
 func TestRefreshRecordsFailedWhenNothingIsServed(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "404 page not found", http.StatusNotFound)
@@ -245,11 +233,6 @@ func TestRefreshRecordsFailedWhenNothingIsServed(t *testing.T) {
 	}
 }
 
-// TestRefreshRecordsStaleWhenCacheStillServes is the distinction that makes
-// the failed state meaningful: the same 404, but after a good fetch, is not
-// "blocking nothing" — the cached copy is still compiled and enforcing, so
-// it must read stale, keep its entries, and keep last_refreshed pointing at
-// the copy it is actually serving.
 func TestRefreshRecordsStaleWhenCacheStillServes(t *testing.T) {
 	var failing atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -298,12 +281,6 @@ func TestRefreshRecordsStaleWhenCacheStillServes(t *testing.T) {
 	}
 }
 
-// TestRefreshRecordsEmptyWhenParsedButUseless covers the fourth outcome and
-// the one that hurts most, because every number looks healthy: the download
-// succeeds, ParseList returns no error, and the list is compiled — with zero
-// entries. A hagezi wildcard file did this before wildcardDomain existed.
-// "0 entries, refreshed just now" is not a report, so the reason has to name
-// the size and the skipped-line count.
 func TestRefreshRecordsEmptyWhenParsedButUseless(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Well-formed, fetches fine, and yields nothing the parser can use.
@@ -335,9 +312,6 @@ func TestRefreshRecordsEmptyWhenParsedButUseless(t *testing.T) {
 	}
 }
 
-// TestRefreshClearsErrorOnRecovery: a list that starts working again must
-// stop reporting a failure it no longer has, otherwise the loud failed
-// treatment becomes permanent noise and gets ignored.
 func TestRefreshClearsErrorOnRecovery(t *testing.T) {
 	var failing atomic.Bool
 	failing.Store(true)
@@ -374,9 +348,6 @@ func TestRefreshClearsErrorOnRecovery(t *testing.T) {
 	}
 }
 
-// TestRefreshReasonNamesTransportError: a DNS/connect failure has to arrive
-// as a cause an admin can act on, not net/http's *url.Error prefix that
-// repeats the URL already shown in the row's first column.
 func TestRefreshReasonNamesTransportError(t *testing.T) {
 	fs := &fakeFilterStore{lists: []store.List{
 		{ID: 11, URL: "http://127.0.0.1:1/never-listening", Kind: "block", Enabled: true},
@@ -399,10 +370,6 @@ func TestRefreshReasonNamesTransportError(t *testing.T) {
 	}
 }
 
-// TestReasonIsShortAndSingleLine: last_error is rendered verbatim in a table
-// cell and is partly remote-controlled (a server picks its own HTTP reason
-// phrase), so it must not be able to smuggle newlines or unbounded length
-// into the page.
 func TestReasonIsShortAndSingleLine(t *testing.T) {
 	got := reason("%s", "404 Not\nFound "+strings.Repeat("x", 500))
 	if strings.ContainsAny(got, "\n\r") {
@@ -430,11 +397,6 @@ func TestHumanBytesAndCommas(t *testing.T) {
 	}
 }
 
-// TestRefreshAllSerializesConcurrentCalls reproduces the interleaving hazard
-// fixed by Refresher.mu: the initial-load goroutine, the periodic ticker, and
-// the settings-change watcher can all call RefreshAll concurrently. Without
-// the mutex their list-cache .tmp writes and ruleset compiles could
-// interleave. This asserts at most one RefreshAll body is in flight at a time.
 func TestRefreshAllSerializesConcurrentCalls(t *testing.T) {
 	var inFlight atomic.Int32
 	var maxObserved atomic.Int32
@@ -474,11 +436,6 @@ func TestRefreshAllSerializesConcurrentCalls(t *testing.T) {
 	}
 }
 
-// Run's interval comes from lists.refresh_hours, and it runs in a background
-// goroutine with nothing to recover it: time.NewTicker(0) panicking there
-// took the whole process down at every start, over and over, until the row
-// was hand-edited. A non-positive interval has to mean "no periodic refresh"
-// and nothing more.
 func TestRunWithANonPositiveIntervalDoesNotPanic(t *testing.T) {
 	for _, every := range []time.Duration{0, -time.Hour} {
 		t.Run(every.String(), func(t *testing.T) {
@@ -516,9 +473,6 @@ func countingList(t *testing.T, body string) (string, *atomic.Int64) {
 	return srv.URL, hits
 }
 
-// TestRecompileDoesNotDownload is the split every API write depends on:
-// adding a rule recompiles from what is already on disk, so one unreachable
-// list URL can no longer make a rule save wait out the fetch timeout.
 func TestRecompileDoesNotDownload(t *testing.T) {
 	url, hits := countingList(t, "0.0.0.0 ads.example.com\n")
 	fs := &fakeFilterStore{lists: []store.List{{ID: 1, URL: url, Kind: "block", Enabled: true}}}
@@ -543,10 +497,6 @@ func TestRecompileDoesNotDownload(t *testing.T) {
 	}
 }
 
-// TestRecompileServesCachedCopyWithoutTheNetwork is the restart case: the
-// cached copy on disk has to be compiled and enforcing before anything is
-// downloaded, so a reboot with the WAN down does not leave the LAN
-// unfiltered for as long as the fetch timeout takes.
 func TestRecompileServesCachedCopyWithoutTheNetwork(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "lists"), 0o755); err != nil {
@@ -570,9 +520,6 @@ func TestRecompileServesCachedCopyWithoutTheNetwork(t *testing.T) {
 	}
 }
 
-// TestRecompileSkipsDisabledListsAndGroups: compiling from cache applies the
-// same enabled checks the download path does, or disabling a list would keep
-// enforcing it until the next download.
 func TestRecompileSkipsDisabledListsAndGroups(t *testing.T) {
 	url, _ := countingList(t, "0.0.0.0 ads.example.com\n")
 	fs := &fakeFilterStore{lists: []store.List{{ID: 1, URL: url, Kind: "block", Enabled: true}}}
@@ -598,9 +545,6 @@ func TestRecompileSkipsDisabledListsAndGroups(t *testing.T) {
 	}
 }
 
-// TestFetchSendsETagAndHandles304 covers the conditional-request round trip:
-// a second refresh offers the stored ETag, and the 304 means "the cached
-// copy is current", not a failure.
 func TestFetchSendsETagAndHandles304(t *testing.T) {
 	var conditional atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -637,11 +581,6 @@ func TestFetchSendsETagAndHandles304(t *testing.T) {
 	}
 }
 
-// TestFetchRecoversFromAStaleETag is the permanent-failure bug: the cache
-// file goes missing while its .etag survives (a half-cleared data dir), so
-// every refresh asked conditionally, got a 304, and failed on the cache it
-// no longer had — forever. The etag must not be offered without the copy it
-// describes.
 func TestFetchRecoversFromAStaleETag(t *testing.T) {
 	var conditional atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -682,10 +621,6 @@ func TestFetchRecoversFromAStaleETag(t *testing.T) {
 	}
 }
 
-// TestFetchRefetchesWhen304HasNoReadableCache covers the other half: a
-// server that answers 304 to an unconditional request. The etag is dropped
-// and the list is fetched once more rather than failing "cache unreadable"
-// every 24h.
 func TestFetchRefetchesWhen304HasNoReadableCache(t *testing.T) {
 	var first atomic.Bool
 	first.Store(true)
@@ -714,9 +649,6 @@ func TestFetchRefetchesWhen304HasNoReadableCache(t *testing.T) {
 	}
 }
 
-// TestFetchCapsTheBodySize: a list body is written straight into the data
-// dir, so an oversized (or endless) one has to be a failed fetch rather than
-// a full disk followed by a trie built from it.
 func TestFetchCapsTheBodySize(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		line := []byte("0.0.0.0 ads.example.com\n")
@@ -748,10 +680,6 @@ func TestFetchCapsTheBodySize(t *testing.T) {
 	}
 }
 
-// TestFetchRefusesPrivateTargets: list URLs are admin-supplied but fetched
-// by the server itself, so one aimed at the host's own loopback, a
-// link-local metadata endpoint or a neighbour on the LAN has to be refused
-// rather than turning dnsaur into a confused deputy.
 func TestFetchRefusesPrivateTargets(t *testing.T) {
 	for _, tc := range []struct{ name, url string }{
 		{"loopback", "http://127.0.0.1:8080/admin"},
@@ -778,11 +706,6 @@ func TestFetchRefusesPrivateTargets(t *testing.T) {
 	}
 }
 
-// TestFetchRefusesAPrivateRedirect: the check has to survive the hop, since
-// the URL an admin sees is not necessarily the address that gets dialled.
-// The first hop is loopback, which this refresher allows (see
-// AllowLoopbackTargets); the second is the cloud metadata address, which
-// nothing allows.
 func TestFetchRefusesAPrivateRedirect(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "http://169.254.169.254/latest/meta-data/", http.StatusFound)
@@ -800,11 +723,6 @@ func TestFetchRefusesAPrivateRedirect(t *testing.T) {
 	}
 }
 
-// TestRefreshOneDownloadsOnlyThatList is the row's own "Refresh now": one
-// list is fetched and re-stated, and every other subscription is left
-// exactly as it was — neither re-downloaded (which is what makes the
-// all-lists button cost the slowest URL's timeout) nor overwritten with the
-// outcome of an attempt it was not part of.
 func TestRefreshOneDownloadsOnlyThatList(t *testing.T) {
 	goodURL, goodHits := countingList(t, "0.0.0.0 ads.example.com\n")
 	badHits := &atomic.Int64{}
@@ -865,9 +783,6 @@ func TestRefreshOneDownloadsOnlyThatList(t *testing.T) {
 	}
 }
 
-// TestRunRecordsWhenTheNextDownloadIsDue covers the "next in 21h" the lists
-// table shows: it comes from the ticker itself, so it has to advance when
-// the ticker fires rather than being computed once and then frozen.
 func TestRunRecordsWhenTheNextDownloadIsDue(t *testing.T) {
 	fs := &fakeFilterStore{}
 	cs := &fakeClientStore{groups: []store.Group{{ID: 1, Name: "default", Enabled: true}}}

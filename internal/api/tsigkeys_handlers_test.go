@@ -41,10 +41,6 @@ func TestTSIGKeyNameIsCanonicalised(t *testing.T) {
 	}
 }
 
-// TestTSIGKeyLifecycle drives every route this task adds — POST, GET (list
-// and by id), PUT, DELETE — through the real Server.Handler(), checking that
-// the secret is returned on read (the decision the brief documents) and that
-// a create-then-fetch round trip preserves every field.
 func TestTSIGKeyLifecycle(t *testing.T) {
 	srv := newTestServer(t)
 
@@ -121,15 +117,6 @@ func TestTSIGKeyLifecycle(t *testing.T) {
 	}
 }
 
-// TestReadScopeTokenCannotReadTSIGSecrets — scope enforcement is purely
-// method-based (GET/HEAD for a read token), and a TSIG secret is the one
-// thing this API returns in the clear on a GET. So a token minted to let a
-// dashboard or a monitoring script look at zones also handed over every
-// signing credential the server has, which is not "read-only" in any sense
-// the person minting it would recognise.
-//
-// The secret still comes back for a session and for a write-scoped token:
-// it has to, or a peer can never be re-paired (see the TSIGKey schema).
 func TestReadScopeTokenCannotReadTSIGSecrets(t *testing.T) {
 	srv := newTestServer(t)
 	const secret = "c2VjcmV0LXNlY3JldC1zZWNyZXQ="
@@ -243,9 +230,6 @@ func itoa(id int64) string {
 	return strconv.FormatInt(id, 10)
 }
 
-// createTSIGKey creates a key through the real POST handler and returns its
-// id, for tests whose subject is something that references a key rather than
-// the key CRUD itself.
 func createTSIGKey(t *testing.T, srv *zoneTestServer, name string) int64 {
 	t.Helper()
 	rec := srv.do(t, "POST", "/api/v1/tsig-keys",
@@ -263,8 +247,6 @@ func createTSIGKey(t *testing.T, srv *zoneTestServer, name string) int64 {
 }
 
 // The guard D1 deferred: a key a zone depends on must not vanish silently.
-// Deleting it would leave the secondary unable to authenticate its transfers
-// with nothing on the zone to say why.
 func TestDeletingATSIGKeyInUseIsRefused(t *testing.T) {
 	srv := newTestServer(t)
 	keyID := createTSIGKey(t, srv, "xfer.e412.in.")
@@ -282,10 +264,6 @@ func TestDeletingATSIGKeyInUseIsRefused(t *testing.T) {
 	}
 }
 
-// The delete guard's missing twin. allow_transfer and notify_to name a key
-// by *name*, so renaming one is exactly as destructive as deleting it: the
-// zone goes on naming a key that no longer exists, and every signed transfer
-// is refused with nothing to say why. PUT answered 204 to that until now.
 func TestRenamingATSIGKeyInUseIsRefused(t *testing.T) {
 	const body = `{"name":%q,"algorithm":"hmac-sha256.","secret":"c2VjcmV0LXNlY3JldC1zZWNyZXQ="}`
 	for _, tc := range []struct {
@@ -312,9 +290,6 @@ func TestRenamingATSIGKeyInUseIsRefused(t *testing.T) {
 				t.Fatalf("key after a refused rename: %+v found=%v err=%v", k, found, err)
 			}
 
-			// The other half: everything except the name is still editable
-			// on a referenced key — rotating a secret is the whole reason
-			// PUT exists — and so is a write that keeps the name.
 			rec = srv.do(t, "PUT", path,
 				`{"name":"xfer.e412.in.","algorithm":"hmac-sha512.","secret":"bmV3LXNlY3JldC1oZXJlLg=="}`)
 			if rec.Code != http.StatusNoContent {
@@ -327,10 +302,8 @@ func TestRenamingATSIGKeyInUseIsRefused(t *testing.T) {
 	}
 }
 
-// A key referenced only by zones.tsig_key_id may still be renamed: that
-// reference is by id and a new name does not break it. The guard is about
-// the two columns that name a key in text, and widening it to every
-// reference would refuse an edit that harms nothing.
+// A key referenced only by zones.tsig_key_id may still be renamed: that reference is
+// by id and a new name does not break it.
 func TestRenamingATSIGKeyReferencedByIDIsAllowed(t *testing.T) {
 	srv := newTestServer(t)
 	keyID := createTSIGKey(t, srv, "xfer.e412.in.")
@@ -345,9 +318,6 @@ func TestRenamingATSIGKeyReferencedByIDIsAllowed(t *testing.T) {
 	}
 }
 
-// A TSIG key name is a domain name and goes into the same places a zone name
-// does, so it gets the same label rules — dns.IsDomainName alone accepts a
-// semicolon and a quote.
 func TestTSIGKeyCreateRejectsPunctuationInLabels(t *testing.T) {
 	srv := newTestServer(t)
 	for _, name := range []string{`a;b.e412.in.`, `a"b.e412.in.`, `a!b.e412.in.`, `*.e412.in.`} {

@@ -58,11 +58,6 @@ func TestRollupAndCounter(t *testing.T) {
 	})
 }
 
-// TestStatsPruneBefore: stats_hourly holds a row per hour per name and per
-// client, so it grows for as long as the instance runs. Retention deletes
-// whole buckets older than the cutoff and leaves everything at or after it
-// alone — and, like the query-log prune, does it in bounded chunks so a
-// year's worth of rows is not one exclusive statement.
 func TestStatsPruneBefore(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -99,13 +94,6 @@ func TestStatsPruneBefore(t *testing.T) {
 	})
 }
 
-// TestRollupRecordsItsOwnWatermark: the counters and the record of how far
-// they got are one fact. Written separately — counters committed, watermark
-// upserted after — a failure in between left the batch counted and the
-// progress unrecorded, and because the counters are additive (`value +
-// excluded.value`) the next tick added the same rows again, permanently. So
-// Rollup writes the watermark in its own transaction, and the caller reads
-// it back rather than storing it itself.
 func TestRollupRecordsItsOwnWatermark(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()

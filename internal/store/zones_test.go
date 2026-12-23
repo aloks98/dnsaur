@@ -27,10 +27,6 @@ func TestZoneStoreRoundTrip(t *testing.T) {
 			t.Fatalf("AddRecord: %v", err)
 		}
 
-		// A second zone with its own record: Records must filter by
-		// zone_id, not just return every row in zone_records. With only one
-		// zone in play (the original brief test), a broken `WHERE zone_id =
-		// ?` would still pass.
 		otherID, err := s.Zones().AddZone(ctx, Zone{Name: testGroupName("other.test"), Type: "primary", Enabled: true, SOASerial: 1})
 		if err != nil {
 			t.Fatalf("AddZone(other): %v", err)
@@ -84,10 +80,6 @@ func TestBumpSerialIncrements(t *testing.T) {
 	})
 }
 
-// TestZoneNotFound pins the ErrNotFound path Zone() takes on a missing row —
-// the API's 404 for GET /api/v1/zones/{id} depends on this sentinel, not on
-// a generic error or a zero-value Zone with no way to tell it apart from a
-// real one.
 func TestZoneNotFound(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -97,10 +89,6 @@ func TestZoneNotFound(t *testing.T) {
 	})
 }
 
-// TestUpdateZone covers the field-overwrite path the zones API's PATCH
-// handler (Task 7) builds on: every editable column must round-trip, and a
-// missing id must report ErrNotFound the same way every other execOne-backed
-// mutation in this package does.
 func TestUpdateZone(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -109,10 +97,6 @@ func TestUpdateZone(t *testing.T) {
 			Name: name, Type: "primary", Enabled: true,
 			SOANS: "ns." + name, SOAMbox: "hostadmin." + name,
 			SOASerial: 1, SOARefresh: 900, SOARetry: 300, SOAExpire: 604800, SOAMinimum: 900,
-			// Deliberately different from SOAMinimum: the two are separate
-			// columns precisely so RFC 2308 §5's min() can pick between
-			// them, and a soa_ttl bound in the wrong position of the INSERT
-			// or SELECT list would read back as 900 here.
 			SOATTL: 300,
 		})
 		if err != nil {
@@ -150,9 +134,6 @@ func TestUpdateZone(t *testing.T) {
 	})
 }
 
-// TestDeleteRecord covers the standalone record delete the zone records API
-// (Task 8) calls directly — distinct from DeleteZone's cascade, which
-// TestZoneStoreRoundTrip already covers.
 func TestDeleteRecord(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -176,12 +157,6 @@ func TestDeleteRecord(t *testing.T) {
 	})
 }
 
-// TestAllRecordsGroupsByZone pins the grouping Task 6's resolver depends on:
-// it rebuilds its whole snapshot from one AllRecords call on every reload, so
-// a record landing under the wrong zone key (or a broken zone_id filter)
-// would corrupt every zone's answers, not just one. Assertions are scoped to
-// the zones this test creates, since postgres here is one database shared
-// across the whole package's test run.
 func TestAllRecordsGroupsByZone(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -226,10 +201,6 @@ func TestAllRecordsGroupsByZone(t *testing.T) {
 	})
 }
 
-// seedReplaceZone creates a zone holding the two records every
-// ReplaceRecords test works from — one that will be updated, one that will
-// be deleted — and returns their ids. Serial 7 is arbitrary but non-zero,
-// so a serial that fails to move and a serial that was never set apart.
 func seedReplaceZone(t *testing.T, s Store, name string) (zoneID, keepID, doomedID int64) {
 	t.Helper()
 	ctx := context.Background()
@@ -255,9 +226,6 @@ func seedReplaceZone(t *testing.T, s Store, name string) (zoneID, keepID, doomed
 	return zoneID, keepID, doomedID
 }
 
-// zoneSnapshot reads a zone and its records the way every reader of this
-// store sees them, so "unchanged" is asserted against what a query would
-// actually return rather than against anything the writer kept.
 func zoneSnapshot(t *testing.T, s Store, zoneID int64) (Zone, []ZoneRecord) {
 	t.Helper()
 	ctx := context.Background()
@@ -272,10 +240,6 @@ func zoneSnapshot(t *testing.T, s Store, zoneID int64) (Zone, []ZoneRecord) {
 	return z, recs
 }
 
-// TestReplaceRecordsAppliesTheWholeDiff is the success half: a replace has
-// to actually delete, update, insert and re-stamp the zone row. Without it
-// the rollback tests below would pass just as well against a ReplaceRecords
-// that wrote nothing at all and returned an error.
 func TestReplaceRecordsAppliesTheWholeDiff(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -318,32 +282,10 @@ func TestReplaceRecordsAppliesTheWholeDiff(t *testing.T) {
 	})
 }
 
-// TestReplaceRecordsRollsBackEverythingOnFailure is the reason this method
-// exists. An import is a destructive whole-zone replace, and when it ran as
-// four separate writes a storage failure part-way through left the zone
-// matching neither the file nor what was there before.
-//
-// Both failure points are exercised, because they leave different wreckage:
-//
-//   - The zone row's write is the last one, so a failure there is the case
-//     that used to commit every record change and then fail to move the
-//     serial that describes them. That is the one inconsistency nothing
-//     downstream can detect — a secondary compares serials, sees the one it
-//     already has, and never asks for the new contents.
-//   - A record write failing mid-loop used to leave every earlier delete
-//     and update committed, with no record of where it stopped.
-//
-// Each asserts the zone is *exactly* as it was — row and records, by value,
-// ids included — rather than merely "still has some records".
 func TestReplaceRecordsRollsBackEverythingOnFailure(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
 
-		// A second zone, whose name is what makes the zone row's write fail:
-		// zones.name is UNIQUE on both drivers (migration 0004), so renaming
-		// onto it is a genuine driver-level constraint violation raised
-		// part-way through the transaction — not an error the store code
-		// invented for the test's benefit.
 		occupied := testGroupName("replace-occupied.test")
 		if _, err := s.Zones().AddZone(ctx, Zone{Name: occupied, Type: "primary", Enabled: true, SOASerial: 1}); err != nil {
 			t.Fatalf("AddZone(occupied): %v", err)
@@ -365,9 +307,6 @@ func TestReplaceRecordsRollsBackEverythingOnFailure(t *testing.T) {
 			if err == nil {
 				t.Fatal("ReplaceRecords succeeded with a colliding zone name")
 			}
-			// The sentinel has to survive the transaction path too, or the
-			// API answers 503 "storage unavailable" to what is a name
-			// collision (storeErrDup in internal/api/server.go).
 			if !errors.Is(err, ErrDuplicate) {
 				t.Errorf("err = %v, want ErrDuplicate", err)
 			}
@@ -400,11 +339,8 @@ func TestReplaceRecordsRollsBackEverythingOnFailure(t *testing.T) {
 	})
 }
 
-// assertZoneUnchanged fails unless the zone row and every record are
-// byte-for-byte what they were, ids included. "Exactly as it was" is the
-// whole claim a rollback makes: a zone left with the right *number* of
-// records but a moved serial, or the right serial and a churned row id, is
-// still a zone that matches neither the file nor what it was.
+// assertZoneUnchanged fails unless the zone row and every record are byte-for-byte
+// what they were, ids included.
 func assertZoneUnchanged(t *testing.T, s Store, zoneID int64, wantZone Zone, wantRecs []ZoneRecord) {
 	t.Helper()
 	gotZone, gotRecs := zoneSnapshot(t, s, zoneID)
@@ -420,12 +356,7 @@ func assertZoneUnchanged(t *testing.T, s Store, zoneID int64, wantZone Zone, wan
 }
 
 // NoteTransferAttempt is the only write allowed to touch last_error and
-// last_attempt, and it must touch nothing else. That narrowness is what stops
-// a transfer outcome — written every retry interval for as long as a primary
-// is down — from carrying a stale copy of any other column back over an
-// operator's concurrent edit. Asserted as a whole-struct comparison rather
-// than field by field, so a column added later is covered without anyone
-// remembering to add it here.
+// last_attempt, and it must touch nothing else.
 func TestNoteTransferAttemptWritesOnlyItsOwnColumns(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -461,9 +392,6 @@ func TestNoteTransferAttemptWritesOnlyItsOwnColumns(t *testing.T) {
 		if after.LastAttempt != 1754111111000 {
 			t.Errorf("last_attempt = %d, want 1754111111000", after.LastAttempt)
 		}
-		// Everything else, unchanged. refreshed_at especially: a failed
-		// attempt must not read as a success, and modified_at, which is the
-		// column an operator reads to find out what happened to a zone.
 		want := before
 		want.LastError, want.LastAttempt = msg, 1754111111000
 		if !reflect.DeepEqual(after, want) {
@@ -485,19 +413,6 @@ func TestNoteTransferAttemptWritesOnlyItsOwnColumns(t *testing.T) {
 	})
 }
 
-// The other direction of the same rule, and the one a doc comment alone was
-// guarding: nothing but NoteTransferAttempt may write these two columns.
-//
-// The danger is not hypothetical. Every ordinary zone write binds the row
-// entire from a struct the caller read some time earlier, so if last_error
-// were in that statement, an API PATCH that read the zone before a transfer
-// failed and committed after it would silently erase the failure — and the
-// zone would go back to reading as healthy while its primary stayed down. A
-// zone-file import (ReplaceRecords, which shares updateZoneArgs) would do the
-// same.
-//
-// Both paths are exercised with a deliberately *stale* struct: exactly what a
-// handler that read the row before the failure would hold.
 func TestOrdinaryZoneWritesCannotEraseARecordedFailure(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -627,10 +542,6 @@ func TestNoteTransferRequestWritesOnlyItsOwnColumns(t *testing.T) {
 	})
 }
 
-// The mirror of TestNoteTransferAttemptSurvivesAZoneWrite on the outbound
-// side: a whole-row UpdateZone binds every configuration column from a struct
-// the caller read earlier, so if last_xfr_* were in that statement, an
-// operator's edit would erase what a transfer recorded a moment before.
 func TestOrdinaryZoneWritesCannotEraseServedState(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -663,10 +574,8 @@ func TestOrdinaryZoneWritesCannotEraseServedState(t *testing.T) {
 	})
 }
 
-// updateZoneSQL binds every configuration column, and notify_to is one, so a
-// PATCH that changes it has to persist. This is the positive half of the
-// disjoint-column-sets rule; the negative half is that it never binds
-// zone_notifies state, which it cannot, since that is a different table.
+// updateZoneSQL binds every configuration column, and notify_to is one, so a PATCH
+// that changes it has to persist.
 func TestUpdateZonePersistsNotifyTo(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -693,10 +602,8 @@ func TestUpdateZonePersistsNotifyTo(t *testing.T) {
 	})
 }
 
-// updateZoneSQL binds every configuration column, and forward_to is one, so a
-// PATCH that changes it has to persist. The negative half of the
-// disjoint-column-sets rule is automatic here — there is no second writer of
-// this column — so this is the positive half only.
+// updateZoneSQL binds every configuration column, and forward_to is one, so a PATCH
+// that changes it has to persist.
 func TestUpdateZonePersistsForwardTo(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -730,29 +637,13 @@ func TestUpdateZonePersistsForwardTo(t *testing.T) {
 		if got.ForwardTo != z.ForwardTo {
 			t.Errorf("forward_to = %q, want %q", got.ForwardTo, z.ForwardTo)
 		}
-		// Every other column survived the round trip. A column-order
-		// mismatch between zoneColumns and scanZone shows up here as a
-		// neighbouring field holding this one's value.
+		// Every other column survived the round trip.
 		if got.Name != name || got.Type != "forwarder" || got.SOASerial != 1 {
 			t.Errorf("neighbouring columns moved: %+v", got)
 		}
 	})
 }
 
-// TestBumpSerialWrapsAtMaxUint32 is the input that discriminates: a zone at
-// 4294967295. `soa_serial + 1` writes 4294967296, which is a perfectly happy
-// value in an sqlite INTEGER and a postgres BIGINT and no longer a serial —
-// every subsequent read of that zone fails scanning it into uint32, and the
-// zone is out of service until somebody edits the row by hand.
-//
-// A serial is uint32 and wraps, which the rest of the product already knows:
-// zones.SerialNewer compares across the wrap (RFC 1982) and the zone-file
-// import path increments in Go arithmetic that wraps for free. This is the
-// commonest serial-advancing path of the three, and it is the one that could
-// not reach 0 at all.
-//
-// Bumping 7 to 8 (above) cannot fail this way, which is why that test alone
-// left the defect in place from Milestone A to D4.
 func TestBumpSerialWrapsAtMaxUint32(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -789,10 +680,7 @@ func TestBumpSerialWrapsAtMaxUint32(t *testing.T) {
 	})
 }
 
-// The optimistic predicate behind the API's PATCH. Both drivers, because
-// what is being asserted is a row count from a conditional UPDATE — sqlite
-// and postgres each report it their own way, and the whole guard is that
-// number being zero.
+// The optimistic predicate behind the API's PATCH.
 func TestUpdateZoneIfUnchangedRefusesAStaleWrite(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -857,12 +745,6 @@ func TestUpdateZoneIfUnchangedRefusesAStaleWrite(t *testing.T) {
 
 // The shape a zone clone writes: a brand-new zone row, then a replace that is
 // nothing but adds, into a zone holding no records at all.
-//
-// It is a subset of TestReplaceRecordsAppliesTheWholeDiff's diff, and it is
-// still worth its own case on both drivers: that one always has a row to
-// delete and a row to update, so an adds-only replace — the only kind a copy
-// ever issues — would go untested, and "the empty half of a statement group"
-// is exactly where the two dialects have historically differed.
 func TestReplaceRecordsWithNothingButAddsFillsAnEmptyZone(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -914,14 +796,8 @@ func TestReplaceRecordsWithNothingButAddsFillsAnEmptyZone(t *testing.T) {
 	})
 }
 
-// The shape a bulk TTL edit writes: no deletes, no adds, several rows changed
-// in place, and the zone row carrying one bumped serial for all of them.
-//
-// Its own case on both drivers for the same reason the adds-only one above
-// has one — TestReplaceRecordsAppliesTheWholeDiff always has every bucket
-// filled, so the empty ones go untested — and because the serial is the part
-// that has to move exactly once: records that commit under a serial that did
-// not move are contents no secondary ever comes back for.
+// The shape a bulk TTL edit writes: no deletes, no adds, several rows changed in
+// place, and the zone row carrying one bumped serial for all of them.
 func TestReplaceRecordsWithNothingButUpdatesRetunesInPlace(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()

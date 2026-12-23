@@ -10,11 +10,6 @@ import type { ResolverStatus } from "../api/types";
 import { rhfName } from "../lib/rhf-name";
 import { ProtocolsField } from "./protocols-field";
 
-// The Protocols group is wired directly to settings.tsx's react-hook-form
-// instance via `control` (see protocols-field.tsx's module doc comment for
-// why it isn't decomposed into settings.tsx's usual SettingRow calls). This
-// harness stands in for that page: a real useForm(), seeded with the same
-// mangled field names settings.tsx would produce.
 function defaultValues(overrides: Record<string, string> = {}): Record<string, string> {
   return {
     [rhfName("serve.dot.enabled")]: "false",
@@ -111,9 +106,6 @@ test("an enabled but failed protocol shows the real bind error, visually distinc
   const line = await within(dotGroup()).findByText(
     "not listening — listen tcp :853: bind: permission denied",
   );
-  // The real API error, not the artboard's own hardcoded example text —
-  // pinning the literal string above already proves that, this pins the
-  // "visually distinct" half.
   expect(line).toHaveClass("text-destructive-foreground");
   expect(line).not.toHaveClass("text-success-foreground");
   expect(line).not.toHaveClass("text-muted-foreground");
@@ -149,7 +141,6 @@ test("both protocol rows render side by side, independently of each other", asyn
   );
   expect(dohLine).toHaveClass("text-success-foreground");
 
-  // 1fr 1fr, not stacked — the artboard's own layout requirement.
   const grid = dotGroup().parentElement;
   expect(grid).toHaveClass("grid-cols-2");
 });
@@ -186,10 +177,6 @@ test("the certificate line reads valid when a certificate has loaded and isn't e
 });
 
 test("the certificate line counts down when it's within the expiry warning window", async () => {
-  // Nine days plus an hour. daysUntil floors rather than rounds (a
-  // certificate 36 hours out must not read "2 days"), so an expiry exactly
-  // nine days away lands on 8 the moment any wall-clock time passes
-  // between building this date and rendering.
   const notAfter = new Date(Date.now() + 9 * 24 * 60 * 60 * 1000 + 60 * 60 * 1000);
   mockResolverStatus({
     encryption_downgraded: false,
@@ -224,10 +211,6 @@ test("an unreadable certificate shows the save-time rejection reason, destructiv
     encryption_downgraded: false,
     reason: "",
     serving: baseServing(),
-    // No certificate ever loaded — same as the "none" fixture above — but
-    // this time a save was attempted and rejected, which is the only
-    // source for "unreadable" (see protocols-field.tsx's certLine doc
-    // comment: the API itself never reports *why* nothing loaded).
   });
   let latestForm: UseFormReturn<Record<string, string>> | undefined;
 
@@ -277,11 +260,7 @@ test("the closing note about certificate order is always shown", async () => {
 test("a failing status endpoint says so rather than reporting off", async () => {
   server.use(http.get("/api/v1/resolver/status", () => new HttpResponse(null, { status: 500 })));
 
-  // The box is ticked: the setting says DoT is on. Only the *reality* is
-  // unknown, which is exactly the pair that used to read "☑ DNS-over-TLS …
-  // ○ off" beside "No certificate loaded." — three confident statements
-  // about a listener that may be serving perfectly well, and an operator
-  // whose natural remedy (untick, re-tick) takes it down.
+  // The box is ticked: the setting says DoT is on.
   renderWithProviders(
     <Harness values={defaultValues({ [rhfName("serve.dot.enabled")]: "true" })} />,
   );
@@ -321,9 +300,6 @@ test("an expired certificate reads as expired, not as expiring in 0 days", async
     encryption_downgraded: false,
     reason: "",
     serving: baseServing(),
-    // The server reports a lapsed certificate as expiring_soon (see
-    // internal/app/serve.go's CertExpiry), so the past tense has to come
-    // from the date.
     certificate: { not_after: "2020-03-04T00:00:00Z", expiring_soon: true },
   });
 

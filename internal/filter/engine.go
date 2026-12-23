@@ -18,12 +18,6 @@ type blockingCfg struct {
 }
 
 // PausesKey names the settings row the pause state is stored under.
-//
-// Nothing edits it by hand and GET /settings strips it, which is where the
-// resemblance to stats.watermark ends: a pause is a decision about the
-// network and clients reach either box, so the row is configuration. Writing
-// it advances config_version, a bundle carries it, and a replica installs it
-// through Restore on the settings reload that follows a pull.
 const PausesKey = "blocking.pauses"
 
 // PauseKind says what one pause covers.
@@ -35,10 +29,8 @@ const (
 	PauseClient PauseKind = "client"
 )
 
-// Pauses is the pause state, in the shape it is persisted in: unix
-// milliseconds per scope, so a restart can put back what is still in force.
-// Groups and clients are numbered separately, so they are two maps rather
-// than one keyed by id.
+// Pauses is the pause state, in the shape it is persisted in: unix milliseconds per
+// scope, so a restart can put back what is still in force.
 type Pauses struct {
 	Global  int64           `json:"global,omitempty"`
 	Groups  map[int64]int64 `json:"groups,omitempty"`
@@ -58,9 +50,7 @@ func (p *Pauses) clone() Pauses {
 	return n
 }
 
-// prune drops what has already run out. An expired entry and a missing one
-// mean the same thing to every reader, so keeping it only grows the row that
-// gets persisted — and would make a restart install pauses that are over.
+// prune drops what has already run out.
 func (p *Pauses) prune(now time.Time) {
 	ms := now.UnixMilli()
 	if p.Global <= ms {
@@ -75,9 +65,7 @@ type Engine struct {
 	groups   atomic.Pointer[map[int64]*Ruleset]
 	blocking atomic.Pointer[blockingCfg]
 
-	// paused is the pause state for all three scopes. Immutable once stored
-	// and replaced wholesale, like groups: every query reads it, and it
-	// changes a few times a day, so readers must not queue behind a mutex.
+	// paused is the pause state for all three scopes.
 	paused atomic.Pointer[Pauses]
 
 	// mu serialises Pause's read-copy-write of that state and orders the
@@ -99,26 +87,16 @@ func NewEngine() *Engine {
 func (e *Engine) SetGroups(g map[int64]*Ruleset)      { e.groups.Store(&g) }
 func (e *Engine) SetBlocking(mode string, ttl uint32) { e.blocking.Store(&blockingCfg{mode, ttl}) }
 
-// OnPauseChange registers a sink for the pause state, called with the new
-// state after every change. It is how a pause outlives the process: the app
-// writes the state to a settings row and hands it back to Restore at the
-// next start.
+// OnPauseChange registers a sink for the pause state, called with the new state
+// after every change.
 func (e *Engine) OnPauseChange(f func(Pauses)) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.persist = f
 }
 
-// Restore installs a persisted pause state, dropping anything that ran out
-// since it was written. It replaces whatever is there, so the caller must be
-// one that holds the whole state: the startup read of the stored row, and
-// the settings reload that follows a config-sync pull — a pause is synced
-// configuration, and on a replica this is the only thing that sets one.
-//
-// A state that matches what is already in force is left alone rather than
-// stored again, so a reload that changed nothing leaves the pointer every
-// query reads exactly where it was. It never calls the OnPauseChange sink:
-// installing what was read is not a change to write back.
+// Restore installs a persisted pause state, dropping anything that ran out since it
+// was written.
 func (e *Engine) Restore(p Pauses) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -131,10 +109,8 @@ func (e *Engine) Restore(p Pauses) {
 	e.paused.Store(&next)
 }
 
-// Pause holds blocking for d in one scope: one group, one client, or —
-// for PauseGlobal, and for any other kind — the whole server. A d of 0
-// resumes: the entry is dropped, along with every other that has already
-// run out.
+// Pause holds blocking for d in one scope: one group, one client, or — for
+// PauseGlobal, and for any other kind — the whole server.
 func (e *Engine) Pause(kind PauseKind, id int64, d time.Duration) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -151,9 +127,8 @@ func (e *Engine) Pause(kind PauseKind, id int64, d time.Duration) {
 	}
 	next.prune(now)
 	e.paused.Store(&next)
-	// Under the lock, so the stored row can never end up describing an
-	// older state than the one in memory. A pause is a handful of writes a
-	// day, so serialising them behind it costs nothing measurable.
+	// Under the lock, so the stored row can never end up describing an older state
+	// than the one in memory.
 	if e.persist != nil {
 		e.persist(next)
 	}
@@ -164,14 +139,8 @@ func (e *Engine) isPaused(groupID, clientID int64) bool {
 	return !until.IsZero()
 }
 
-// PausedUntil reports when blocking resumes for a client in a group, and
-// which scope decided it (zero time and "" when nothing is paused). The
-// global pause, the group's own and the client's own are all considered and
-// the later wins, so no scope can cut another short: a client pause extends
-// its group's, and a group pause extends its clients'.
-//
-// Groups and clients are numbered from 1, so 0 matches nothing — pass it for
-// a query whose client is not known, or when asking about a group alone.
+// PausedUntil reports when blocking resumes for a client in a group, and which scope
+// decided it (zero time and "" when nothing is paused).
 func (e *Engine) PausedUntil(groupID, clientID int64) (time.Time, PauseKind) {
 	p := e.paused.Load()
 	until, kind := p.Global, PauseGlobal

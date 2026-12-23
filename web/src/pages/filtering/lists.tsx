@@ -57,17 +57,6 @@ const KIND_VARIANT: Record<List["kind"], NonNullable<BadgeProps["variant"]>> = {
   allow: "primary-light",
 };
 
-/**
- * What each refresh outcome means for enforcement, which is the only
- * question this column exists to answer.
- *
- * `failed` and `empty` share a colour because they share a consequence —
- * the list is enforcing nothing — and differ in label because they need
- * different fixes. That distinction is the whole reason last_status exists:
- * `entry_count: 0` cannot tell "the download broke" from "the parser
- * rejected every line", and those send an admin looking in opposite
- * directions.
- */
 const STATUS_META: Record<ListStatus, { label: string; dot: string; text: string }> = {
   pending: { label: "Pending", dot: "bg-muted-foreground", text: "text-muted-foreground" },
   ok: { label: "OK", dot: "bg-success", text: "text-success-foreground" },
@@ -88,14 +77,7 @@ function statusMeta(list: List) {
   return STATUS_META[list.last_status] ?? STATUS_META.pending;
 }
 
-/**
- * The status cell's second line: what this state means, in the admin's
- * terms.
- *
- * "never" belongs to `pending` and nothing else. Letting it stand in for a
- * failure was the original bug — a 404 and a list that simply had not run
- * yet rendered identically.
- */
+/** The status cell's second line: what this state means, in the admin's terms. */
 function statusDetail(list: List): string {
   switch (list.last_status) {
     case "ok":
@@ -114,15 +96,6 @@ function statusDetail(list: List): string {
   }
 }
 
-/**
- * The row's two temporal facts on one line: how old the copy being enforced
- * is, and how long it has left. `last_attempt` rather than `last_refreshed`
- * because this answers "did anyone look recently", which a failing list has
- * to be able to answer too.
- *
- * `next_refresh_at` is 0 when no cadence is running, and a promise of a next
- * time is then simply not made.
- */
 function schedule(list: List): string {
   const checked = list.last_attempt
     ? `Checked ${relativeTime(list.last_attempt)}`
@@ -161,9 +134,8 @@ const listUrlSchema = z
 const addListSchema = z.object({
   url: listUrlSchema,
   kind: z.enum(["block", "allow"]),
-  // Optional: blank means "use the server's URL-derived default", shown live
-  // as the field's placeholder. Bounded to match the API's own cap
-  // (internal/api/filters_handlers.go's maxListNameLen).
+  // Optional: blank means "use the server's URL-derived default", shown live as the
+  // field's placeholder.
   name: z.string().trim().max(120, "Name is too long (max 120)"),
 });
 type AddListValues = z.infer<typeof addListSchema>;
@@ -296,11 +268,7 @@ function AddListDialog() {
   );
 }
 
-/**
- * Rename an existing list. Blank is a legitimate submission — the server
- * reads it as "go back to the URL-derived default" — so the field is never
- * required, and the placeholder shows what blank would produce.
- */
+/** Rename an existing list. */
 function RenameListDialog({ list, onClose }: { list: List | null; onClose: () => void }) {
   const renameList = useRenameList();
 
@@ -309,9 +277,8 @@ function RenameListDialog({ list, onClose }: { list: List | null; onClose: () =>
       targetId={list?.id ?? null}
       title="Rename this list"
       description="Used everywhere dnsaur would otherwise print the raw URL."
-      // Blank, not the current name: blank is what the server reads as "go
-      // back to the URL-derived default", so the field has to be able to
-      // mean it. The placeholder carries the current name instead.
+      // Blank, not the current name: blank is what the server reads as "go back to
+      // the URL-derived default", so the field has to be able to mean it.
       initialName=""
       placeholder={list?.name}
       hint={list && `Blank goes back to ${deriveListName(list.url)}.`}
@@ -339,20 +306,13 @@ function RenameListDialog({ list, onClose }: { list: List | null; onClose: () =>
 
 type StatusFilter = "" | "attention" | ListStatus;
 
-/**
- * Filtering › Lists — block/allow list CRUD over use-filters.ts's canonical
- * hooks, plus a manual refresh (POST /filters/refresh, fire-and-forget 202).
- */
 export function ListsTab() {
   const lists = useLists();
   const toggleList = useToggleList();
   const deleteList = useDeleteList();
   const refresh = useRefreshFilters();
   const refreshList = useRefreshList();
-  // Lists are synced; a refresh is not. Spec §7 keeps both "Refresh now"
-  // buttons live on a replica deliberately — re-fetching a list's contents
-  // is an operational act on this box's own copy, not a change to the
-  // configuration the main owns.
+  // Lists are synced; a refresh is not.
   const managedBy = useManagedBy();
 
   const [search, setSearch] = useState("");
@@ -560,11 +520,6 @@ export function ListsTab() {
   }
 
   return (
-    // GRID is a fixed-pixel column template inside a shell that is
-    // h-screen/overflow-hidden (components/app-shell.tsx), so a narrow
-    // viewport clipped the Status and Actions columns with nothing to
-    // scroll. On the column, not on the body, so the header row and the
-    // rows below it move together.
     <div data-slot="h-scroll" className="flex h-full min-h-0 flex-col overflow-x-auto">
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border px-4 py-2.5">
         <Input
@@ -634,13 +589,7 @@ export function ListsTab() {
                 ? "A list is enabled but blocking nothing"
                 : `${idle.length} of ${all.length} lists are enabled but blocking nothing`}
             </AlertTitle>
-            {/* One per line, name first. Joined into a sentence these ran
-                together into an unreadable paragraph: three names, three
-                parenthesised errors, and no structure to scan. The reason a
-                list is broken is the actionable part, so it gets its own
-                line rather than a bracket — and the trailing explanation of
-                why the two failure kinds differ is already said, better, by
-                each row's own status line. */}
+            {/* Put each list on a separate line so long names remain readable. */}
             <AlertDescription>
               <ul className="flex flex-col gap-1">
                 {idle.map((l) => (

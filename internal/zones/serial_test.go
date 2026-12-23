@@ -6,10 +6,6 @@ import (
 	"github.com/aloks98/dnsaur/internal/zones"
 )
 
-// RFC 1982 §3.2 defines the comparison over a circle, so `a > b` is right
-// everywhere except the wrap and wrong exactly there — the worst possible
-// failure shape, since it works for years and then strands a zone at the top
-// of the space. Each row below names which half of the definition it pins.
 func TestSerialNewer(t *testing.T) {
 	const half = uint32(1) << 31
 
@@ -36,12 +32,6 @@ func TestSerialNewer(t *testing.T) {
 		{"largest defined forward distance", half - 1, 0, true},
 		{"largest defined backward distance", 0, half - 1, false},
 
-		// §3.2 leaves a pair exactly 2^31 apart undefined. The policy is
-		// "not newer", in both directions, because the two mistakes are not
-		// symmetric: a transfer that does not happen is recovered by the
-		// refresh timer, and one that should not have happened is a full
-		// AXFR of someone else's zone — and on the outbound side it would
-		// notify every target on every pass, forever.
 		{"exactly half the space is undefined, forward", half, 0, false},
 		{"exactly half the space is undefined, backward", 0, half, false},
 		{"undefined, away from the origin", half + 100, 100, false},

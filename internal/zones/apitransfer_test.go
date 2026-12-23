@@ -17,38 +17,14 @@ import (
 	"github.com/miekg/dns"
 )
 
-// The join, tested end to end: a secondary created through the REST API,
-// transferred by the scheduler from a real primary, and answered for by the
-// resolver.
-//
-// Every layer already had tests, and every one of them tested its own half
-// against something it built itself. The API tests create zones and then hand
-// the transfer to a fake refresher. transfer_test.go and refresh_test.go
-// transfer real zones over real TCP, but from rows they built with
-// store.AddZone — under a fixture comment that says "a secondary as Task 1's
-// API creates one", which is a claim no test checks. The e2e drives a UI
-// create into a transfer that is *meant* to fail, so it never reaches the
-// serving half.
-//
-// So the agreement between what the API writes into a zone row and what the
-// transfer path expects to read out of it was held together by that comment.
-// This is the test that would notice it breaking: nothing here constructs a
-// zone, a key or a record itself — the API writes them, the scheduler reads
-// them, and the resolver is asked what a client would get.
-//
-// The TSIG key goes through the API too, and deliberately: it is the sharper
-// half of the same agreement. The API canonicalises a key's name on write
-// (lowercase, trailing dot) and stores an id on the zone; the transfer
-// resolves that id back to a key and signs with the stored name; and the
-// primary verifies against the same name. A disagreement anywhere along that
-// chain is a REFUSED, not a compile error.
+// The join, tested end to end: a secondary created through the REST API, transferred
+// by the scheduler from a real primary, and answered for by the resolver.
 func TestAZoneCreatedThroughTheAPIIsTransferredAndServed(t *testing.T) {
 	ctx := context.Background()
 	st, resolver, h := newAPIAndResolver(t)
 
-	// The primary verifies against the same key store the secondary signs
-	// from — one key, two ends, the way a real pair is configured. It reads
-	// the store per message, so it is started before the key exists.
+	// The primary verifies against the same key store the secondary signs from — one
+	// key, two ends, the way a real pair is configured.
 	primary := startTestPrimary(t, transferApex, primaryZoneRRs(t), withTSIG(st.TSIGKeys()))
 
 	// Typed the way an operator would type it: mixed case, no trailing dot.
@@ -60,9 +36,6 @@ func TestAZoneCreatedThroughTheAPIIsTransferredAndServed(t *testing.T) {
 		`{"name":%q,"type":"secondary","primaries":%q,"tsig_key_id":%d}`,
 		transferApex, primary.addr, keyID))
 
-	// Before the first transfer the zone holds nothing it may speak for, and
-	// says so by saying nothing — never NXDOMAIN, which would black-hole the
-	// whole suffix for every resolver that believed it.
 	if got := askResolver(t, resolver, "bifrost."+transferApex, dns.TypeA).Rcode; got != dns.RcodeServerFailure {
 		t.Fatalf("before the transfer: rcode = %s, want SERVFAIL", dns.RcodeToString[got])
 	}
@@ -106,13 +79,6 @@ func TestAZoneCreatedThroughTheAPIIsTransferredAndServed(t *testing.T) {
 	}
 }
 
-// The same span, with the manual path in place of the schedule: the button
-// the dashboard actually offers, through the route it actually calls.
-//
-// Worth its own test rather than a variation of the one above, because the
-// two paths reach the transfer differently — RefreshDue decides a zone is due
-// and re-reads it under a lock, while this one is handed an id from a URL —
-// and only this one crosses the API boundary in both directions.
 func TestRefreshNowTransfersAZoneCreatedThroughTheAPI(t *testing.T) {
 	resolver, h := newAPIAndResolverWithRefresher(t)
 	primary := startTestPrimary(t, transferApex, primaryZoneRRs(t))
@@ -144,14 +110,6 @@ func TestRefreshNowTransfersAZoneCreatedThroughTheAPI(t *testing.T) {
 	}
 }
 
-// The same button on a stub, which reaches the other worker entirely: two
-// ordinary queries to a master rather than an AXFR to a primary.
-//
-// Worth its own end-to-end pass because three layers have to agree about
-// which types have a master at all — the handler's gate, the scheduler's, and
-// the fetcher's own — and each of them says so in its own words. The zone is
-// created through the API and never touched directly, so a disagreement shows
-// up as a 400 or a 502 rather than as a compile error.
 func TestRefreshNowFetchesAStubCreatedThroughTheAPI(t *testing.T) {
 	resolver, h := newAPIAndResolverWithRefresher(t)
 	master := startStubMaster(t, transferApex, stubMasterConfig{
@@ -207,10 +165,7 @@ func TestRefreshNowFetchesAStubCreatedThroughTheAPI(t *testing.T) {
 
 // ── the harness ─────────────────────────────────────────────────────────────
 
-// apiReloader is the hook the API calls after a write. Wiring it to the
-// resolver is what makes a zone created through the API visible to a query
-// without the test reloading anything by hand — the same wiring internal/app
-// does in production.
+// apiReloader is the hook the API calls after a write.
 type apiReloader struct{ reload func(context.Context) error }
 
 func (a apiReloader) ReloadClients(context.Context) error { return nil }
@@ -272,11 +227,6 @@ func buildAPIAndResolver(t *testing.T, withRefresher bool) (store.Store, *zones.
 		Version:  "test",
 	}
 	if withRefresher {
-		// Both workers, as App.New wires them: a secondary is pulled by the
-		// Transferrer and a stub by the StubFetcher, which is a separate
-		// object with a reload of its own. The reload here is the resolver's
-		// because this harness has no forwarder to route with — production
-		// passes App.ReloadZones, and internal/app is where that is pinned.
 		deps.ZoneRefresher = zones.NewRefresher(st.Zones(),
 			zones.NewTransferrer(st.Zones(), st.TSIGKeys(), zones.WithReload(resolver.Reload)),
 			zones.WithStubFetcher(zones.NewStubFetcher(st.Zones(), st.TSIGKeys(),

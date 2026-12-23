@@ -1,170 +1,159 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/logo.svg">
+    <img src="web/public/favicon.svg" alt="dnsaur" height="80">
+  </picture>
+</p>
+
 # dnsaur
 
-A self-hosted DNS server for homelabs — Pi-hole's blocking with Technitium's
-server depth, built-in HA that neither of them ships out of the box.
+**Self-hosted DNS for your home network.** Filter requests by device, host local
+zones and see why a query was blocked or where its answer came from. One Go
+binary includes the DNS server, React dashboard and REST API. Start with
+SQLite or connect to PostgreSQL. Pair two servers for high availability.
 
-dnsaur is one Go binary: a forwarding/caching DNS resolver with per-client
-blocklist filtering, a query log, and stats, backed by SQLite (or Postgres)
-with hot-reloadable settings. It's built to be both a solid open-source
-project and the author's own daily-driver network DNS.
-
-See `docs/superpowers/specs/2026-08-03-dnsaur-design.md` for the full design
-spec (architecture, phasing, RFC targets, decisions).
-
-## Status
-
-dnsaur is early and under active development. The table below is the source
-of truth — if it's not listed as shipped, it doesn't work yet.
-
-| Feature | Status |
-|---|---|
-| Blocking resolver (forward + cache, hosts/plain/ABP-subset blocklists) | Shipped |
-| Per-client groups (IP/CIDR matchers, per-group lists & rules) | Shipped |
-| Authoritative DNS zones (primary) | Shipped |
-| Secondary zones (AXFR in, TSIG, SOA-scheduled refresh that checks the serial before transferring) | Shipped |
-| Zone transfers out (AXFR to secondaries, TSIG-authenticated, allow-transfer ACL) | Shipped |
-| DNS NOTIFY, both directions (RFC 1996) — dnsaur tells its own secondaries when a zone changes, and transfers promptly when told by its own primary | Shipped |
-| Conditional forwarding zones (a suffix routed to upstreams you name, never to the default resolvers) | Shipped |
-| Stub zones (a suffix routed to nameservers fetched from a master — no AXFR permission needed on it) | Shipped |
-| Reverse DNS (PTR, RFC 6303 built-in zones, auto-PTR from A/AAAA) | Shipped |
-| Caching with TTL clamps, negative caching, serve-stale | Shipped |
-| Query log (SQLite/Postgres, buffered writes, retention pruning) | Shipped |
-| Stats (hourly rollups) | Shipped |
-| Hot-reload of DB-managed settings | Shipped |
-| REST API + auth (sessions, scoped tokens, TOTP) | Shipped |
-| Web dashboard | Shipped |
-| Encrypted upstreams (DNS-over-TLS, DNS-over-HTTPS) | Shipped |
-| HA config sync (pair a replica with the main using a code, then it pulls the main's configuration as one bundle and its zone data by AXFR; the dashboard says who manages what) | Shipped |
-| DHCP (scopes with several pools, classes by vendor or MAC prefix, reservations, PXE and generic options, leases that name themselves in DNS, hot-standby across a pair) | Shipped — ISC Kea serves the protocol, dnsaur renders its whole configuration and reads its leases |
-| Encrypted DNS serving (DoH/DoT for clients of dnsaur) | Shipped |
-| DNSSEC (validation and signing) | Deferred — see below |
-
-**DNSSEC is deferred on purpose** (decided 2026-09-08), not merely unbuilt.
-dnsaur forwards to upstreams it reaches over DoT/DoH, and the default ones
-(Cloudflare, Quad9) already validate and refuse bogus answers inside that
-authenticated channel; validating again locally would mostly re-check their
-work while adding the classic way DNS breaks — expired signatures, and
-clock skew on a box with no RTC that needs DNS to reach NTP. Validation is
-scheduled together with own-recursion, where there is no validating upstream
-to lean on. Signing waits for a hosted zone that needs a DS at its
-registrar. Until then a client that sets DO gets whatever signatures the
-upstream returned, subject to the cache: an answer cached for a DO=0 client
-is served without them.
-
-A React dashboard
-(`web/`, embedded into the `dnsaur` binary and served alongside the API —
-see [`docs/architecture.md`](docs/architecture.md)) covers first-run setup,
-live query monitoring, per-client blocklists/allowlists/rules, authoritative
-zones, TSIG keys, and settings — [`docs/dashboard.md`](docs/dashboard.md)
-walks through it screen by screen. The REST API under `/api/v1` (see
-[`docs/api.md`](docs/api.md)) is still there underneath it — settings,
-client groups, filter lists, zones, and more are all scriptable over HTTP
-(curl or any HTTP client) too, dashboard or not.
+[Quick start](#quick-start) · [Features](#features) · [Architecture](#architecture) · [High availability](#high-availability) · [DHCP](#dhcp) · [Documentation](#documentation)
 
 ## Quick start
 
-The instructions below build from source. For published versions, see
-[Forgejo releases](https://git.nexus.e412.in/aloks98/dnsaur/releases) for
-Linux amd64 and arm64 archives, DEB and RPM packages, checksums, and the
-versioned container image reference. See the [release guide](docs/development.md#release)
-for how Nexus Releaser builds and verifies them.
-
-```sh
-git clone https://github.com/aloks98/dnsaur.git
-cd dnsaur
-```
+Choose a stable LAN address for the server. Replace `192.168.1.10` throughout
+with that address. Make sure UDP and TCP port 53 are free on it. Restrict DNS
+and the dashboard to trusted networks, especially before creating the first admin.
 
 ### Docker
 
+The [v0.1.2 release](https://git.nexus.e412.in/aloks98/dnsaur/releases/tag/v0.1.2)
+supports Linux on amd64 and arm64. You can also [build from source](docs/development.md#build).
+
 ```sh
-docker build -t dnsaur:local .
-docker run -d --name dnsaur \
+LAN_IP=192.168.1.10
+docker run -d --name dnsaur --restart unless-stopped \
   -e DNSAUR_DNS_LISTEN=:5353 \
   -v dnsaur-data:/data \
-  -p 53:5353/udp -p 53:5353/tcp -p 8080:8080 \
-  dnsaur:local
+  -p "$LAN_IP:53:5353/udp" -p "$LAN_IP:53:5353/tcp" \
+  -p "$LAN_IP:8080:8080" \
+  registry.nexus.e412.in/aloks98/dnsaur:v0.1.2
 ```
 
-`Dockerfile.kea` is the same image with the DHCP engine beside dnsaur; it
-needs `--network host` and a volume for the engine's lease file
-(`-v dnsaur-kea-leases:/var/lib/kea`), and
-[`docs/configuration.md`](docs/configuration.md#dhcp) covers the rest.
+Docker maps port 53 to 5353 so dnsaur can run as a non-root user. Keep the
+`/data` volume across upgrades. For [a pair](#high-availability) or
+[DHCP](#dhcp), plan for each node to bind its own LAN address directly.
 
-The image builds the dashboard and the binary itself, so nothing needs a Go
-or Node toolchain. It is configured through `DNSAUR_*` variables, or a
-`dnsaur.yaml` mounted at `/data/dnsaur.yaml`; see
-[`docs/configuration.md`](docs/configuration.md#in-a-container), which also
-covers why 53 is published onto a high port rather than bound directly.
+### Linux packages
 
-### A deb or an rpm
+Download the DEB or RPM from [Releases](https://git.nexus.e412.in/aloks98/dnsaur/releases).
+Verify its checksum, then run **one** command for your distribution. Substitute `arm64` if needed.
 
 ```sh
-cd web && pnpm install && pnpm build && cd ..   # or the packages serve API-only
-go run github.com/goreleaser/goreleaser/v2@v2.18.1 release --snapshot --clean --skip=publish
-sudo apt install ./dist/dnsaur_*_linux_amd64.deb   # or: sudo rpm -i dist/dnsaur_*_linux_amd64.rpm
-sudo systemctl enable --now dnsaur
+# Debian or Ubuntu
+sudo apt install ./dnsaur_0.1.2_linux_amd64.deb
+
+# Fedora or RHEL
+sudo dnf install ./dnsaur_0.1.2_linux_amd64.rpm
 ```
 
-That installs `/usr/bin/dnsaur`, `/etc/dnsaur/dnsaur.yaml` to edit, and a
-systemd unit that reaches port 53 without root and keeps its database in
-`/var/lib/dnsaur`.
+Review `/etc/dnsaur/dnsaur.yaml`, then run `sudo systemctl enable --now dnsaur`.
+The [systemd unit](contrib/dnsaur.service) stores data in `/var/lib/dnsaur`.
+Tarballs include the binary, unit and [example config](contrib/dnsaur.example.yaml).
 
-### From source
+### First run
 
-Go 1.26+, Node 22+ and pnpm:
+1. Open `http://192.168.1.10:8080` and create the admin account. Choose starter
+   blocklists or skip them to start with filtering off.
+2. From a client, check readiness and query both DNS transports.
 
-```sh
-cd web && pnpm install && pnpm build && cd ..   # builds the dashboard into web/dist
-go build ./cmd/dnsaur                           # embeds web/dist into the binary
+   ```sh
+   curl -fsS http://192.168.1.10:8080/api/v1/readyz
+   dig @192.168.1.10 example.org
+   dig @192.168.1.10 example.org +tcp
+   ```
+
+3. Look for `{"status":"ok"}` and two `NOERROR` replies. Confirm the requests
+   in **Query log**. Then set the DNS server on one device or advertise it
+   through your router's DHCP settings. Renew client leases to pick up the change.
+
+## Features
+
+| Area | What you can do |
+| --- | --- |
+| Filtering | Assign devices to groups by IP or subnet. Combine hosts files, domain lists, a subset of Adblock Plus syntax, allowlists and regex rules. Pause filtering for a device, group or everyone. |
+| Local DNS | Host primary and secondary zones, create reverse records automatically, and exchange zones with other nameservers using AXFR, TSIG and NOTIFY. |
+| Forwarding | Route specific suffixes through forwarder or stub zones. Race upstreams, try them in order or prefer the fastest. Control TTLs, cache negative answers and serve stale records during outages. |
+| Encrypted DNS | Use DNS over TLS (DoT) or DNS over HTTPS (DoH) independently for upstream connections and client queries. |
+| Dashboard and API | Inspect matched rules, upstreams and latency in the query log. Track trends with hourly statistics. Protect accounts with TOTP and automate through scoped API tokens. |
+| High availability | Serve DNS from multiple nodes, sync configuration from one main and optionally run DHCPv4 in hot standby with ISC Kea. |
+
+## Architecture
+
+DNS, the dashboard and the API share one process. The dashboard uses the same
+`/api/v1` endpoints available to scripts. Most changes take effect live.
+
+```text
+DNS clients (UDP/TCP, DoT or DoH)
+    │
+    ▼
+Identify client → Apply group rules → Check DHCP names and local zones
+                                                │
+                                                ▼ on miss
+                                          Check cache → Forward on miss
 ```
 
-(`go build ./cmd/dnsaur` alone also works — the dashboard just embeds
-empty and the binary serves API-only, since `web/dist` isn't committed to
-the repo. Run `pnpm build` first for a working dashboard.)
+Each stage can answer immediately. An explicit zone record takes precedence
+over a DHCP lease. A forwarder or stub zone keeps its suffix on the configured
+route even if all its upstreams fail. The query log records the result
+asynchronously.
 
-Write a minimal `dnsaur.yaml` next to the binary:
+By default, dnsaur forwards to Cloudflare and Quad9 over plain DNS. It relies
+on upstream resolvers for recursion and DNSSEC validation. Local validation and
+zone signing are deferred. See [encrypted upstreams](docs/configuration.md#encrypted-upstreams)
+to change the transport. To serve encrypted DNS to clients, configure a
+[certificate and key](docs/configuration.md#encrypted-serving) on each node
+and expose TCP 853 for DoT or TCP 443 for DoH at `/dns-query`.
 
-```yaml
-dns_listen: [":53"]
-http_listen: ":8080"
-data_dir: "./data"
-log_level: "info"
-storage:
-  driver: sqlite
-```
+## High availability
 
-Run it:
+**Both nodes serve DNS.** The main owns shared configuration. Each replica
+keeps its own database and can answer queries while the main is offline.
 
-```sh
-./dnsaur -config dnsaur.yaml
-```
+1. Install two nodes with stable addresses, for example `192.168.1.10` and
+   `192.168.1.11`. Start the replica with an empty database so it gets a unique
+   identity. Set each node's `dns_listen` to its own LAN IP and port 53.
+2. Allow DNS between peers and give the replica access to the main's API.
+   In **Settings → Sync** on the main, select **Add replica**. On the replica,
+   enter the main's URL and the single-use code, then select **Follow** within
+   ten minutes.
+3. Check **Sync** and query a local record on each node. Advertise both IPs
+   to clients via DHCP. Each client's resolver decides when to try the other IP.
 
-### First start
+The replica checks for configuration changes every 30 seconds by default.
+It serves the main's primary zones as secondaries, using NOTIFY and
+TSIG-authenticated AXFR to stay current. Accounts, logs and TLS settings stay local.
 
-dnsaur creates its data directory, opens (and migrates) its SQLite
-database, seeds default settings (Cloudflare/Quad9 upstreams, a `default`
-client group), and starts serving DNS. Point a client or your router's DNS
-setting at the host running dnsaur to try it.
+During an outage, secondary zones remain valid until their SOA expiry.
+**Stop following** makes the replica writable. Its secondary zones stay
+secondary until you convert them individually. See the [pairing and recovery guide](docs/configuration.md#setting-up-a-pair).
 
-Open `http://<host>:8080` (or whatever `http_listen` is set to) in a
-browser for the dashboard — it walks you through creating an admin account
-on first visit.
+## DHCP
+
+Optionally connect dnsaur to ISC Kea for DHCPv4. Manage pools, reservations,
+client classes and PXE options in the dashboard. With a domain suffix, active
+leases provide local A and PTR records.
+
+With [Kea hot standby](docs/configuration.md#a-pair), one engine serves leases
+and a second synchronizes them. The standby takes over when the primary leaves
+clients unanswered and reconciles leases on recovery. By default both advertise
+the same two DNS servers. See [Kea installation](docs/configuration.md#dhcp) for native
+and host-networked Docker setups.
 
 ## Documentation
 
-- [`docs/dashboard.md`](docs/dashboard.md) — using the web UI: what each screen decides, and the rules behind it
-- [`docs/architecture.md`](docs/architecture.md) — middleware pipeline, package map, storage model
-- [`docs/configuration.md`](docs/configuration.md) — bootstrap YAML/env vars and DB-managed settings
-- [`docs/api.md`](docs/api.md) — REST API (auth, endpoints, examples)
-- [`docs/ui-contract.md`](docs/ui-contract.md) — what the API and dashboard actually do today: every endpoint, field, enum and error string, with what's still unbuilt
-- [`docs/development.md`](docs/development.md) — build, test, lint, CI, contributing
-- [`web/README.md`](web/README.md) — dashboard dev workflow, scripts, Playwright smoke test
+- [Configuration](docs/configuration.md) covers YAML, environment variables, storage, TLS and networking.
+- [Dashboard](docs/dashboard.md) covers filtering, zones, troubleshooting and backups.
+- [Architecture](docs/architecture.md) explains the query path and replication.
+- [API](docs/api.md) includes authentication and examples. [OpenAPI](internal/api/openapi.yaml) lists every endpoint.
+- [Development](docs/development.md) covers source builds, testing, contributions and releases. See also [dashboard development](web/README.md).
 
 ## License
 
-AGPL-3.0-only — see [`LICENSE`](LICENSE).
-
-## Contributing
-
-See [`docs/development.md`](docs/development.md) for prerequisites, build/test/lint
-commands, and commit conventions.
+[AGPL-3.0-only](LICENSE)

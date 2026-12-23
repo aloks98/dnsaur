@@ -124,11 +124,8 @@ func TestNonEDNSNoUnsolicited(t *testing.T) {
 	}
 }
 
-// noOPTHandler answers without an OPT, so the reply the client sees carries
-// only the one the server synthesised for it. That is the case the DO bit
-// can be lost in: an upstream reply arrives with its own OPT and is echoed
-// through untouched, but a locally synthesised answer -- a zone, a block, a
-// SERVFAIL -- has whatever the server puts on it and nothing else.
+// noOPTHandler answers without an OPT, so the reply the client sees carries only the
+// one the server synthesised for it.
 func noOPTHandler() Handler {
 	return HandlerFunc(func(_ context.Context, req *Request) (*Response, error) {
 		m := new(dns.Msg)
@@ -139,9 +136,6 @@ func noOPTHandler() Handler {
 	})
 }
 
-// RFC 3225 §3: "The DO bit of the query MUST be copied in the response."
-// A synthesised OPT built with DO cleared tells a validating client the
-// server is not DNSSEC-aware for an answer it asked to be able to validate.
 func TestSynthesizedOPTCopiesTheDOBit(t *testing.T) {
 	s := NewServer("127.0.0.1:0", noOPTHandler())
 	if err := s.Start(); err != nil {
@@ -175,14 +169,6 @@ func TestSynthesizedOPTCopiesTheDOBit(t *testing.T) {
 	}
 }
 
-// optCarryingHandler answers with a reply that already carries an OPT, the
-// way the cache does: it stores what an upstream sent, OPT and all, so the
-// EDNS client that populated an entry decides what the next client gets
-// back for the same name.
-//
-// The cookie is not decoration. RFC 6891 §7's "MUST NOT" is about the OPT
-// itself, but what makes the leak concrete is the options riding in it: a
-// cookie minted for one client, handed to another.
 func optCarryingHandler() Handler {
 	return HandlerFunc(func(_ context.Context, req *Request) (*Response, error) {
 		m := new(dns.Msg)
@@ -196,10 +182,8 @@ func optCarryingHandler() Handler {
 	})
 }
 
-// RFC 6891 §7: a responder that receives a query with no OPT "MUST NOT
-// include an OPT record in the response". Adding one when the reply lacked
-// it was already handled; removing one the reply arrived with was not, and
-// that is the case the cache produces on every second client.
+// RFC 6891 §7: a responder that receives a query with no OPT "MUST NOT include an
+// OPT record in the response".
 func TestNonEDNSGetsNoOPTFromACachedReply(t *testing.T) {
 	s := NewServer("127.0.0.1:0", optCarryingHandler())
 	if err := s.Start(); err != nil {

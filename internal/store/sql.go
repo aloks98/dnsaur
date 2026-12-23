@@ -29,20 +29,9 @@ func (s *sqlStore) TSIGKeys() TSIGKeyStore         { return &tsigKeyStore{s} }
 func (s *sqlStore) Notifies() NotifyStore          { return &notifyStore{s: s} }
 func (s *sqlStore) DHCP() DHCPStore                { return &dhcpStore{s} }
 
-// Backup takes sqlite's own consistent copy — VACUUM INTO, which reads the
-// database through a transaction, so it includes whatever is still in the
-// WAL and needs no quiescing. Copying the DSN's file instead would miss
-// exactly that.
-//
-// The copy is written under a temp name and renamed, so an interrupted
-// backup leaves no half file that reads as a complete one, and the
-// directory is created 0700: it is the whole install's data, query log
-// included.
-//
-// It holds sqlite's one connection (Open caps the pool at 1) for as long as
-// the copy takes, so every other query waits on it. That is the price of a
-// backup nobody has to schedule around, and the reason this is on demand
-// rather than on a timer.
+// Backup takes sqlite's own consistent copy — VACUUM INTO, which reads the database
+// through a transaction, so it includes whatever is still in the WAL and needs no
+// quiescing.
 func (s *sqlStore) Backup(ctx context.Context, dir string) (string, int64, error) {
 	if s.dialect != "sqlite" {
 		return "", 0, ErrNoBackup
@@ -141,11 +130,7 @@ func (c *clientStore) Clients(ctx context.Context) ([]Client, error) {
 
 type filterStore struct{ s *sqlStore }
 
-// AddList stores a list. A blank name is stored as blank on purpose — the
-// stored empty string *is* "use the URL-derived default", and scanLists
-// resolves it on the way out. That fallback has to exist anyway for rows
-// written before the name column did, so deriving here too would be a second
-// copy of the same rule that no test could tell apart from the first.
+// AddList stores a list.
 func (f *filterStore) AddList(ctx context.Context, l List) (int64, error) {
 	return f.s.configInsert(ctx, `INSERT INTO lists (url, name, kind, enabled) VALUES (?, ?, ?, ?)`,
 		l.URL, strings.TrimSpace(l.Name), l.Kind, l.Enabled)
@@ -157,11 +142,7 @@ func (f *filterStore) RenameList(ctx context.Context, id int64, name string) err
 	return f.s.configExecOne(ctx, `UPDATE lists SET name = ? WHERE id = ?`, strings.TrimSpace(name), id)
 }
 
-// AssignList adds one list to one group. Both columns are foreign keys and
-// the pair is the primary key, so an id that names nothing and a repeated
-// assignment both come back as driver errors — routed through wrapDBErr like
-// every other write, so they reach the API as ErrReference and ErrDuplicate
-// rather than as "storage unavailable".
+// AssignList adds one list to one group.
 func (f *filterStore) AssignList(ctx context.Context, groupID, listID int64) error {
 	return f.s.configWrite(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, f.s.q(`INSERT INTO group_lists (group_id, list_id) VALUES (?, ?)`), groupID, listID)
@@ -171,20 +152,6 @@ func (f *filterStore) AssignList(ctx context.Context, groupID, listID int64) err
 
 // ReplaceGroupLists sets a group's filter lists to exactly listIDs, in one
 // transaction.
-//
-// The API's PUT /groups/{id}/lists used to unassign the current rows one at
-// a time and then assign the new ones, so a list id that named nothing
-// failed *after* the unassigns had committed: the request answered an error
-// and the group was left with no lists at all. Nothing about that sequence
-// can be fixed from the caller's side — the failure is only detectable once
-// the destructive half has already happened — so the replace belongs here,
-// where it can be one commit.
-//
-// listIDs is treated as a set: the same id twice is one assignment, which is
-// what the group_lists primary key means anyway. An id naming no list is a
-// *MissingRef so the caller can say which one; a group that does not exist
-// is ErrNotFound, because that one is the request's path rather than its
-// body.
 func (f *filterStore) ReplaceGroupLists(ctx context.Context, groupID int64, listIDs []int64) error {
 	// configWrite owns the transaction, its rollback and the version bump —
 	// same shape as clientStore.DeleteGroup (crud.go).
@@ -230,10 +197,7 @@ func (f *filterStore) AddRule(ctx context.Context, r Rule) (int64, error) {
 	return f.s.configInsert(ctx, `INSERT INTO rules (group_id, action, pattern, is_regex) VALUES (?, ?, ?, ?)`, r.GroupID, r.Action, r.Pattern, r.IsRegex)
 }
 
-// TouchList records a successful refresh. Clearing last_error here (rather
-// than only writing it on failure) is what makes a recovered list stop
-// reporting one: a 404 that starts serving again on the next tick must not
-// leave a permanent "404 Not Found" on the row.
+// TouchList records a successful refresh.
 func (f *filterStore) TouchList(ctx context.Context, id, refreshedAt, entryCount int64) error {
 	_, err := f.s.db.ExecContext(ctx, f.s.q(
 		`UPDATE lists SET last_refreshed = ?, last_attempt = ?, entry_count = ?, last_status = ?, last_error = '' WHERE id = ?`),
@@ -241,11 +205,9 @@ func (f *filterStore) TouchList(ctx context.Context, id, refreshedAt, entryCount
 	return err
 }
 
-// MarkListFailed records a failed fetch. last_refreshed is deliberately left
-// alone: it dates the copy still being served (if any), which is what the UI
-// shows for a stale list. Whether anything is still served — entryCount > 0
-// — is the whole stale/failed distinction, decided here so no caller has to
-// spell the status out and get it wrong.
+// MarkListFailed records a failed fetch. last_refreshed is deliberately left alone:
+// it dates the copy still being served (if any), which is what the UI shows for a
+// stale list.
 func (f *filterStore) MarkListFailed(ctx context.Context, id, attemptedAt, entryCount int64, reason string) error {
 	status := ListStatusFailed
 	if entryCount > 0 {
@@ -270,17 +232,13 @@ func (f *filterStore) MarkListEmpty(ctx context.Context, id, refreshedAt int64, 
 func (f *filterStore) scanLists(rows *sql.Rows) ([]List, error) {
 	defer rows.Close()
 	// Non-nil so zero lists marshals to `[]`, not `null` — see Groups above.
-	// Backs both Lists() and ListsForGroup(), the latter of which is
-	// commonly empty (a group with no filter lists assigned yet).
 	out := []List{}
 	for rows.Next() {
 		var l List
 		if err := rows.Scan(&l.ID, &l.URL, &l.Name, &l.Kind, &l.Enabled, &l.LastRefreshed, &l.EntryCount, &l.LastStatus, &l.LastError, &l.LastAttempt); err != nil {
 			return nil, err
 		}
-		// Rows written before the name column existed have ''. Deriving
-		// here rather than backfilling in SQL keeps one implementation of
-		// the naming rule, in Go, where the URL can actually be parsed.
+		// Rows written before the name column existed have ''.
 		if l.Name == "" {
 			l.Name = DeriveListName(l.URL)
 		}
@@ -313,8 +271,6 @@ func (f *filterStore) Rules(ctx context.Context, groupID int64) ([]Rule, error) 
 	}
 	defer rows.Close()
 	// Non-nil so zero rules marshals to `[]`, not `null` — see Groups above.
-	// Every group starts with no rules, so this is the common case, not an
-	// edge case.
 	out := []Rule{}
 	for rows.Next() {
 		var r Rule

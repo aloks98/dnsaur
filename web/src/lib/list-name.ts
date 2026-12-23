@@ -1,21 +1,6 @@
 /**
- * Client-side mirror of the server's list-name derivation
- * (`store.DeriveListName`, internal/store/listname.go). The server is the
- * authority — it is what actually gets stored — so this exists for exactly
- * one job: showing the admin, live as they type a URL, what the Add-list
- * dialog will name their list if they leave the Name field blank.
- *
- * Kept honest by list-name.test.ts, which asserts the same table of URLs as
- * the Go TestDeriveListName. Change one, change both.
- *
- * The rule, in order:
- *  1. GitHub raw/blob URLs (`/<owner>/<repo>/<ref>/<path…>`) → owner plus the
- *     path below the ref: `hagezi wildcard/pro.txt`, `StevenBlack hosts`.
- *     The branch is dropped — "main" tells an admin nothing — and the owner
- *     is kept because every hagezi list shares a host, a repo and often a
- *     filename.
- *  2. Anything else → host (minus `www.`) plus the final path segment.
- *  3. No path, or an unparseable URL → the host, or the raw string.
+ * Client-side mirror of the server's list-name derivation (`store.DeriveListName`,
+ * internal/store/listname.go).
  */
 const MAX_DERIVED_NAME_LEN = 60;
 

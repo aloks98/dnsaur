@@ -38,11 +38,6 @@ func TestSanitizeLabel(t *testing.T) {
 	}
 }
 
-// TestUnnamedReservationsAreStillReservations: a reservation with no hostname
-// is not a name, but it is still the address that MAC is pinned to — which is
-// what the `mac` client matcher and the leases page ask the table for. It used
-// to be dropped from the table entirely, so a reservation the operator had
-// made was invisible to both until something leased it.
 func TestUnnamedReservationsAreStillReservations(t *testing.T) {
 	e := newEngine(t, "3.0.3", alpineHooks)
 	in := managerInput(e.Socket())
@@ -77,12 +72,6 @@ func TestUnnamedReservationsAreStillReservations(t *testing.T) {
 	}
 }
 
-// An address inside a pool whose class sets a domain is named under the
-// class's suffix, a reservation's too, leased or not: Kea hands the pool's
-// domain to whatever address it gives out there. One from the scope's other
-// pool is named under the scope's. The suffix belongs to the entry, so a
-// release — which rebuilds the table from its entries — keeps every other
-// name where it was.
 func TestLeaseNamesFollowThePoolsClass(t *testing.T) {
 	ctx := t.Context()
 	e := newEngine(t, "3.0.3", alpineHooks)

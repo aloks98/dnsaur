@@ -15,40 +15,23 @@ import (
 	"github.com/aloks98/dnsaur/internal/store"
 )
 
-// ErrNoLocalAddress is §5.3's dead end: the box's DNS listener is on every
-// address, and none of the host's own addresses is inside the scope, so
-// there is nothing sensible to hand clients as their resolver. The operator
-// fixes it by typing the scope's dns_servers.
+// ErrNoLocalAddress indicates a scope with no DNS override and no suitable local
+// address.
 var ErrNoLocalAddress = errors.New("set dns_servers, no local address is inside")
 
-// ErrNoPeerHost is §6's dead end, and the one a pair falls into by changing
-// nothing: dns_listen defaults to ":53", so a box builds its own peer entry
-// from a host that does not exist and hands the hook "http://:8000/". Kea
-// refuses that config itself, but its message is about a URL.
-//
-// This one is an instruction. It ends up on the DHCP page and in the log,
-// where the reader has the box in front of them and not this file, so
-// noPeerHost adds what dns_listen currently says and, when the machine can
-// be asked, a value to put there instead. Never a peer's name: the names in
-// a rendered pair are instance ids, and an instance id is not something
-// anyone can act on.
+// ErrNoPeerHost indicates a wildcard listener where Kea HA requires a reachable peer
+// address.
 var ErrNoPeerHost = errors.New("HA pair needs a host in this box's dns_listen")
 
 // controlSocketsFrom is the first Kea that spells the control socket
-// "control-sockets", as a list. Older engines know only the singular key and
-// reject the plural outright, so the renderer is told the version rather than
-// guessing, and it renders exactly one of the two: 3.0 refuses a config
-// carrying both ("duplicate control-socket entries").
+// "control-sockets", as a list.
 var controlSocketsFrom = [3]int{2, 7, 2}
 
 // clientClassesFrom is the first Kea that spells a pool's class as the
-// "client-classes" list. 3.0 still takes the singular "client-class" but logs
-// it as deprecated on every config-set; older engines know only that one.
+// "client-classes" list.
 var clientClassesFrom = [3]int{3, 0, 0}
 
-// Peer is one member of the HA pair as the hook wants it. Role is "primary"
-// or "standby"; URL arrives fully formed, because the caller is the one that
-// knows each box's address and the HA port.
+// Peer is one member of the HA pair as the hook wants it.
 type Peer struct{ Name, URL, Role string }
 
 // RenderInput is everything the engine's configuration is made of: the
@@ -69,17 +52,10 @@ type RenderInput struct {
 
 	// Interfaces is serve.dhcp_interfaces; empty binds every interface.
 	Interfaces []string
-	// OwnListen is this box's first dns_listen entry, verbatim. Nothing is
-	// rendered from it: it is there so a refusal about the host it does not
-	// name can quote what it does say.
+	// OwnListen is this box's first dns_listen entry, verbatim.
 	OwnListen string
-	// Socket is the bootstrap kea_socket path: the control socket as this
-	// box reaches it. EngineSocket is the same socket as the engine's own
-	// configuration names it (config-get), which is what is rendered back
-	// when known: the two differ across a bind mount, and Kea insists its
-	// socket stays where it was started with — a config naming another path
-	// is refused, and Debian's build then drops the socket altogether
-	// (DHCP4_CONFIG_UNRECOVERABLE_ERROR) until the engine is restarted.
+	// Socket is the bootstrap kea_socket path: the control socket as this box
+	// reaches it.
 	Socket       string
 	EngineSocket string
 	// HookDir is the directory config-get reported the engine's hooks in,
@@ -87,27 +63,19 @@ type RenderInput struct {
 	HookDir    string
 	KeaVersion string
 
-	// ThisServer is this box's instance id and Peers the pair, empty for a
-	// single box, which gets no HA section at all. The port each box's HA
-	// listener answers on is not a field: it is already in every peer URL,
-	// and the HA hook opens that listener itself.
+	// ThisServer is this box's instance id and Peers the pair, empty for a single
+	// box, which gets no HA section at all.
 	ThisServer string
 	Peers      []Peer
 
-	// DNSServers is the automatic domain-name-servers list in the order
-	// clients are handed it — the same order on both boxes of a pair, which
-	// is what DHCP-level failover needs from DNS (§5.3). An empty entry
-	// stands for this box's own address and is resolved per scope against
-	// LocalAddrs, the host's interface prefixes, so each box spells its own
-	// entry "" and the two lists stay identical.
+	// DNSServers is the automatic domain-name-servers list in the order clients are
+	// handed it — the same order on both boxes of a pair, which is what DHCP-level
+	// failover needs from DNS.
 	DNSServers []string
 	LocalAddrs []netip.Prefix
 }
 
-// Render turns in into the Dhcp4 object Kea accepts on config-set (§5.2). It
-// is pure: everything it needs was read before it was called, and the result
-// is built from map[string]any and []any so that marshalling it sorts the
-// keys and two renders of the same input are byte-identical.
+// Render turns in into the Dhcp4 object Kea accepts on config-set.
 func Render(in RenderInput) (map[string]any, error) {
 	interfaces := in.Interfaces
 	if len(interfaces) == 0 {
@@ -133,11 +101,8 @@ func Render(in RenderInput) (map[string]any, error) {
 		"hooks-libraries": hooks,
 		"subnet4":         subnets,
 	}
-	// The unix socket dnsaur itself talks over, under whichever key this
-	// engine knows. Never an http entry beside it: the HA hook opens its own
-	// listener on the peer URL's port on both 2.6 and 3.0, and a second one
-	// on that port fails the whole config with "CmdHttpListener::run
-	// failed".
+	// The unix socket dnsaur itself talks over, under whichever key this engine
+	// knows.
 	socket := map[string]any{"socket-type": "unix", "socket-name": cmp.Or(in.EngineSocket, in.Socket)}
 	if len(in.Classes) > 0 {
 		classes, err := renderClasses(in.Classes)
@@ -181,7 +146,7 @@ func renderHooks(in RenderInput) ([]any, error) {
 			"this-server-name": in.ThisServer,
 			"mode":             "hot-standby",
 			// Kea's defaults except these two, which is what puts takeover
-			// inside a minute (§6).
+			// inside a minute.
 			"heartbeat-delay":     10000,
 			"max-response-delay":  60000,
 			"max-ack-delay":       5000,
@@ -191,10 +156,8 @@ func renderHooks(in RenderInput) ([]any, error) {
 	}), nil
 }
 
-// noPeerHost is ErrNoPeerHost with the two things that make it actionable:
-// what dns_listen says now, and an address on this machine that would work
-// instead. Both are best-effort — a caller that supplied neither still gets
-// the instruction, which is the part that matters.
+// noPeerHost is ErrNoPeerHost with the two things that make it actionable: what
+// dns_listen says now, and an address on this machine that would work instead.
 func noPeerHost(in RenderInput) error {
 	if in.OwnListen == "" {
 		return ErrNoPeerHost
@@ -208,11 +171,6 @@ func noPeerHost(in RenderInput) error {
 	return fmt.Errorf("%w%s", ErrNoPeerHost, detail)
 }
 
-// suggestedHost is an address this host actually holds, for the message
-// above to name: the first non-loopback IPv4 among its interface prefixes,
-// which is the same list §5.3 fills a scope's own resolver in from. Empty
-// when there is nothing to suggest, which is a message with one clause
-// fewer rather than a guess.
 func suggestedHost(in RenderInput) string {
 	for _, p := range in.LocalAddrs {
 		if a := p.Addr().Unmap(); a.Is4() && !a.IsLoopback() {
@@ -283,16 +241,6 @@ func renderSubnets(in RenderInput) ([]any, []any, error) {
 }
 
 // renderPools spells a scope's pools in the order the operator listed them.
-// A pool with a class carries that class's options again, on the pool: Kea
-// ranks pool options above the subnet's and class options below them, so
-// only there do the class's values beat the ones the scope sets itself.
-//
-// Kea has no preference between the pools a client may use: its allocator
-// takes the first one that admits it, and a pool with no class admits
-// everyone. So in a scope where a class owns a pool, the pools with no class
-// are closed to that class's members by a guard class — returned for Render
-// to list — or its members would be handed addresses, and options, from the
-// open pools. A member whose own pool is full gets nothing in this scope.
 func renderPools(version string, s store.Scope, classes map[int64]store.Class) ([]any, map[string]any, error) {
 	var owners []store.Class
 	for _, p := range s.Pools {
@@ -350,10 +298,8 @@ func poolClass(pool map[string]any, version, name string) {
 	pool["client-class"] = name
 }
 
-// renderClasses is one client-classes entry per class, in id order so the
-// output does not depend on the order the store read them in. The class's
-// own values only: a blank field is the scope's to answer, and copying the
-// scope's value here would be a second copy of it that loses anyway.
+// renderClasses is one client-classes entry per class, in id order so the output
+// does not depend on the order the store read them in.
 func renderClasses(cs []store.Class) ([]any, error) {
 	cs = slices.Clone(cs)
 	slices.SortFunc(cs, func(a, b store.Class) int { return cmp.Compare(a.ID, b.ID) })
@@ -376,10 +322,7 @@ func renderClasses(cs []store.Class) ([]any, error) {
 	return out, nil
 }
 
-// classTest spells one class's matchers as a Kea evaluation expression. The
-// store refuses a matcher this cannot spell; the refusal here is for an input
-// that did not come through it, because a quote in a vendor prefix would end
-// the string literal and hand Kea an expression the operator never wrote.
+// classTest spells one class's matchers as a Kea evaluation expression.
 func classTest(matchers []string) (string, error) {
 	parts := make([]string, 0, len(matchers))
 	for _, m := range matchers {
@@ -414,9 +357,7 @@ func pxeFields(into map[string]any, o store.ClientOptions) {
 	}
 }
 
-// renderOptions is a scope's option-data: its router, then its client
-// options with §5.3's automatic DNS list and the dhcp.domain setting filling
-// in what it leaves blank.
+// renderOptions builds scope options using the configured DNS and domain defaults.
 func renderOptions(in RenderInput, s store.Scope) ([]any, error) {
 	var options []any
 	if s.Gateway != "" {
@@ -429,10 +370,8 @@ func renderOptions(in RenderInput, s store.Scope) ([]any, error) {
 	return append(options, renderClientOptions(s.ClientOptions, servers, cmp.Or(s.Domain, in.Domain))...), nil
 }
 
-// renderClientOptions emits an option only when it has a value: Kea reads an
-// empty option-data entry as an error, not as "hand out nothing". The DNS
-// servers and domain arrive resolved, because a scope and a class fill them
-// in differently.
+// renderClientOptions emits an option only when it has a value: Kea reads an empty
+// option-data entry as an error, not as "hand out nothing".
 func renderClientOptions(o store.ClientOptions, dnsServers, domain string) []any {
 	var options []any
 	if dnsServers != "" {
@@ -488,10 +427,7 @@ func renderReservations(rs []store.Reservation) []any {
 	return out
 }
 
-// dnsServers answers §5.3: the scope's own list wins whole, otherwise the
-// caller's list with this box's own entry filled in. A DNS listener bound to
-// every address names no single one, so the address on the scope's own
-// segment stands in for it.
+// dnsServers prefers explicit scope addresses over automatic peer selection.
 func dnsServers(in RenderInput, s store.Scope) (string, error) {
 	if s.DNSServers != "" {
 		return s.DNSServers, nil
@@ -526,12 +462,7 @@ func localAddrIn(local []netip.Prefix, s store.Scope) (string, error) {
 	return "", fmt.Errorf("scope %s: %w %s", s.Name, ErrNoLocalAddress, s.CIDR)
 }
 
-// atLeast compares the first three numeric fields of a version string
-// against want. Kea reports major.minor.patch; a packager may add a fourth
-// field to it, which says nothing about the engine's features. Anything that
-// is not three numbers — too few fields, or a field carrying a suffix —
-// counts as older, because the keys gated on a version are the ones an older
-// engine refuses outright, taking the whole config with it.
+// atLeast compares the first three numeric fields of a version string against want.
 func atLeast(version string, want [3]int) bool {
 	fields := strings.Split(version, ".")
 	if len(fields) < len(want) {

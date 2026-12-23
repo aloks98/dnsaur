@@ -10,22 +10,8 @@ import (
 	"github.com/aloks98/dnsaur/internal/dhcp"
 )
 
-// This file drives Server.routes the same way routeauth_test.go does, for a
-// different property: a request that creates something answers 201 with a
-// Location header naming what it created. A client that has to parse a body
-// to learn where the new row lives is a client doing by hand what one
-// header says outright, and RFC 9110 §15.3.2 says a 201 SHOULD carry it.
-//
-// Coverage comes from the registry rather than from a list somebody
-// remembers to extend: every POST route must be named either by a probe
-// below (which really issues the request and checks the header) or by
-// noLocationRoutes (which has to state why that route creates nothing).
-// Adding a POST route without doing one or the other fails this test.
-
-// noLocationRoutes are the registered POST patterns that do not answer 201
-// with a Location, mapped to the reason. Exact whole patterns, for the same
-// reason unauthenticatedRoutes uses them: an exemption written as a prefix
-// grows on its own.
+// noLocationRoutes are the registered POST patterns that do not answer 201 with a
+// Location, mapped to the reason.
 var noLocationRoutes = map[string]string{
 	"POST /api/v1/setup": "creates the admin account, which this API exposes no URL for — " +
 		"GET /auth/me needs a session that setup deliberately does not mint.",
@@ -57,9 +43,6 @@ var noLocationRoutes = map[string]string{
 		"it creates no row and answers 200 with the status object that render left behind.",
 }
 
-// createProbe is one POST that must answer 201 + Location: the URL to send
-// it to, the body, and where the answer has to point given the id it
-// reports back.
 type createProbe struct {
 	pattern  string
 	url      string
@@ -67,22 +50,11 @@ type createProbe struct {
 	location func(id int64) string
 }
 
-// TestEveryCreateAnswersLocation issues every creating POST for real and
-// asserts the answer is 201 with a Location naming the new row, and that
-// the body carries the row's id (the created object, not a bare envelope —
-// so the header and the body cannot disagree about which row it is).
 func TestEveryCreateAnswersLocation(t *testing.T) {
-	// With an engine behind it, because three of the creating POSTs are
-	// DHCP's and every /dhcp route answers 404 on a box whose kea_socket is
-	// empty — which would make this test assert about the guard rather than
-	// about Location.
 	srv, s, fake := dhcpServer(t)
 	h := srv.Handler() // also builds srv.mux, which assertResolvesTo needs
 	cookie := login(t, srv, s)
 
-	// Two rows the probes hang off. Zone 1 is the built-in localhost, whose
-	// records refuse every write with 409, so the record probe needs a zone
-	// this API created; groups are not seeded at all.
 	groupID := mustCreate(t, h, cookie, "/api/v1/groups", `{"name":"location-probe"}`)
 	zoneID := mustCreate(t, h, cookie, "/api/v1/zones", `{"name":"location-probe.test"}`)
 	// And a scope with a lease inside it: "Reserve" builds its row from the
@@ -108,12 +80,9 @@ func TestEveryCreateAnswersLocation(t *testing.T) {
 			location: func(id int64) string { return fmt.Sprintf("/api/v1/clients/%d", id) },
 		},
 		{
-			pattern: "POST /api/v1/groups/{id}/rules",
-			url:     fmt.Sprintf("/api/v1/groups/%d/rules", groupID),
-			body:    `{"action":"block","pattern":"probe.example"}`,
-			// A rule has no read of its own; DELETE /filters/rules/{id} is
-			// the only URL that addresses one, and it is the one a client
-			// needs after creating it.
+			pattern:  "POST /api/v1/groups/{id}/rules",
+			url:      fmt.Sprintf("/api/v1/groups/%d/rules", groupID),
+			body:     `{"action":"block","pattern":"probe.example"}`,
 			location: func(id int64) string { return fmt.Sprintf("/api/v1/filters/rules/%d", id) },
 		},
 		{

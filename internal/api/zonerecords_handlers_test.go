@@ -13,17 +13,8 @@ import (
 )
 
 // newTestServerWithZone builds a zoneTestServer (server_test.go/
-// zones_handlers_test.go's harness) and seeds one zone directly through the
-// store, returning its id.
-//
-// The seed goes through store.Zones().AddZone rather than POST
-// /api/v1/zones on purpose: handleZoneCreate (Task 7) auto-seeds an apex NS
-// record, and TestRecordCreateRejectsCNAMEAtApex exists specifically to
-// prove the apex-CNAME check catches a case the CNAME-sibling check
-// can't — an apex with no sibling records at all, because the zone's SOA
-// lives on the zones row rather than in zone_records. Going through the
-// create handler here would give every seeded zone an apex sibling and
-// make that test (and its revert-verify row) pass for the wrong reason.
+// zones_handlers_test.go's harness) and seeds one zone directly through the store,
+// returning its id.
 func newTestServerWithZone(t *testing.T, name string) (*zoneTestServer, int64) {
 	t.Helper()
 	srv := newTestServer(t)
@@ -88,10 +79,6 @@ func TestRecordCreateBumpsSerial(t *testing.T) {
 	}
 }
 
-// The brief's Step 1 pinned this as an empty "/* 404 */" placeholder,
-// which was never filled in — it compiled and reported PASS while pinning
-// nothing. Filled in per fix-round-1 finding 1: a zone id that doesn't
-// exist must 404, not fall through to some other status.
 func TestRecordCreateRejectsUnknownZone(t *testing.T) {
 	srv := newTestServer(t)
 	body := `{"name":"a","type":"A","ttl":300,"rdata":"1.2.3.4"}`
@@ -136,12 +123,6 @@ func TestRecordCreateRejectsCNAMEAtApex(t *testing.T) {
 	}
 }
 
-// A name typed out fully qualified — carrying the zone's own apex as a
-// trailing suffix, as a user habituated to FQDNs would type it — must land
-// on the same relative name as writing it short. Left un-stripped,
-// absoluteRecordName would silently double it into
-// "www.e412.in.e412.in" (fix-round-1 finding 3): ToRR would still parse
-// that, so nothing else catches it.
 func TestRecordCreateStripsRedundantApexSuffix(t *testing.T) {
 	for _, name := range []string{"www.e412.in", "www.e412.in."} {
 		t.Run(name, func(t *testing.T) {
@@ -158,9 +139,6 @@ func TestRecordCreateStripsRedundantApexSuffix(t *testing.T) {
 	}
 }
 
-// addZone is a second-zone helper for tests that need two zones in the same
-// store, e.g. the cross-zone guard below. newTestServerWithZone can't be
-// reused for the second zone since it also builds a fresh server/store.
 func addZone(t *testing.T, ts *zoneTestServer, name string) int64 {
 	t.Helper()
 	now := time.Now().UnixMilli()
@@ -177,11 +155,6 @@ func addZone(t *testing.T, ts *zoneTestServer, name string) int64 {
 	return zid
 }
 
-// findRecord (zonerecords_handlers.go) is the only thing stopping a caller
-// from mutating or deleting a record that belongs to a different zone,
-// since UpdateRecord/DeleteRecord key on record id alone in SQL. Without
-// this test a refactor could quietly drop that guard and let zone A's
-// owner delete zone B's records by id (fix-round-1 finding 2).
 func TestRecordUpdateAndDeleteRejectCrossZoneID(t *testing.T) {
 	srv, zidA := newTestServerWithZone(t, "a.e412.in")
 	zidB := addZone(t, srv, "b.e412.in")
@@ -265,9 +238,6 @@ func TestRecordDeleteRemovesRecord(t *testing.T) {
 	}
 }
 
-// recordBody builds a POST/PUT body without hand-escaping rdata — several
-// of the cases below carry quotes and newlines, which is the whole point of
-// them.
 func recordBody(t *testing.T, name, recType string, ttl uint32, rdata string) string {
 	t.Helper()
 	b, err := json.Marshal(zoneRecordWrite{Name: name, Type: recType, TTL: ttl, RData: rdata})
@@ -277,10 +247,6 @@ func recordBody(t *testing.T, name, recType string, ttl uint32, rdata string) st
 	return string(b)
 }
 
-// reimport runs the Render -> Parse round trip an operator performs by
-// downloading a zone and loading it into another server: the real export
-// endpoint, then zones.Parse. It returns the reimported rdata keyed by
-// "<name> <TYPE>".
 func (ts *zoneTestServer) reimport(t *testing.T, zid int64, zoneName string) map[string]string {
 	t.Helper()
 	export := ts.do(t, "GET", fmt.Sprintf("/api/v1/zones/%d/file", zid), "")
@@ -298,52 +264,21 @@ func (ts *zoneTestServer) reimport(t *testing.T, zid int64, zoneName string) map
 	return out
 }
 
-// A record's rdata is stored once and then read in two places that do not
-// agree about what the same text means. zones.ToRR reads it under no origin,
-// where "nas.e412.in" is already absolute; zones.Render writes it into a
-// master file under "$ORIGIN e412.in.", where that identical text is
-// *relative* and resolves to nas.e412.in.e412.in. Storing the request body
-// verbatim let those two readings disagree, so a record was served at one
-// target and exported pointing at another — silently, and only visible after
-// a round trip through a file.
-//
-// It is the common spelling, not an exotic one: Cloudflare and Route 53 both
-// accept a dotless absolute target, so users are trained to omit the trailing
-// dot, and dnsaur's form accepts it too.
-//
-// The fix stores the rdata zones.ToRR itself printed, so every case asserts
-// the three things that buys:
-//
-//   - the stored spelling is the one the server uses for the RR it parsed;
-//   - the RR served from the stored value is byte-identical to the RR served
-//     from the raw text, so normalising never changes an answer — it only
-//     changes how the answer is written down;
-//   - Render -> Parse hands the stored value back unchanged, so the text has
-//     exactly one meaning in every context it is read in.
 func TestRecordWriteStoresRDataWithOneMeaningEverywhere(t *testing.T) {
 	cases := []struct {
 		what, name, recType, raw, want string
 	}{
-		// The reported bug, in the shape it was reported: a dotless absolute
-		// CNAME target. Served as nas.e412.in.; exported, it used to reimport
-		// as nas.e412.in.e412.in.
+		// The reported bug, in the shape it was reported: a dotless absolute CNAME
+		// target.
 		{"dotless absolute CNAME target", "git", "CNAME", "nas.e412.in", "nas.e412.in."},
 		// Already unambiguous, and must survive untouched.
 		{"fully qualified CNAME target", "vcs", "CNAME", "nas.e412.in.", "nas.e412.in."},
-		// A bare label. dnsaur reads rdata under no origin (zones.ToRR), so
-		// what this record *serves* is the root-level name nas. — not
-		// nas.e412.in., which is what the same token would mean inside a
-		// master file. Storing "nas." is what makes the stored text say the
-		// thing that is actually served, and it makes the mismatch visible in
-		// the UI instead of leaving it to be discovered after an export. What
-		// it is emphatically not is a change to the answer: the RR assertion
-		// below pins that this record resolves exactly where it did before.
+		// A bare label. dnsaur reads rdata under no origin (zones.ToRR), so what
+		// this record *serves* is the root-level name nas. — not nas.e412.in., which
+		// is what the same token would mean inside a master file.
 		{"bare relative CNAME target", "www", "CNAME", "nas", "nas."},
 		{"dotless MX exchange", "@", "MX", "10 mail.e412.in", "10 mail.e412.in."},
 		{"dotless SRV target", "_sip._tcp", "SRV", "10 20 5060 sip.e412.in", "10 20 5060 sip.e412.in."},
-		// Types with no name in their rdata carry no origin ambiguity at all,
-		// and are normalised anyway — see the test below for the reason the
-		// scope is every type rather than the name-valued ones.
 		{"A address", "host", "A", "192.168.1.9", "192.168.1.9"},
 		{"long-form AAAA address", "host6", "AAAA", "2001:0db8:0000:0000:0000:0000:0000:0001", "2001:db8::1"},
 		{"unquoted TXT", "note", "TXT", "hello", `"hello"`},
@@ -366,10 +301,7 @@ func TestRecordWriteStoresRDataWithOneMeaningEverywhere(t *testing.T) {
 				t.Errorf("stored rdata = %q, want %q", stored.RData, c.want)
 			}
 
-			// Normalising must never change what the resolver answers. Both
-			// sides go through zones.ToRR, the same call answer.go builds its
-			// RR with, so this compares the served records themselves rather
-			// than their spellings.
+			// Normalising must never change what the resolver answers.
 			raw := stored
 			raw.RData = c.raw
 			fqdn := zones.RecordFQDN("e412.in", stored.Name)
@@ -394,16 +326,6 @@ func TestRecordWriteStoresRDataWithOneMeaningEverywhere(t *testing.T) {
 	}
 }
 
-// The same defect with a different trigger, and the reason the fix normalises
-// every type rather than only the ones whose rdata embeds a domain name.
-//
-// dns.NewRR reads one RR and silently ignores whatever follows it, so
-// "1.2.3.4\nevil.e412.in. 300 IN A 6.6.6.6" validates, and is served as
-// nothing but 1.2.3.4. Stored verbatim, zones.Render then writes all of it
-// into the master file — and the trailing line is a second, entirely
-// unrelated record that the zone never held and that no page in the UI shows.
-// An A record's rdata carries no name and no origin ambiguity, so a fix
-// scoped to name-valued types would leave this standing.
 func TestRecordCreateRDataCannotSmuggleARecordIntoTheExport(t *testing.T) {
 	srv, zid := newTestServerWithZone(t, "e412.in")
 	body := recordBody(t, "host", "A", 300, "1.2.3.4\nevil.e412.in. 300 IN A 6.6.6.6")
@@ -436,11 +358,6 @@ func TestRecordUpdateNormalizesRData(t *testing.T) {
 	}
 }
 
-// dns.NewRR does not treat a value that is entirely a ';' comment as an
-// error — the comment is simply not part of the line, so it hands back a
-// TXT whose rdata is absent and reports nothing. Stored, that record
-// renders as "note 300 IN TXT " with nothing after the type, and the zone
-// exports to a file that will not reimport.
 func TestRecordCreateRejectsRDataThatParsesToNothing(t *testing.T) {
 	for _, raw := range []string{"; just a comment", "   ", ""} {
 		srv, zid := newTestServerWithZone(t, "e412.in")
@@ -455,14 +372,7 @@ func TestRecordCreateRejectsRDataThatParsesToNothing(t *testing.T) {
 	}
 }
 
-// A secondary zone's records are its primary's, arriving whole on every
-// transfer. A hand write into one is not merged with what the primary sends
-// and is not preserved by it — it is silently deleted by the next refresh,
-// which is worse than being refused, because between the write and the
-// refresh the server serves it authoritatively.
-//
-// This became reachable with Task 2: before a transfer existed, a record
-// written into a secondary simply stayed there.
+// A secondary zone's records are its primary's, arriving whole on every transfer.
 func TestRecordWritesIntoASecondaryAreRefused(t *testing.T) {
 	srv := newTestServer(t)
 	now := time.Now().UnixMilli()
@@ -530,20 +440,6 @@ func TestSecondaryZoneRecordsStayReadable(t *testing.T) {
 	}
 }
 
-// A stub zone's records are the NS set it fetched, and the next fetch
-// replaces the whole set through the same DiffRecords a transfer uses
-// (StubFetcher.Fetch) — so a hand write into one is deleted on the SOA's own
-// schedule, exactly as it is in a secondary, and with nothing to say so.
-//
-// It is worse here than in a secondary in one way. A stub's records are not
-// answered from at all; they are read back by StubUpstreams to rebuild the
-// conditional routing table on every zone reload. So a hand-written apex NS
-// record does not merely get served and then vanish — until the next fetch
-// it *changes where the whole suffix is routed*, which is the one effect an
-// operator writing a record here would least expect to have.
-//
-// This became reachable with Task 7: before the fetcher existed, a record
-// written into a stub simply stayed there.
 func TestRecordWritesIntoAStubAreRefused(t *testing.T) {
 	srv := newTestServer(t)
 	now := time.Now().UnixMilli()
@@ -567,9 +463,6 @@ func TestRecordWritesIntoAStubAreRefused(t *testing.T) {
 	}
 
 	base := fmt.Sprintf("/api/v1/zones/%d", zid)
-	// All four entry points, the file import included: gating only the
-	// record routes would leave an import able to replace the whole set
-	// silently, which is the larger of the two writes.
 	for _, c := range []struct{ method, path, body string }{
 		{"POST", base + "/records", `{"name":"@","type":"NS","ttl":86400,"rdata":"dc99.ad.corp.example."}`},
 		{"PUT", fmt.Sprintf("%s/records/%d", base, rid), `{"name":"@","type":"NS","ttl":60,"rdata":"dc99.ad.corp.example."}`},
@@ -580,12 +473,7 @@ func TestRecordWritesIntoAStubAreRefused(t *testing.T) {
 		if rec.Code != http.StatusConflict {
 			t.Errorf("%s %s: status = %d body = %s, want 409", c.method, c.path, rec.Code, rec.Body)
 		}
-		// Where they come from, in the words that are true of a stub. A stub
-		// does not transfer — it asks its master two ordinary questions,
-		// which is the whole reason the type exists apart from a secondary —
-		// so a message naming a transfer would point an operator at a
-		// mechanism that never runs here. Two strings this milestone has
-		// already had to fix for that exact reason.
+		// Where they come from, in the words that are true of a stub.
 		if body := rec.Body.String(); !strings.Contains(body, "master") {
 			t.Errorf("%s %s: %s does not say where the records come from", c.method, c.path, body)
 		}
@@ -600,9 +488,6 @@ func TestRecordWritesIntoAStubAreRefused(t *testing.T) {
 	}
 }
 
-// Reads are untouched, on the same terms as a secondary's: a stub's fetched
-// NS set is what the zone detail screen lists, read-only, and its zone file
-// is exportable.
 func TestStubZoneRecordsStayReadable(t *testing.T) {
 	srv := newTestServer(t)
 	now := time.Now().UnixMilli()
@@ -624,21 +509,6 @@ func TestStubZoneRecordsStayReadable(t *testing.T) {
 	}
 }
 
-// The other half of the refusal, and the half that tells "refuses a stub"
-// apart from "refuses everything that is not a primary".
-//
-// A forwarder is deliberately **not** refused. Nothing overwrites its
-// records: it answers from none of them (Zone.Answer returns handled=false
-// for the type) and its routing comes from forward_to rather than from an NS
-// set, so no scheduled job ever replaces what is written here. The rule this
-// function encodes is "these records are authored somewhere else and this
-// write will be destroyed", and neither half of that is true of a forwarder.
-// A write into one is inert, not lost — a different complaint, and not a
-// 409's to make.
-//
-// Without this case the test above passes just as happily against a
-// `default: return "..."` that refuses every non-primary type, which is a
-// stricter rule than the one intended and would need its own decision.
 func TestRecordWritesIntoAForwarderAreStillAccepted(t *testing.T) {
 	srv := newTestServer(t)
 	now := time.Now().UnixMilli()
@@ -662,9 +532,6 @@ func TestRecordWritesIntoAForwarderAreStillAccepted(t *testing.T) {
 	}
 }
 
-// And a primary, which is the type the whole route exists for — the same
-// discrimination from the other side, so a refusal that spread to everything
-// could not hide behind the forwarder case alone.
 func TestRecordWritesIntoAPrimaryAreStillAccepted(t *testing.T) {
 	srv, zid := newTestServerWithZone(t, "e412.in")
 	rec := srv.do(t, "POST", fmt.Sprintf("/api/v1/zones/%d/records", zid),
@@ -674,16 +541,8 @@ func TestRecordWritesIntoAPrimaryAreStillAccepted(t *testing.T) {
 	}
 }
 
-// The rdata half of this is TestRecordCreateRejectsRDataThatParsesToNothing;
-// the name half went further than a bad value. An owner beginning ';' makes
-// dns.NewRR read the whole line as a comment and return (nil, nil), which
-// BuildRecord dereferenced — so this request left with no response at all
-// rather than a 400.
-//
-// The rest are names that are stored and served happily and then cannot be
-// read back out of the zone's own export: Render writes the name at the
-// start of a line, where '$' opens a directive and a quote or parenthesis
-// runs on into whatever follows.
+// The rdata half of this is TestRecordCreateRejectsRDataThatParsesToNothing; the
+// name half went further than a bad value.
 func TestRecordCreateRejectsNamesTheExportCannotCarry(t *testing.T) {
 	for _, name := range []string{";x", "$ttl", "$origin", `a"b`, "a(b", "a b", "a..b", `a\.b`} {
 		srv, zid := newTestServerWithZone(t, "e412.in")
@@ -698,11 +557,7 @@ func TestRecordCreateRejectsNamesTheExportCannotCarry(t *testing.T) {
 	}
 }
 
-// A zone's SOA is a zones-row field, because its serial needs managed
-// increments. A zone_records row of type SOA is therefore a second SOA that
-// the apex answer ignores, Render writes out beside the real one, and Parse
-// then rejects on the way back in — one accepted write and the zone no
-// longer round-trips through its own export.
+// A zone's SOA is a zones-row field, because its serial needs managed increments.
 func TestRecordCreateRefusesSOARows(t *testing.T) {
 	srv, zid := newTestServerWithZone(t, "e412.in")
 	body := recordBody(t, "@", "SOA", 900, "ns.e412.in. hostadmin.e412.in. 9 900 300 604800 900")
@@ -717,9 +572,6 @@ func TestRecordCreateRefusesSOARows(t *testing.T) {
 	srv.reimport(t, zid, "e412.in")
 }
 
-// Importing a file *with* an SOA keeps working: the file's apex SOA becomes
-// the zone's own (it is taken onto the zones row, not stored as a record),
-// so the refusal above must not reach it.
 func TestZoneFileImportStillTakesTheFilesSOA(t *testing.T) {
 	const file = `$ORIGIN e412.in.
 $TTL 300
@@ -741,11 +593,6 @@ host 300 IN A 1.2.3.4
 	}
 }
 
-// An RFC 3597 unknown type parses, stores and exports, and is unservable at
-// every step in between: rrType maps TYPEnnn to no wire type, so no query
-// ever matches it, and RDataOf stores the whole RR text because RFC3597
-// prints its class as CLASS1 where the header prints IN. Refused on both
-// write paths, naming the type.
 func TestUnknownRecordTypesAreRefusedOnBothWritePaths(t *testing.T) {
 	srv, zid := newTestServerWithZone(t, "e412.in")
 
@@ -775,11 +622,8 @@ x 300 IN TYPE65280 \# 4 01020304
 	}
 }
 
-// "@" is the zone apex in a master file, so `10 @` imported into e412.in is
-// the MX 10 e412.in. The hand-write path read the same two characters under
-// the root and stored the null MX `10 .` (RFC 7505) — the same text, two
-// meanings, which is the drift the stored-rdata normalisation exists to
-// prevent (TestRecordWriteStoresRDataWithOneMeaningEverywhere).
+// "@" is the zone apex in a master file, so `10 @` imported into e412.in is the MX
+// 10 e412.in.
 func TestBothWritersReadBareAtAsTheApex(t *testing.T) {
 	for _, tc := range []struct{ what, name, recType, rdata string }{
 		{"MX exchange", "@", "MX", "10 @"},
@@ -821,9 +665,8 @@ func TestBothWritersReadBareAtAsTheApex(t *testing.T) {
 
 // ── PATCH /zones/{id}/records ─────────────────────────────────────────────
 
-// bulkTTLZone is a primary with three A records under two names, plus the
-// apex NS the create seeds. The RRSet at "web" is two rows, which is what
-// makes "the whole set or none of it" a real question.
+// bulkTTLZone is a primary with three A records under two names, plus the apex NS
+// the create seeds.
 func bulkTTLZone(t *testing.T, srv *zoneTestServer) (zoneID int64, ids map[string]int64) {
 	t.Helper()
 	rec := srv.do(t, "POST", "/api/v1/zones", `{"name":"e412.in"}`)
@@ -874,24 +717,15 @@ func TestZoneRecordsBulkTTLWritesOnceAndBumpsTheSerialOnce(t *testing.T) {
 		}
 	}
 
-	// One bump for the whole edit, not one per record: a serial is this
-	// zone's name for a version of its contents, and three of them for one
-	// change is three transfers a secondary did not need.
 	if after := srv.zone(t, zoneID); after.SOASerial != before.SOASerial+1 {
 		t.Errorf("soa_serial = %d, want %d", after.SOASerial, before.SOASerial+1)
 	}
 }
 
-// The RRSet rule (RFC 2181 §5.2) is checked against the set as it will be,
-// not as it was — otherwise changing half an RRSet and its other half in the
-// same request would refuse itself.
 func TestZoneRecordsBulkTTLValidatesTheResultingSet(t *testing.T) {
 	srv := newTestServer(t)
 	zoneID, ids := bulkTTLZone(t, srv)
 
-	// Half of the "web" RRSet, which would leave one row at 60 and one at
-	// 300 — an RRSet answering differently depending on which row a lookup
-	// reads first.
 	half := fmt.Sprintf(`{"ids":[%d],"ttl":60}`, ids["10.0.0.1"])
 	got := srv.do(t, "PATCH", fmt.Sprintf("/api/v1/zones/%d/records", zoneID), half)
 	if got.Code != http.StatusConflict {

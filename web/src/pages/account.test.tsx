@@ -12,28 +12,9 @@ import type { ApiToken, MeResponse } from "../api/types";
 import { Account } from "./account";
 
 const TOTP_SECRET = "JBSWY3DPEHPK3PXP";
-// The QR is drawn server-side (internal/api/tokens_handlers.go) and arrives
-// base64-encoded; a 1x1 PNG stands in for it here. jsdom never decodes it —
-// what matters is that the page puts it straight into the img's src.
 const TOTP_QR_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
-/**
- * renderWithProviders() owns its QueryClient privately; this variant hands
- * it back, because "the secret is no longer rendered" and "the secret is
- * gone" are different claims and only the second one is the fix. A
- * useMutation keeps both its `.data` and the `variables` it was called with
- * until an explicit reset(), so the only way to prove the reset happened is
- * to read the mutation cache.
- *
- * `mutations.gcTime: 0` is not the production value. It only shortens the
- * window between "this mutation has no observers left" (which is exactly
- * what reset() produces) and query-core evicting it, from five minutes to
- * the next tick, so the assertion is observable inside a test. Without the
- * reset the dialog's observer stays subscribed for the whole page session,
- * nothing becomes collectable, and the assertion fails — which is the
- * regression this guards.
- */
 function renderWithQueryClient(ui: ReactElement): { client: QueryClient } {
   const client = makeQueryClient();
   const defaults = client.getDefaultOptions();
@@ -273,11 +254,6 @@ test("TOTP enable: start then confirm with a code refetches me and flips the car
   expect(await screen.findByRole("button", { name: /^disable 2fa$/i })).toBeInTheDocument();
 });
 
-// Symmetric to the reveal-dialog regression guard above: dismissing the
-// enable dialog without confirming (Cancel) must reset totpStart (see
-// TotpCard.onEnableOpenChange), not just the local `enrollment` state —
-// the setup key and QR must be gone from the DOM, and starting over must
-// not resurrect the old secret.
 test("TOTP enable: dismissing without confirming clears the setup key and QR from the DOM", async () => {
   const user = userEvent.setup();
   mockMe({ totp_enabled: false });
@@ -307,13 +283,7 @@ test("TOTP enable: dismissing without confirming clears the setup key and QR fro
   expect(screen.getByRole("button", { name: /^set up 2fa$/i })).toBeInTheDocument();
 });
 
-// The leak the DOM assertions above can't see. TotpEnableDialog is rendered
-// unconditionally by TotpCard, so it never unmounts — and `mutate({ secret,
-// code })` parks the shared secret in the confirm mutation's `variables`,
-// which query-core carries through the "success" action untouched. Before
-// TotpCard owned (and reset) that mutation, the live shared secret stayed
-// readable via getMutationCache() and React DevTools for the rest of the
-// page session, right after enrollment succeeded.
+// The leak the DOM assertions above can't see.
 test("TOTP enable: the shared secret is gone from mutation state once enrollment finishes", async () => {
   const user = userEvent.setup();
   let totpEnabled = false;
@@ -445,9 +415,7 @@ test("renders the tokens table with name, scope badge, and relative created/last
   expect(screen.getByText("Read & write")).toBeInTheDocument();
   expect(screen.getByText("CI script")).toBeInTheDocument();
 
-  // last_used: 0 reads as "never" (relativeTime's sentinel), not an epoch
-  // date. Scoped to the row: the grid also has an Expires column, which
-  // reads "never" for a token created without one.
+  // last_used: 0 reads as "never" (relativeTime's sentinel), not an epoch date.
   const rows = document.querySelectorAll<HTMLElement>('[data-slot="token-row"]');
   expect(within(rows[1]).getAllByText("never").length).toBeGreaterThanOrEqual(1);
 });
@@ -547,9 +515,6 @@ test("the tokens table never renders a token_hash, even if the server response i
   expect(screen.queryByText(/token_hash/i)).not.toBeInTheDocument();
 });
 
-// The row's scope control is a native select carrying the stored values —
-// "read" and "write" are what the API takes and what the row's badge shows,
-// so a prettier label here would be a third name for the same thing.
 test("the new-token row posts the scope that was picked", async () => {
   const user = userEvent.setup();
   let body: unknown;
@@ -601,9 +566,8 @@ test("creating a token reveals the plaintext exactly once, then it's gone", asyn
   await waitFor(() => expect(createBody).toEqual({ name: "Home Assistant", scope: "read" }));
   await waitFor(() => expect(successSpy).toHaveBeenCalledWith("Token created"));
 
-  // A banner, not a dialog: this is the only time the plaintext exists on
-  // screen, and a modal invites the two gestures that lose it — Escape and
-  // a backdrop click. It goes only when its own button is pressed.
+  // A banner, not a dialog: this is the only time the plaintext exists on screen,
+  // and a modal invites the two gestures that lose it — Escape and a backdrop click.
   expect(await screen.findByText(/copy your token now/i)).toBeInTheDocument();
   expect(screen.getByText("dnsaur_pat_abcdef123456")).toBeInTheDocument();
 
@@ -620,10 +584,6 @@ test("creating a token reveals the plaintext exactly once, then it's gone", asyn
   expect(await screen.findByText("Home Assistant")).toBeInTheDocument();
   expect(screen.queryByText("dnsaur_pat_abcdef123456")).not.toBeInTheDocument();
 
-  // Regression guard for the mutation-data-lingers finding: dismissing the
-  // reveal dialog resets createToken (see TokensCard.onDismissReveal), not
-  // just the local `revealResult` state that gates rendering it. Reopening
-  // "New token" afterward must not surface the earlier plaintext anywhere.
   await user.click(screen.getByRole("button", { name: /new token/i }));
   expect(await screen.findByLabelText(/^name$/i)).toBeInTheDocument();
   expect(screen.queryByText("dnsaur_pat_abcdef123456")).not.toBeInTheDocument();
@@ -650,10 +610,8 @@ async function revealToken(user: ReturnType<typeof userEvent.setup>) {
   return screen.getByRole("button", { name: /copy token/i });
 }
 
-// `navigator.clipboard` is undefined outside a secure context, which is
-// exactly where a homelab instance reached over plain HTTP lives. The button
-// toasted success unconditionally, so on http://192.168.1.2 the operator saw
-// "Token copied", pressed "I've saved it", and the token was gone.
+// `navigator.clipboard` is undefined outside a secure context, which is exactly
+// where a homelab instance reached over plain HTTP lives.
 test("a clipboard the browser won't hand over is reported, not toasted as success", async () => {
   const user = userEvent.setup();
   const successSpy = vi.spyOn(toast, "success");
@@ -701,9 +659,6 @@ test("a clipboard write that lands says so", async () => {
   expect(written).toEqual(["dnsaur_pat_abcdef123456"]);
 });
 
-// TOKEN_GRID and the Section band are fixed-pixel column templates inside a
-// shell that is h-screen/overflow-hidden (components/app-shell.tsx), so a
-// narrow viewport clipped the Revoke column with nothing to scroll.
 test("the fixed-width token grid sits in a horizontal scroll container", async () => {
   mockMe();
   mockTokens([sampleToken({ id: 3, name: "CI script" })]);

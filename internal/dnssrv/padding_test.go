@@ -13,9 +13,6 @@ func query(name string) *dns.Msg {
 	return m
 }
 
-// Every padded query packs to a multiple of the block size, whatever its
-// name length — which is the property that makes the length stop carrying
-// information about the name.
 func TestPadQueryRoundsUpToBlock(t *testing.T) {
 	for _, name := range []string{
 		"a.com",

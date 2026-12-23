@@ -1,11 +1,5 @@
-// Applies the theme before the bundle runs, so a dark install doesn't paint
-// light for the length of a script fetch and parse. src/lib/theme.ts owns the
-// rule; this is the same rule, early: a stored choice wins, otherwise follow
-// the OS.
-//
-// A separate file rather than an inline <script> because the served CSP is
-// `script-src 'self'` with no 'unsafe-inline' (internal/api/static.go) — an
-// inline block would be silently blocked in production and only work in dev.
+// Apply the saved theme or OS preference before first paint. The CSP requires an
+// external script.
 (function () {
   var stored = null;
   try {

@@ -1,11 +1,4 @@
-// Package keatest runs a fake kea-dhcp4 control socket for tests: a real
-// unix listener speaking Kea's one-request-one-reply protocol, so the client
-// under test takes the same dial, encode and read-to-EOF path it takes
-// against the real engine.
-//
-// Like certtest it takes a *testing.T and imports "testing" from a non-test
-// file. Every caller is a test, and t.Fatalf on a failure to listen is what
-// each of them would otherwise write by hand.
+// Package keatest provides a fake Kea control server over a real Unix socket.
 package keatest
 
 import (
@@ -20,8 +13,7 @@ import (
 )
 
 // Server is a fake engine listening on a unix socket in the test's temporary
-// directory. It answers registered commands from Handle and everything else
-// the way Kea answers an unknown command; it is closed when the test ends.
+// directory.
 type Server struct {
 	socket string
 	ln     net.Listener

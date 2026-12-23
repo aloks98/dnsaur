@@ -38,9 +38,6 @@ func TestAPITokenLifecycle(t *testing.T) {
 	var roCreated map[string]any
 	_ = json.Unmarshal(w.Body.Bytes(), &roCreated)
 	ro, _ := roCreated["token"].(string)
-	// Any mutating, requireAuth-wrapped route works as the scope probe here;
-	// POST /api/v1/zones is used since /api/v1/records (Task 8) no longer
-	// exists.
 	req0 := httptest.NewRequest("POST", "/api/v1/zones", stringsReader(`{"name":"ro-probe.test"}`))
 	req0.Header.Set("Authorization", "Bearer "+ro)
 	req0.Header.Set("Content-Type", "application/json")
@@ -88,16 +85,6 @@ func TestAPITokenLifecycle(t *testing.T) {
 	}
 }
 
-// The create response's id used to be a guess: the handler discarded the
-// insert id, re-listed the user's tokens and picked the highest one with a
-// matching name. Two tokens called the same thing made it ambiguous, and a
-// listing that failed made it 0 — silently, since that error was discarded
-// too, so a 201 handed back an id naming no row at all.
-//
-// The listing is made to fail here because that is the case the guess got
-// *wrong* rather than merely got right by luck: created in sequence, the
-// highest id with a matching name does happen to be the row just inserted,
-// so a test that only creates two tokens proves nothing.
 func TestTokenCreateReturnsTheInsertID(t *testing.T) {
 	var flaky *flakyTokenStore
 	srv, s, _ := testServer(t, func(d *Deps) {
@@ -168,9 +155,6 @@ func createToken(t *testing.T, h http.Handler, cookie *http.Cookie, body string)
 	return got.ID
 }
 
-// flakyTokenStore fails the one read RevokeToken uses to decide ownership,
-// and nothing else — Authenticate goes through ByHash/Touch, so the request
-// still gets as far as the handler. Everything else is the real store.
 type flakyTokenStore struct {
 	store.TokenStore
 	fail bool
@@ -183,9 +167,6 @@ func (f *flakyTokenStore) ListAPI(ctx context.Context, userID int64) ([]store.Au
 	return f.TokenStore.ListAPI(ctx, userID)
 }
 
-// Every RevokeToken error became 404 "not found", storage failures included,
-// so a script that saw one concluded the token was gone when the database
-// was merely unreachable. Only "you do not own this token" is a 404 now.
 func TestTokenRevokeSeparatesNotOwnedFromStorageFailure(t *testing.T) {
 	var flaky *flakyTokenStore
 	srv, s, _ := testServer(t, func(d *Deps) {
@@ -205,9 +186,6 @@ func TestTokenRevokeSeparatesNotOwnedFromStorageFailure(t *testing.T) {
 	}
 }
 
-// The dashboard draws the enrolment QR from what this endpoint hands back, so
-// the response has to carry a decodable image and not only the otpauth:// URL
-// — the browser has no QR encoder left to fall back on.
 func TestTOTPStartReturnsAScannableQR(t *testing.T) {
 	srv, s, _ := testServer(t)
 	cookie := login(t, srv, s)
@@ -240,16 +218,6 @@ func TestTOTPStartReturnsAScannableQR(t *testing.T) {
 	}
 }
 
-// TestTokenExpiry covers the optional expiry on POST /tokens end to end: a
-// stamp in the past is refused, one in the future is stored and listed, and
-// the token stops authenticating the moment it passes.
-//
-// The last part is the one that matters and the one nothing asserted:
-// auth.Service.Authenticate has always refused an expired token — that is
-// what makes a session expire — but until now no API token could ever carry
-// an expiry, so the branch was unreachable from this endpoint. A token
-// minted for a script that runs for a month is a credential that stops being
-// one on its own, which is the whole reason to offer the field.
 func TestTokenExpiry(t *testing.T) {
 	srv, s, _ := testServer(t)
 	h := srv.Handler()
@@ -266,10 +234,6 @@ func TestTokenExpiry(t *testing.T) {
 		{"negative", `{"name":"stale","expires_at":-1}`},
 	} {
 		w := doReq(t, h, "POST", "/api/v1/tokens", tc.body, cookie)
-		// The message is asserted, not just the status: before the field
-		// existed every one of these was 400 "invalid json" from the
-		// decoder's unknown-field check, which is the same status for a
-		// different reason and would pass a bare 400 assertion.
 		var body map[string]string
 		_ = json.Unmarshal(w.Body.Bytes(), &body)
 		if w.Code != 400 || !strings.Contains(body["error"], "expires_at") {

@@ -23,23 +23,7 @@ import { useDHCPEnabled } from "../hooks/use-dhcp";
 import { relativeTime } from "../lib/format";
 import { rhfName } from "../lib/rhf-name";
 
-/**
- * The Sync settings group — spec §8's band: who this instance follows, or
- * who follows it.
- *
- * Rendered wholesale like the Protocols group (see protocols-field.tsx for
- * the same `control` wiring and why), and for a stronger reason: almost
- * nothing on screen here is a setting. The role, the registered replicas,
- * how far a replica has applied and whether its peer is plaintext all come
- * from `GET /sync/status`; the pairing code comes from a POST and is never
- * readable again; the peer URL and the pull secret are written by pairing
- * (`POST /sync/follow`) and cleared together by promotion. Two keys are
- * left for the form, and both are adjustments rather than the point of the
- * band, so both sit under ADVANCED.
- *
- * Everything the operator might want explained — what a replica may still
- * change, what promotion leaves behind — is docs/dashboard.md's job.
- */
+/** Pair this node or manage replicas that follow it. */
 
 const INTERVAL = "sync.interval_seconds";
 const PRIMARY_DNS = "sync.primary_dns";
@@ -47,9 +31,7 @@ const PRIMARY_DNS = "sync.primary_dns";
  * cannot drift apart. */
 const ADVANCED_ITEM = "advanced";
 
-/** The band's left-hand line, which is a different fact on each role.
- * Exported because that column is settings.tsx's to render — see
- * SettingGroup.description. */
+/** The band's left-hand line, which is a different fact on each role. */
 export function SyncDescription() {
   const status = useSyncStatus();
   return status.data?.role === "replica"
@@ -76,9 +58,7 @@ function SyncRow({
   /** Unsaved, for this field — the same dot SettingRow puts at the end of
    * its label line (settings.tsx). */
   dirty?: boolean;
-  /** The schema's rejection, if the form has one for this field. Rendered
-   * under the control and pointed at by its `aria-describedby` — the call
-   * site owns the control, so it spells the id the same way (`errorId`). */
+  /** The schema's rejection, if the form has one for this field. */
   error?: string;
   children: ReactNode;
   /** A fact about the value that the control itself cannot show. */
@@ -109,11 +89,10 @@ function errorId(id: string): string {
   return `${id}-error`;
 }
 
-/** The replicas paired with this main, as the main knows them: their id,
- * where they answer DNS, how far they have applied, and when they last
- * probed. A replica that stopped probing goes stale and is never removed
- * automatically, so forgetting one is the operator's call — and it takes
- * that address back out of the implicit transfer allow. */
+/**
+ * The replicas paired with this main, as the main knows them: their id, where they
+ * answer DNS, how far they have applied, and when they last probed.
+ */
 function ReplicaTable() {
   const status = useSyncStatus();
   const forget = useForgetReplica();
@@ -199,13 +178,8 @@ function ReplicaTable() {
 }
 
 /**
- * A main: who is paired with this box, and the one-time code that pairs the
- * next one.
- *
- * The code is held by the mutation and nothing else (see usePairingCode).
- * It is shown once — there is no endpoint that reads one back — so it is
- * dismissed by the ×, replaced by a second press, and gone the moment this
- * screen unmounts.
+ * A main: who is paired with this box, and the one-time code that pairs the next
+ * one.
  */
 function MainState() {
   const pairing = usePairingCode();
@@ -265,13 +239,8 @@ function MainState() {
 }
 
 /**
- * The door out of being a main, and the only one: a box with no peer is a
- * main, so this is what every replica starts as.
- *
- * The two boxes are not form fields. `POST /sync/follow` writes
- * `sync.peer_url` and the secret it gets back in one settings write of its
- * own, and the code is spent rather than stored — so there is nothing here
- * for the Save bar to carry, and nothing to leave unsaved.
+ * The door out of being a main, and the only one: a box with no peer is a main, so
+ * this is what every replica starts as.
  */
 function FollowRow() {
   const follow = useFollow();
@@ -335,12 +304,8 @@ function FollowRow() {
         The code is shown once on the main, under Settings › Sync › Add replica.
       </p>
       {/* Verbatim, and next to the code that was typed: a refused code, an
-          unreachable peer and a malformed URL are three different things to
-          do about it, and only the server knows which happened.
-
-          `role="alert"`, because the press that failed changes nothing else
-          on screen — the boxes keep what was typed and no row appears, so a
-          line only a sighted reader finds is a press that reported nothing. */}
+          unreachable peer and a malformed URL are three different things to do about
+          it, and only the server knows which happened. */}
       {follow.error && (
         <p id={failureId} role="alert" className="text-[11.5px] text-destructive-foreground">
           {follow.error.message}
@@ -407,9 +372,7 @@ function FollowingState() {
   );
 }
 
-/** The two keys that are still settings. Closed by default: neither is a
- * thing anyone sets up a pair by changing, and the defaults are the answer
- * on almost every box. */
+/** The two keys that are still settings. */
 function Advanced({
   control,
   isReplica,

@@ -3,20 +3,7 @@ import { generateSecret, SECRET_BYTES } from "./tsig";
 
 afterEach(() => vi.restoreAllMocks());
 
-/**
- * The one property of a generated secret that nothing else can observe.
- *
- * A TSIG key signs zone transfers, so where its bytes came from is the whole
- * point — and it is invisible from the outside: `Math.random` produces a
- * string of exactly the same shape, passes the same base64 regex, and looks
- * identical in every other test and on screen. The API can only check that a
- * secret is base64; it has no way to tell a strong one from a weak one. So
- * the source is asserted directly.
- *
- * Not merely "getRandomValues was called": the returned string is checked to
- * be the base64 of the exact buffer the CSPRNG filled, which is what stops a
- * decorative call alongside a `Math.random` value that actually ships.
- */
+/** The one property of a generated secret that nothing else can observe. */
 test("the generated secret is base64 of bytes drawn from the CSPRNG", () => {
   const draw = vi.spyOn(crypto, "getRandomValues");
 

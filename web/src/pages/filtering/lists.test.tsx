@@ -153,13 +153,8 @@ test("refresh now posts /filters/refresh and shows a toast once it's accepted", 
   await waitFor(() => expect(successSpy).toHaveBeenCalledWith(expect.stringMatching(/refresh/i)));
 });
 
-// The 202 means "scheduled", not "done" — internal/filter/refresh.go writes
-// each list's new last_refreshed/entry_count as its download finishes. The
-// mutation used to invalidate nothing, on the theory that "the lists table
-// catches up on its own next poll/interaction"; there is no such poll
-// (useLists has no refetchInterval, and refetchOnWindowFocus is off), so
-// the row kept reading "refreshed 3d ago" straight after a successful
-// refresh until the tab remounted.
+// The 202 means "scheduled", not "done" — internal/filter/refresh.go writes each
+// list's new last_refreshed/entry_count as its download finishes.
 test("refresh now re-reads the lists table once the server has had a moment", async () => {
   const user = userEvent.setup();
   let refreshedAt = 0;
@@ -187,9 +182,6 @@ test("refresh now re-reads the lists table once the server has had a moment", as
   expect(screen.queryAllByText(/3d ago/i)).toHaveLength(0);
 }, 10_000);
 
-// The row's two temporal facts, together: how old the copy on disk is, and
-// how long it has left. `last_refreshed` alone answers only the first, which
-// leaves "is this about to fix itself?" unanswerable from the table.
 test("a row says when the list was last checked and when it refreshes next", async () => {
   server.use(
     http.get("/api/v1/filters/lists", () =>
@@ -225,9 +217,6 @@ test("a row with no scheduled refresh says only when it was checked", async () =
   expect(await screen.findByText("Checked 3h ago")).toBeInTheDocument();
 });
 
-// Unlike the all-lists 202, this one has already done the work when it
-// answers — so the table reads the new state immediately rather than on the
-// 1s/4s/12s ladder.
 test("refreshing one list posts /filters/lists/{id}/refresh and re-reads the table", async () => {
   const user = userEvent.setup();
   let refreshedId = 0;
@@ -297,18 +286,13 @@ test("an empty list states it, with the toolbar's Add still there", async () => 
 
   renderWithProviders(<ListsTab />);
 
-  // The string ui-contract §7 documents, verbatim.
   expect(await screen.findByText("No filter lists yet.")).toBeInTheDocument();
   // Add lives in the toolbar at all times now, so there is exactly one of
   // it — an empty state with its own duplicate button would be two.
   expect(screen.getAllByRole("button", { name: /^add list$/i })).toHaveLength(1);
 });
 
-// The reported bug. `0 entries / never refreshed` is exactly what a list that
-// simply hasn't run yet looks like, so a 404 was indistinguishable from a
-// brand-new subscription — and a list contributing zero entries silently
-// blocks nothing. The row has to name the failure, and the page has to say so
-// without the admin scanning every row.
+// The reported bug.
 test("a failed list names the fetch error on the row and interrupts the page", async () => {
   server.use(
     http.get("/api/v1/filters/lists", () =>
@@ -338,10 +322,6 @@ test("a failed list names the fetch error on the row and interrupts the page", a
   expect(screen.queryByText("Pending")).not.toBeInTheDocument();
 });
 
-// The distinction that makes "Failed" mean something: the same 404 on a list
-// that already has a cached copy is not "blocking nothing" — it is still
-// enforcing, just off an older file. Calling that Failed would train the
-// admin to ignore the loud state.
 test("a stale list says it is serving an older copy, not that it failed", async () => {
   server.use(
     http.get("/api/v1/filters/lists", () =>
@@ -367,10 +347,8 @@ test("a stale list says it is serving an older copy, not that it failed", async 
   expect(screen.getByText("99,277")).toBeInTheDocument();
 });
 
-// The fourth outcome, and the one where every number looks healthy: the
-// download worked, the parse returned no error, and the list still enforces
-// nothing. "0 entries, refreshed just now" is what sent the owner hunting for
-// a download bug that wasn't there, so the parser's side has to be named.
+// The fourth outcome, and the one where every number looks healthy: the download
+// worked, the parse returned no error, and the list still enforces nothing.
 test("a list that fetched but parsed to nothing says so, not '0 entries'", async () => {
   server.use(
     http.get("/api/v1/filters/lists", () =>
@@ -393,9 +371,7 @@ test("a list that fetched but parsed to nothing says so, not '0 entries'", async
   expect(screen.getAllByText(/blocking nothing/i).length).toBeGreaterThanOrEqual(2);
 });
 
-// "never" keeps its one honest meaning. A freshly added list is genuinely
-// pending until the detached refresh lands, and must not be dressed up as
-// either a success or a failure.
+// "never" keeps its one honest meaning.
 test("a never-attempted list reads pending, with no error and no alert", async () => {
   server.use(
     http.get("/api/v1/filters/lists", () =>
@@ -425,9 +401,7 @@ test("a healthy list reads OK with no alert", async () => {
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
-// The point of naming: the URL stops being the identifier. It stays visible
-// underneath (a derived name has to be checkable against its source) but the
-// name is what the row leads with and what every action refers to.
+// The point of naming: the URL stops being the identifier.
 test("the row leads with the name and keeps the URL as a secondary line", async () => {
   server.use(
     http.get("/api/v1/filters/lists", () =>
@@ -505,9 +479,6 @@ test("renaming PATCHes the name, and blank resets to the derived default", async
 
   renderWithProviders(<ListsTab />);
 
-  // Submitting the empty field is legitimate — the server reads blank as
-  // "go back to the URL-derived default" — so it must not be blocked by
-  // client-side validation.
   await user.click(await screen.findByRole("button", { name: /rename old name/i }));
   let dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText(/blank goes back to example\.com hosts/i)).toBeInTheDocument();
@@ -522,10 +493,6 @@ test("renaming PATCHes the name, and blank resets to the derived default", async
   await waitFor(() => expect(bodies).toEqual([{ name: "" }, { name: "Kids blocklist" }]));
 });
 
-// The dialog is mounted unconditionally, so `useForm` captured its defaults
-// once and never again: text typed for one list survived Cancel and was
-// still sitting there the next time the dialog opened — on a different list,
-// under a placeholder naming that other list's current name.
 test("a cancelled rename leaves nothing behind for the next list", async () => {
   const user = userEvent.setup();
   server.use(
@@ -553,9 +520,6 @@ test("a cancelled rename leaves nothing behind for the next list", async () => {
   expect(within(dialog).getByLabelText(/^name$/i)).toHaveAttribute("placeholder", "Second list");
 });
 
-// The grid is a fixed-pixel column template inside a shell that is
-// h-screen/overflow-hidden (components/app-shell.tsx), so on a phone the
-// Status and Actions columns were clipped with no way to reach them.
 test("the fixed-width grid sits in a horizontal scroll container", async () => {
   renderWithProviders(<ListsTab />);
   await screen.findByText("example.com hosts");
@@ -568,9 +532,6 @@ test("the fixed-width grid sits in a horizontal scroll container", async () => {
 
 // --- replica mode ---------------------------------------------------------
 
-// Lists are synced (spec §4.2) but a refresh is not: re-fetching a list's
-// contents is an operational act on this box's own copy, which §7 keeps
-// allowed on a replica precisely so a stale copy can be repaired locally.
 test("a replica says who manages it, stops the list writes and keeps refresh", async () => {
   server.use(http.get("/api/v1/filters/lists", () => HttpResponse.json([list()])));
   server.use(...replicaHandlers("https://main.lan"));

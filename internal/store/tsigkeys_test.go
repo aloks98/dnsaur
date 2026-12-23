@@ -39,10 +39,8 @@ func TestTSIGKeyCRUD(t *testing.T) {
 	})
 }
 
-// A zone that names a key depends on it to authenticate its transfers, so
-// the key cannot be deleted out from under it. Enforced here rather than by
-// a schema foreign key — see the 0009 migration for why — which is exactly
-// why it needs a test on both drivers: nothing in the database would stop it.
+// A zone that names a key depends on it to authenticate its transfers, so the key
+// cannot be deleted out from under it.
 func TestDeleteTSIGKeyInUseIsRefused(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, st Store) {
 		ctx := context.Background()
@@ -81,13 +79,9 @@ func TestDeleteTSIGKeyInUseIsRefused(t *testing.T) {
 	})
 }
 
-// A `key:` entry in allow_transfer is the same reference by a different
-// spelling as tsig_key_id, and gets the same treatment: the key it names
-// cannot be deleted out from under it. Key and zone names are made unique per
-// run (testGroupName) rather than the fixed "ns2."/"e412.in" of the design —
-// tsig_keys.name is UNIQUE and postgres here is one database shared across
-// this whole package's test run, so a literal name reused across test
-// functions would collide with itself.
+// A `key:` entry in allow_transfer is the same reference by a different spelling as
+// tsig_key_id, and gets the same treatment: the key it names cannot be deleted out
+// from under it.
 func TestDeleteRefusesAKeyNamedByAllowTransfer(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, st Store) {
 		ctx := context.Background()
@@ -110,9 +104,7 @@ func TestDeleteRefusesAKeyNamedByAllowTransfer(t *testing.T) {
 	})
 }
 
-// The delimiters in the guard are what make it exact. Without them, a key
-// named "ns2." would be found inside "xns2." and "ns2extra." too, and every
-// key merely resembled by an ACL entry would be undeletable.
+// The delimiters in the guard are what make it exact.
 func TestDeleteAllowsAKeyOnlyResembledByAnACLEntry(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, st Store) {
 		ctx := context.Background()
@@ -136,17 +128,9 @@ func TestDeleteAllowsAKeyOnlyResembledByAnACLEntry(t *testing.T) {
 	})
 }
 
-// D3 extended the delete guard from tsig_key_id to key: references in
-// allow_transfer. notify_to is a third reference, and without it deleting a
-// key silently downgrades a signed NOTIFY to an unsigned one that the peer
-// then refuses — a failure that surfaces nowhere near the delete that caused
-// it.
 func TestDeleteTSIGKeyRefusedWhileNotifyToNamesIt(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
-		// Unique per run, for the same reason seedNotifyZone's name is (see
-		// its comment): tsig_keys.name is UNIQUE and postgres is one
-		// database shared across the whole package's test run.
 		name := testGroupName("ns2-xfer") + "."
 		keyID, err := s.TSIGKeys().Create(ctx, TSIGKey{
 			Name: name, Algorithm: "hmac-sha256.", Secret: "c2VjcmV0",
@@ -178,15 +162,10 @@ func TestDeleteTSIGKeyRefusedWhileNotifyToNamesIt(t *testing.T) {
 }
 
 // The guard matches whole names between delimiters, so a key whose name is a
-// substring of another's is not held hostage by it. The same rule aclKeyRef
-// already documents, applied to the second column.
+// substring of another's is not held hostage by it.
 func TestDeleteTSIGKeyNotifyToMatchesWholeNamesOnly(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
-		// base is shared between the short and long names below, the same
-		// way "ns2."/"ns2-xfer." shared "ns2" in the design — see
-		// TestDeleteTSIGKeyRefusedWhileNotifyToNamesIt for why the name
-		// itself is made unique per run.
 		base := testGroupName("ns2")
 		shortName := base + "."
 		longName := base + "-xfer."
@@ -216,12 +195,6 @@ func TestDeleteTSIGKeyNotifyToMatchesWholeNamesOnly(t *testing.T) {
 	})
 }
 
-// TestDeleteRefusesTheDesignatedSyncKey: sync.tsig_key_id names the key every
-// replica's transfers are signed with (§4.1). It is a reference like a zone's
-// tsig_key_id or an ACL entry, spelled in the settings table instead of the
-// zones one, and deleting it would leave every derived secondary on every
-// replica unable to sign — a whole installation's zone transfers, taken out
-// by a delete the UI showed no reason to refuse.
 func TestDeleteRefusesTheDesignatedSyncKey(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, st Store) {
 		ctx := context.Background()

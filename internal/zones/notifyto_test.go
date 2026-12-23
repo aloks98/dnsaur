@@ -68,13 +68,9 @@ func TestParseNotifyTo(t *testing.T) {
 			want: []zones.NotifyTarget{{Host: "10.0.0.2", Port: 53}, {Host: "10.0.0.3", Port: 53}},
 		},
 		{
-			// Skipped rather than rejected, exactly as splitPrimaries and
-			// ParseACL do: a trailing comma names no target, so there is
-			// nothing to be wrong about. Unlike primaries, a list that is
-			// only separators is *valid* here and means notify nobody —
-			// primaries requires at least one entry because a secondary
-			// with none cannot transfer, and a zone with no notify targets
-			// is the ordinary case.
+			// Skipped rather than rejected, exactly as splitPrimaries and ParseACL
+			// do: a trailing comma names no target, so there is nothing to be wrong
+			// about.
 			name: "a trailing comma names no target",
 			in:   "10.0.0.2,",
 			want: []zones.NotifyTarget{{Host: "10.0.0.2", Port: 53}},
@@ -85,16 +81,8 @@ func TestParseNotifyTo(t *testing.T) {
 			want: nil,
 		},
 		{
-			// A comma is *always* the entry separator and can never be part
-			// of a key name, because ParseNotifyTo splits on it before any
-			// entry is parsed. So this is two targets, not one malformed
-			// one — surprising written down, and exactly the property
-			// ParseACL already has.
-			//
-			// It is also why validNotifyKeyName still forbids ',' even
-			// though one can never reach it: the check fails closed rather
-			// than open if this splitting ever changes. acl.go's
-			// validACLKeyName carries the same guard for the same reason.
+			// A comma is *always* the entry separator and can never be part of a key
+			// name, because ParseNotifyTo splits on it before any entry is parsed.
 			name: "a comma separates entries even where a key name looks split",
 			in:   "10.0.0.2 key:ns,2",
 			want: []zones.NotifyTarget{
@@ -133,11 +121,6 @@ func TestParseNotifyToRejects(t *testing.T) {
 		{"port zero", "10.0.0.2:0", "port"},
 		{"port above the range", "10.0.0.2:70000", "port"},
 		{"a non-numeric port", "10.0.0.2:dns", "port"},
-		// These two are the only cases that reach validPrimaryHost. Anything
-		// with an internal space is claimed by the key branch first, so a
-		// multi-word input would exercise that branch instead while still
-		// producing a message containing "host" — passing for the wrong
-		// reason and leaving the host validator with no coverage at all.
 		{"a host with a forbidden character", "a/b", "host"},
 		{"a host with an empty label", "a..b", "host"},
 		// Named for what it actually tests: the token after the host is not
@@ -160,9 +143,6 @@ func TestParseNotifyToRejects(t *testing.T) {
 			if !strings.Contains(err.Error(), tc.contains) {
 				t.Errorf("error %q does not mention %q", err, tc.contains)
 			}
-			// ValidateNotifyTo is ParseNotifyTo's error alone — the two must
-			// never disagree about what is writable, or the API would accept
-			// a value the sender then cannot parse.
 			if zones.ValidateNotifyTo(tc.in) == nil {
 				t.Errorf("ValidateNotifyTo(%q) accepted what ParseNotifyTo rejected", tc.in)
 			}
@@ -170,9 +150,6 @@ func TestParseNotifyToRejects(t *testing.T) {
 	}
 }
 
-// The stored form is FormatNotifyTo's spelling rather than what was typed,
-// which is what lets the tsig_keys delete guard match key:<name> in SQL
-// exactly (see tsigKeyStore.Delete) instead of pattern-matching whitespace.
 func TestFormatNotifyToIsCanonicalAndRoundTrips(t *testing.T) {
 	tests := []struct{ in, want string }{
 		{"", ""},
@@ -194,9 +171,6 @@ func TestFormatNotifyToIsCanonicalAndRoundTrips(t *testing.T) {
 			if got != tc.want {
 				t.Fatalf("FormatNotifyTo = %q, want %q", got, tc.want)
 			}
-			// Canonical means a fixed point: re-parsing and re-formatting the
-			// stored value must not move it, or a PATCH that changed nothing
-			// would still rewrite the column.
 			again, err := zones.ParseNotifyTo(got)
 			if err != nil {
 				t.Fatalf("re-parsing %q failed: %v", got, err)
@@ -208,9 +182,6 @@ func TestFormatNotifyToIsCanonicalAndRoundTrips(t *testing.T) {
 	}
 }
 
-// Addr is the queue's row identity, so it must be stable and must never
-// include the key — re-keying a target keeps its delivery history rather
-// than orphaning it and starting a new row.
 func TestNotifyTargetAddr(t *testing.T) {
 	tests := []struct{ in, want string }{
 		{"10.0.0.2", "10.0.0.2:53"},
@@ -249,10 +220,8 @@ func TestNotifyToKeys(t *testing.T) {
 			[]string{"b.", "a."},
 		},
 		{
-			// Fails closed, mirroring ACLKeys: an unparseable stored value
-			// names no key. Both callers — a write's validation and a key's
-			// usage count — already have their own account of the error, and
-			// this has nothing to add to it.
+			// Fails closed, mirroring ACLKeys: an unparseable stored value names no
+			// key.
 			"an unparseable value names none",
 			"10.0.0.2 key:ns 2",
 			nil,

@@ -11,22 +11,13 @@ import (
 
 const testApex = "e412.in"
 
-// testNow is the instant every Answer call in this file is made at, fixed so
-// a test that says nothing about a zone's transfer state gets the same answer
-// on every run. Only the secondary tests below give it meaning.
 const testNow int64 = 1786000000000
 
-// newZone builds a primary zone for e412.in holding recs, through the same
-// zones.NewZone the resolver's snapshot build uses — so the disabled-record
-// rule these tests rely on is the production one, not a test-local copy.
 func newZone(t *testing.T, recs ...store.ZoneRecord) *zones.Zone {
 	t.Helper()
 	return newZoneWithSOA(t, 900, 900, recs...)
 }
 
-// newZoneWithSOA is newZone with the two TTLs RFC 2308 §5 takes a minimum of
-// set independently: soaTTL is the SOA record's own header TTL, minimum is
-// its MINIMUM rdata field.
 func newZoneWithSOA(t *testing.T, soaTTL, minimum uint32, recs ...store.ZoneRecord) *zones.Zone {
 	t.Helper()
 	z := zones.NewZone(store.Zone{
@@ -57,9 +48,7 @@ func TestAnswerReturnsRecord(t *testing.T) {
 	}
 }
 
-// NODATA: the name exists, the type does not. NOERROR with an empty ANSWER
-// and the SOA in AUTHORITY — the SOA is what lets a resolver cache the
-// absence instead of re-asking on every lookup.
+// NODATA: the name exists, the type does not.
 func TestAnswerNoDataCarriesSOA(t *testing.T) {
 	z := newZone(t, store.ZoneRecord{Name: "bifrost", Type: "A", TTL: 3600, RData: "57.129.69.158", Enabled: true})
 	m := reply("bifrost.e412.in.", dns.TypeAAAA)
@@ -72,9 +61,6 @@ func TestAnswerNoDataCarriesSOA(t *testing.T) {
 	}
 }
 
-// NXDOMAIN, and the reason this milestone exists: before zones this query
-// was forwarded upstream, leaking an internal name and letting a public
-// record shadow an undefined internal one.
 func TestAnswerNXDomainCarriesSOA(t *testing.T) {
 	z := newZone(t, store.ZoneRecord{Name: "bifrost", Type: "A", TTL: 3600, RData: "57.129.69.158", Enabled: true})
 	m := reply("nothere.e412.in.", dns.TypeA)
@@ -99,9 +85,7 @@ func TestWildcardSynthesises(t *testing.T) {
 	}
 }
 
-// RFC 4592 §2.2: a wildcard must not answer for a name that exists with
-// other types. Getting this wrong makes every NODATA under the wildcard
-// silently return the wildcard's address instead.
+// RFC 4592 §2.2: a wildcard must not answer for a name that exists with other types.
 func TestWildcardDoesNotCoverExistingName(t *testing.T) {
 	z := newZone(t,
 		store.ZoneRecord{Name: "*", Type: "A", TTL: 3600, RData: "192.168.150.28", Enabled: true},
@@ -137,14 +121,10 @@ func TestDelegationReturnsReferral(t *testing.T) {
 	}
 }
 
-// RFC 2308 §5: the negative answer's TTL is min(SOA.MINIMUM, the SOA
-// record's own TTL). That number is how long every resolver on the network
-// caches the absence, so taking the larger of the two would keep a
-// newly-added record invisible for as long as the larger one.
+// RFC 2308 §5: the negative answer's TTL is min(SOA.MINIMUM, the SOA record's own
+// TTL).
 func TestNegativeTTLIsMinOfMinimumAndSOATTL(t *testing.T) {
 	// SOA record TTL 300, MINIMUM 900 — the negative TTL must be 300.
-	// This test is the reason soa_ttl exists: with one column the two can
-	// never differ and the min() is untestable.
 	z := newZoneWithSOA(t, 300, 900)
 	m := reply("nothere.e412.in.", dns.TypeA)
 	z.Answer(m, "nothere.e412.in", dns.TypeA, testNow)
@@ -153,9 +133,6 @@ func TestNegativeTTLIsMinOfMinimumAndSOATTL(t *testing.T) {
 	}
 }
 
-// The other direction of the same rule: whichever of the two is smaller
-// wins, so a test that only ever set the SOA's TTL lower would also pass an
-// implementation that just returned SOATTL.
 func TestNegativeTTLTakesMinimumWhenItIsSmaller(t *testing.T) {
 	z := newZoneWithSOA(t, 900, 60)
 	m := reply("nothere.e412.in.", dns.TypeA)
@@ -169,8 +146,6 @@ func TestNegativeTTLTakesMinimumWhenItIsSmaller(t *testing.T) {
 }
 
 // RFC 4592 §2.1.1: an asterisk is a wildcard only as the leftmost label.
-// "a.*.e412.in" is an ordinary name that happens to contain an asterisk —
-// it answers for itself and synthesises for nothing.
 func TestNonLeftmostAsteriskIsALiteralName(t *testing.T) {
 	z := newZone(t, store.ZoneRecord{Name: "a.*", Type: "A", TTL: 3600, RData: "10.0.0.7", Enabled: true})
 
@@ -179,9 +154,6 @@ func TestNonLeftmostAsteriskIsALiteralName(t *testing.T) {
 	if len(m.Answer) != 0 {
 		t.Errorf("answers = %v; a non-leftmost asterisk must not match anything", m.Answer)
 	}
-	// NODATA rather than NXDOMAIN, and not because anything synthesised:
-	// "a.*" puts something below "*.e412.in", which makes that name exist as
-	// an empty non-terminal — see TestWildcardThatIsOnlyAnEmptyNonTerminalIsNoData.
 	if m.Rcode != dns.RcodeSuccess {
 		t.Errorf("rcode = %d, want NOERROR", m.Rcode)
 	}
@@ -193,11 +165,7 @@ func TestNonLeftmostAsteriskIsALiteralName(t *testing.T) {
 	}
 }
 
-// RFC 8020: NXDOMAIN means this name and everything below it is absent. So
-// a name that only exists because something below it does — an empty
-// non-terminal — is NODATA, never NXDOMAIN. Answering NXDOMAIN here tells
-// every RFC 8020 resolver to stop asking for the names below it too, which
-// takes out the record that does exist.
+// RFC 8020: NXDOMAIN means this name and everything below it is absent.
 func TestEmptyNonTerminalIsNoDataNotNXDomain(t *testing.T) {
 	z := newZone(t, store.ZoneRecord{Name: "host.sub", Type: "A", TTL: 3600, RData: "10.0.0.9", Enabled: true})
 	m := reply("sub.e412.in.", dns.TypeA)
@@ -210,11 +178,6 @@ func TestEmptyNonTerminalIsNoDataNotNXDomain(t *testing.T) {
 	}
 }
 
-// RFC 4592 §3.3.1: synthesis comes from "*." + the closest encloser, not
-// from any wildcard further up. sub.e412.in exists (as an empty
-// non-terminal), so it is the closest encloser for x.sub.e412.in and
-// *.e412.in is out of reach — wildcards do not match across a name that
-// exists.
 func TestWildcardDoesNotReachAcrossACloserEncloser(t *testing.T) {
 	z := newZone(t,
 		store.ZoneRecord{Name: "*", Type: "A", TTL: 3600, RData: "192.168.150.28", Enabled: true},
@@ -227,9 +190,6 @@ func TestWildcardDoesNotReachAcrossACloserEncloser(t *testing.T) {
 	}
 }
 
-// A wildcard makes the queried name exist, so a query for a type it does not
-// hold is NODATA — not NXDOMAIN, and not a fall-through to a wildcard higher
-// up.
 func TestWildcardMatchWithWrongTypeIsNoData(t *testing.T) {
 	z := newZone(t, store.ZoneRecord{Name: "*.nexus", Type: "A", TTL: 3600, RData: "192.168.160.200", Enabled: true})
 	m := reply("git.nexus.e412.in.", dns.TypeTXT)
@@ -242,10 +202,8 @@ func TestWildcardMatchWithWrongTypeIsNoData(t *testing.T) {
 	}
 }
 
-// RFC 1034 §3.6.2: a CNAME is the name's only data, so a query for another
-// type follows it. An in-zone target is resolved here and appended, because
-// sending back a CNAME whose answer we are holding costs the client a whole
-// extra round trip.
+// RFC 1034 §3.6.2: a CNAME is the name's only data, so a query for another type
+// follows it.
 func TestCNAMEIsFollowedInZone(t *testing.T) {
 	z := newZone(t,
 		store.ZoneRecord{Name: "www", Type: "CNAME", TTL: 3600, RData: "bifrost.e412.in.", Enabled: true},
@@ -307,9 +265,7 @@ func TestCNAMEQueriedDirectlyIsNotFollowed(t *testing.T) {
 	}
 }
 
-// A CNAME chain that points back at itself must terminate. Without a bound
-// the chase recurses until the process dies, which is a remote crash
-// triggered by one bad record.
+// A CNAME chain that points back at itself must terminate.
 func TestCNAMELoopTerminates(t *testing.T) {
 	z := newZone(t,
 		store.ZoneRecord{Name: "a", Type: "CNAME", TTL: 60, RData: "b.e412.in.", Enabled: true},
@@ -322,10 +278,8 @@ func TestCNAMELoopTerminates(t *testing.T) {
 	}
 }
 
-// Glue is the point of a referral: without an address for the nameserver
-// the client has just been told to ask, it cannot make progress. Only
-// in-zone addresses go in — an address for a nameserver named outside this
-// zone is not ours to vouch for.
+// Glue is the point of a referral: without an address for the nameserver the client
+// has just been told to ask, it cannot make progress.
 func TestReferralCarriesInZoneGlueOnly(t *testing.T) {
 	z := newZone(t,
 		store.ZoneRecord{Name: "sub", Type: "NS", TTL: 3600, RData: "ns1.sub.e412.in.", Enabled: true},
@@ -348,25 +302,10 @@ func TestReferralCarriesInZoneGlueOnly(t *testing.T) {
 	}
 }
 
-// An apex NS answer carries the addresses of its own in-zone nameservers,
-// the way ns1.google.com does for google.com. This is not the referral path
-// — the apex is this zone's authority, not a cut — but the additional
-// section serves the same purpose (RFC 1035 §3.3.11): a client handed a
-// nameserver's name and no address has to go find one, and a stub zone
-// fetching this NS set cannot go find one, because resolving an in-zone
-// nameserver would route straight back into the zone it is trying to reach.
-//
-// The out-of-zone half is the same rule the referral obeys: an address for
-// a nameserver named outside this zone is not ours to vouch for. A real
-// master behaves exactly this way — a.iana-servers.net returns no
-// additional section for example.com, whose nameservers are all out-of-zone.
+// An apex NS answer carries the addresses of its own in-zone nameservers, the way
+// ns1.google.com does for google.com.
 func TestApexNSAnswerCarriesInZoneGlueOnly(t *testing.T) {
-	// TWO nameservers, and the second is what makes the loop and the dedup
-	// testable. With one, an implementation that handles only the first
-	// nameserver and drops the dedup entirely passes the whole repository —
-	// and a one-nameserver zone is the case that never occurs in practice.
-	// NS1 in different case is stored verbatim and must not produce a second
-	// copy of ns1's addresses: DNS compares names case-insensitively.
+	// TWO nameservers, and the second is what makes the loop and the dedup testable.
 	z := newZone(t,
 		store.ZoneRecord{Name: "@", Type: "NS", TTL: 3600, RData: "ns1.e412.in.", Enabled: true},
 		store.ZoneRecord{Name: "@", Type: "NS", TTL: 3600, RData: "ns2.e412.in.", Enabled: true},
@@ -404,17 +343,6 @@ func TestApexNSAnswerCarriesInZoneGlueOnly(t *testing.T) {
 		t.Errorf("ADDITIONAL = %v, want exactly one A/AAAA per in-zone nameserver", m.Extra)
 	}
 
-	// Out-of-zone nameserver, and the fixture is deliberately hostile: this
-	// zone holds a record *named* "ns1.other.test", which is the name
-	// ns1.other.test.e412.in. — a different name that relativises to the
-	// same string the out-of-zone target does, because RelName leaves a name
-	// it cannot strip the apex from unchanged.
-	//
-	// Without glue's ownership check that record's address is attached as
-	// glue for ns1.other.test., asserting an address for a name this zone
-	// does not own. A plain out-of-zone fixture cannot catch that: the
-	// relative lookup finds nothing either way, so the assertion passes
-	// whether the check is there or not.
 	out := newZone(t,
 		store.ZoneRecord{Name: "@", Type: "NS", TTL: 3600, RData: "ns1.other.test.", Enabled: true},
 		store.ZoneRecord{Name: "ns1.other.test", Type: "A", TTL: 3600, RData: "10.0.0.66", Enabled: true},
@@ -426,9 +354,7 @@ func TestApexNSAnswerCarriesInZoneGlueOnly(t *testing.T) {
 	}
 }
 
-// The cut wins over anything stored below it. Records under a delegated
-// name are the child's to serve; answering them from here would hand out
-// data the child may have replaced.
+// The cut wins over anything stored below it.
 func TestDelegationWinsOverRecordsBelowTheCut(t *testing.T) {
 	z := newZone(t,
 		store.ZoneRecord{Name: "sub", Type: "NS", TTL: 3600, RData: "ns1.other.test.", Enabled: true},
@@ -441,9 +367,7 @@ func TestDelegationWinsOverRecordsBelowTheCut(t *testing.T) {
 	}
 }
 
-// NS at the apex is this zone's own authority (RFC 2181 §10.1), not a zone
-// cut. Treating it as one would turn every miss in the zone into a referral
-// to ourselves.
+// NS at the apex is this zone's own authority (RFC 2181 §10.1), not a zone cut.
 func TestApexNSIsNotADelegation(t *testing.T) {
 	z := newZone(t, store.ZoneRecord{Name: "@", Type: "NS", TTL: 3600, RData: "ns1.e412.in.", Enabled: true})
 	m := reply("nothere.e412.in.", dns.TypeA)
@@ -453,10 +377,6 @@ func TestApexNSIsNotADelegation(t *testing.T) {
 	}
 }
 
-// The SOA lives on the zones row rather than in zone_records, so it has to
-// be served from there — otherwise `dig SOA e412.in` is NODATA for a zone
-// that plainly has one, and Milestone D's transfers have nothing to start
-// from.
 func TestApexSOAIsAnswered(t *testing.T) {
 	z := newZone(t, store.ZoneRecord{Name: "bifrost", Type: "A", TTL: 3600, RData: "57.129.69.158", Enabled: true})
 	m := reply("e412.in.", dns.TypeSOA)
@@ -498,10 +418,6 @@ func TestAnswerIsCaseInsensitive(t *testing.T) {
 	}
 }
 
-// A forwarder zone names somewhere else to ask rather than holding data, so
-// it reports that it did not answer and leaves the message for the rest of
-// the pipeline. Milestone D gives it its behaviour; until then it must not
-// silently NXDOMAIN every name under the suffix.
 func TestForwarderZoneDoesNotAnswer(t *testing.T) {
 	z := newZone(t)
 	z.Type = "forwarder"
@@ -514,9 +430,7 @@ func TestForwarderZoneDoesNotAnswer(t *testing.T) {
 	}
 }
 
-// A row whose rdata does not parse cannot be served. It reads as absent
-// rather than taking the rest of the RRset down with it — writes go through
-// the same dns.NewRR, so a row like this arrived around the API.
+// A row whose rdata does not parse cannot be served.
 func TestUnparseableRDataReadsAsAbsent(t *testing.T) {
 	z := newZone(t,
 		store.ZoneRecord{Name: "bifrost", Type: "A", TTL: 3600, RData: "not-an-ip", Enabled: true},
@@ -529,10 +443,6 @@ func TestUnparseableRDataReadsAsAbsent(t *testing.T) {
 	}
 }
 
-// newSecondary builds a secondary zone with the two timestamps that decide
-// whether it may answer at all: refreshedAt is when a transfer last landed
-// (0 = never), expiresAt the deadline past which its data can no longer be
-// confirmed (0 = no deadline recorded yet).
 func newSecondary(t *testing.T, refreshedAt, expiresAt int64, recs ...store.ZoneRecord) *zones.Zone {
 	t.Helper()
 	z := zones.NewZone(store.Zone{
@@ -545,13 +455,8 @@ func newSecondary(t *testing.T, refreshedAt, expiresAt int64, recs ...store.Zone
 	return &z
 }
 
-// A secondary that has never transferred holds nothing, and "nothing" must
-// not be spoken as authority. Answering NXDOMAIN + SOA here is a claim that
-// every name under the apex does not exist — RFC 8020 makes that a claim
-// about the whole subtree — so the moment such a zone is created it would
-// black-hole its own suffix for every resolver that believed it. It is also
-// not a fall-through: forwarding would leak an internal name upstream and
-// let a public record shadow it, which is the leak zones exist to close.
+// A secondary that has never transferred holds nothing, and "nothing" must not be
+// spoken as authority.
 func TestSecondaryThatHasNeverTransferredServesNothing(t *testing.T) {
 	z := newSecondary(t, 0, 0)
 	m := reply("bifrost.e412.in.", dns.TypeA)
@@ -569,9 +474,6 @@ func TestSecondaryThatHasNeverTransferredServesNothing(t *testing.T) {
 	}
 }
 
-// RFC 1034 §4.3.5: past the SOA expire a secondary can no longer confirm its
-// data is current, and serving it anyway is worse than serving none because
-// the resolver asking has no way to tell.
 func TestSecondaryPastItsExpiryServesNothing(t *testing.T) {
 	rec := store.ZoneRecord{Name: "bifrost", Type: "A", TTL: 3600, RData: "57.129.69.158", Enabled: true}
 	z := newSecondary(t, testNow-1000, testNow-1, rec)
@@ -595,9 +497,6 @@ func TestSecondaryThatHasTransferredAnswersFromItsRecords(t *testing.T) {
 	if m.Rcode != dns.RcodeSuccess || len(m.Answer) != 1 || !m.Authoritative {
 		t.Fatalf("rcode=%d answers=%d aa=%v; want NOERROR/1/true", m.Rcode, len(m.Answer), m.Authoritative)
 	}
-	// And a name it does not hold is an authoritative NXDOMAIN, exactly as
-	// it would be from a primary — the denial is only wrong when the zone
-	// has no confirmed data behind it.
 	nx := reply("nothere.e412.in.", dns.TypeA)
 	z.Answer(nx, "nothere.e412.in", dns.TypeA, testNow)
 	if nx.Rcode != dns.RcodeNameError || len(nx.Ns) != 1 {
@@ -605,10 +504,6 @@ func TestSecondaryThatHasTransferredAnswersFromItsRecords(t *testing.T) {
 	}
 }
 
-// A secondary with a deadline it has not reached is serving; the expiry
-// comparison must not be an off-by-one that retires a zone a millisecond
-// early, nor a `!= 0` test that retires every zone Task 3 has not yet
-// stamped a deadline onto.
 func TestSecondaryExpiryBoundary(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -631,11 +526,8 @@ func TestSecondaryExpiryBoundary(t *testing.T) {
 	}
 }
 
-// RFC 1035 §5.1 escaping makes `foo\.e412.in.` a two-label name — a child of
-// "in", not of "e412.in" — but a byte-suffix test reads it as ours. Chasing
-// it re-entered the zone with the relative name `foo\` and answered NXDOMAIN
-// carrying this zone's SOA for a name this zone does not hold, which every
-// RFC 8020 resolver caches as "and nothing below it either".
+// RFC 1035 §5.1 escaping makes `foo\.e412.in.` a two-label name — a child of "in",
+// not of "e412.in" — but a byte-suffix test reads it as ours.
 func TestCNAMEToAnEscapedNameIsOutOfZone(t *testing.T) {
 	z := newZone(t, store.ZoneRecord{Name: "git", Type: "CNAME", TTL: 300, RData: `foo\.e412.in.`, Enabled: true})
 	m := reply("git.e412.in.", dns.TypeA)
@@ -651,11 +543,8 @@ func TestCNAMEToAnEscapedNameIsOutOfZone(t *testing.T) {
 	}
 }
 
-// RFC 4592 §2.2.3: a wildcard that owns no records but has something below
-// it is an empty non-terminal like any other, so the source of synthesis
-// *exists*. RFC 1034 §4.3.2 step 3(c) then matches no RRs at it and the
-// answer is NODATA — answering NXDOMAIN would be a claim (RFC 8020) that
-// nothing under this zone exists, made by a zone that holds a record.
+// RFC 4592 §2.2.3: a wildcard that owns no records but has something below it is an
+// empty non-terminal like any other, so the source of synthesis *exists*.
 func TestWildcardThatIsOnlyAnEmptyNonTerminalIsNoData(t *testing.T) {
 	z := newZone(t, store.ZoneRecord{Name: "a.*", Type: "A", TTL: 3600, RData: "10.0.0.7", Enabled: true})
 	m := reply("foo.e412.in.", dns.TypeA)

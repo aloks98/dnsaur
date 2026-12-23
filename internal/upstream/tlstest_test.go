@@ -13,14 +13,6 @@ import (
 	"github.com/miekg/dns"
 )
 
-// recordingListener counts accepted connections and keeps them, which is
-// how the pooling tests tell connection reuse from re-dialing, and how the
-// stale-connection test closes the server's side deterministically instead
-// of waiting for an idle timeout.
-//
-// It also reports, on peerGone, every connection whose client end went away:
-// that is the only way to observe from outside the process that Close really
-// released a pooled socket, rather than merely forgetting about it.
 type recordingListener struct {
 	net.Listener
 	mu       sync.Mutex
@@ -42,9 +34,7 @@ func (l *recordingListener) Accept() (net.Conn, error) {
 	return w, nil
 }
 
-// watchedConn is the server's end of one accepted connection. It signals
-// once, on peerGone, the first time a read ends -- which for a healthy DoT
-// connection means the client closed it.
+// watchedConn is the server's end of one accepted connection.
 type watchedConn struct {
 	net.Conn
 	once sync.Once
@@ -102,9 +92,8 @@ func startDoT(t *testing.T, cert tls.Certificate, h dns.HandlerFunc) (string, *r
 	return base.Addr().String(), ln
 }
 
-// answerA is not defined here: internal/upstream/forwarder_test.go already
-// has one, with roughly twenty call sites in the same package. The DoT
-// tests below use that existing helper as-is.
+// answerA is not defined here: internal/upstream/forwarder_test.go already has one,
+// with roughly twenty call sites in the same package.
 
 // dohRecord is what the test DoH server saw, so a test can assert on the
 // wire rather than on the exchanger's own account of itself.

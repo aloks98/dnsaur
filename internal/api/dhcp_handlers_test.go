@@ -18,19 +18,6 @@ import (
 	"github.com/aloks98/dnsaur/internal/store"
 )
 
-// The DHCP handlers are exercised against a real *dhcp.Manager talking to a
-// real unix socket (internal/dhcp/keatest), not a stand-in for the manager:
-// the two facts these routes turn on — a write is answered 201 even when the
-// engine refuses the config it produced, and the lease table is what the
-// engine last handed over — are both properties of that seam, and a mock of
-// the manager would be free to have either of them the other way round.
-//
-// The store is the real one too, so the validators of §4.3 and §4.4 run
-// against rows that were actually written.
-
-// keaFake is a fake kea-dhcp4 on a unix socket: it answers the five commands
-// the manager sends, records every config-set it was given, and can be told
-// to refuse the next one the way an engine missing a hook library does.
 type keaFake struct {
 	srv *keatest.Server
 
@@ -117,9 +104,7 @@ func (f *keaFake) refuseWith(text string) {
 }
 
 // storeInputs is the dhcp.Inputs the App implements for real: the scopes and
-// reservations as stored, plus the local facts a render needs. The DNS list
-// is a literal address so no test here depends on which interfaces the
-// machine running it happens to have.
+// reservations as stored, plus the local facts a render needs.
 type storeInputs struct {
 	st     store.Store
 	socket string
@@ -145,14 +130,10 @@ func (i storeInputs) RenderInput(ctx context.Context) (dhcp.RenderInput, error) 
 	}, nil
 }
 
-// Rendered is the App's half that publishes the HA pair and records what
-// the engine accepted. Nothing here asserts on either, so this is the
-// method's whole implementation.
+// Rendered is the App's half that publishes the HA pair and records what the engine
+// accepted.
 func (i storeInputs) Rendered(context.Context, dhcp.RenderInput, error) {}
 
-// dhcpServer is testServer with an engine behind it: a manager wired to the
-// fake, already discovered and rendered once, so a test asserts on what the
-// engine was sent rather than on whether it was reachable.
 func dhcpServer(t *testing.T) (*Server, store.Store, *keaFake) {
 	t.Helper()
 	fake := newKeaFake(t)
@@ -163,9 +144,6 @@ func dhcpServer(t *testing.T) (*Server, store.Store, *keaFake) {
 			storeInputs{st: d.Store, socket: fake.srv.Socket()}, d.Store.Settings(),
 			slog.New(slog.NewTextHandler(io.Discard, nil)))
 	})
-	// Start, not just Apply: it is the sequence a real box goes through, and
-	// it leaves the manager knowing the engine's version and hook directory
-	// — which is what decides the control-socket spelling it renders.
 	if err := srv.deps.DHCP.Start(t.Context()); err != nil {
 		t.Fatalf("starting the dhcp manager: %v", err)
 	}
@@ -185,10 +163,6 @@ func mustJSON[T any](t *testing.T, w interface{ String() string }) T {
 const probeScope = `{"name":"lan","cidr":"192.168.1.0/24","pools":[{"start":"192.168.1.100",` +
 	`"end":"192.168.1.200"}],"gateway":"192.168.1.1","enabled":true}`
 
-// TestDHCPStatusDisabledWithoutASocket is §10's first row: kea_socket empty
-// means nothing DHCP runs. The status route still answers — "is DHCP running
-// here" is what it is for — and every other route says the resource is not
-// there, rather than 503, which would promise it is coming back.
 func TestDHCPStatusDisabledWithoutASocket(t *testing.T) {
 	srv, s, _ := testServer(t)
 	h := srv.Handler()
@@ -238,10 +212,6 @@ func TestDHCPStatusDisabledWithoutASocket(t *testing.T) {
 	}
 }
 
-// TestDHCPScopeWritesReachTheEngine: every write to synced DHCP config is
-// followed by one config-set, which is §5.1's "on every change". Without it
-// an operator edits a pool, sees it saved, and the engine goes on handing out
-// of the old one until something unrelated re-renders.
 func TestDHCPScopeWritesReachTheEngine(t *testing.T) {
 	srv, s, fake := dhcpServer(t)
 	h := srv.Handler()
@@ -282,9 +252,6 @@ func TestDHCPScopeWritesReachTheEngine(t *testing.T) {
 	}
 }
 
-// TestDHCPScopeRefusals pins the three answers §4.3's rules get: the
-// validator's own message with 400, the overlap sentinel with 400 (it is a
-// rule about a set of rows, not a failure), and the unique name with 409.
 func TestDHCPScopeRefusals(t *testing.T) {
 	srv, s, _ := dhcpServer(t)
 	h := srv.Handler()
@@ -319,19 +286,11 @@ func TestDHCPScopeRefusals(t *testing.T) {
 	}
 }
 
-// TestDHCPScopeRefusesUnknownFields: a body's key is either a column or a
-// typo, and a typo that is accepted is a pool an operator believes they set.
-// store.Scope's own UnmarshalJSON is what makes DisallowUnknownFields inert
-// — encoding/json hands the whole object to it and never looks at the keys —
-// so both handlers decode through an alias that drops the method first.
 func TestDHCPScopeRefusesUnknownFields(t *testing.T) {
 	srv, s, _ := dhcpServer(t)
 	h := srv.Handler()
 	cookie := login(t, srv, s)
 
-	// Valid in every other respect, so the only thing that can produce a 400
-	// is the key nobody knows — a body the validator would refuse anyway
-	// would pass this test with the strictness gone.
 	w := doReq(t, h, "POST", "/api/v1/dhcp/scopes",
 		`{"name":"typo","cidr":"10.3.0.0/24","pools":[{"start":"10.3.0.10","end":"10.3.0.20"}],"poolstart":"10.3.0.11"}`, cookie)
 	if w.Code != http.StatusBadRequest {
@@ -360,12 +319,6 @@ func TestDHCPScopeRefusesUnknownFields(t *testing.T) {
 	}
 }
 
-// TestDHCPScopePatchKeepsMatchClientID: match_client_id is the one field
-// whose column default (true) and Go zero value (false) disagree, so the
-// store's decode reads an absent key as true. That is right for a create and
-// wrong for a merge — a scope of cloned VMs with client-id matching
-// deliberately off would have it turned back on by the row's enable toggle,
-// with nothing anywhere saying so.
 func TestDHCPScopePatchKeepsMatchClientID(t *testing.T) {
 	srv, s, _ := dhcpServer(t)
 	h := srv.Handler()
@@ -398,11 +351,6 @@ func TestDHCPScopePatchKeepsMatchClientID(t *testing.T) {
 	}
 }
 
-// TestDHCPScopePatchRefusesAStrandedReservation: renumbering a scope is what
-// puts its own reservations outside it, and the renderer refuses the whole
-// configuration for one of them — every other scope included, behind a
-// message about an address nobody can find. The edit is refused instead,
-// naming the reservation.
 func TestDHCPScopePatchRefusesAStrandedReservation(t *testing.T) {
 	srv, s, _ := dhcpServer(t)
 	h := srv.Handler()
@@ -437,9 +385,6 @@ func TestDHCPScopePatchRefusesAStrandedReservation(t *testing.T) {
 	}
 }
 
-// TestDHCPReservationRules pins §4.4's answers: a parent that is not there is
-// 404, a rule about this row is 400 with the validator's words, and a
-// collision with another row in the same scope is 409.
 func TestDHCPReservationRules(t *testing.T) {
 	srv, s, _ := dhcpServer(t)
 	h := srv.Handler()
@@ -508,9 +453,6 @@ func TestDHCPReservationRules(t *testing.T) {
 	}
 }
 
-// TestReserveFromALease is the Leases page's per-row Reserve: the row is
-// already on screen, so the button sends no body and the reservation is
-// built from the lease table entry.
 func TestReserveFromALease(t *testing.T) {
 	srv, s, fake := dhcpServer(t)
 	h := srv.Handler()
@@ -581,11 +523,6 @@ func TestReserveFromALease(t *testing.T) {
 	}
 }
 
-// TestDHCPStatusCarriesTheHAPeer: the Scopes page's status line is "Engine
-// <version> · hot-standby with <peer> · <state>", and the peer is the name
-// the engine that is talking to the partner reports for it — not a name
-// dnsaur re-derives from the pair it rendered, which would say who it meant
-// to be talking to.
 func TestDHCPStatusCarriesTheHAPeer(t *testing.T) {
 	srv, s, fake := dhcpServer(t)
 	h := srv.Handler()
@@ -620,8 +557,6 @@ func TestDHCPStatusCarriesTheHAPeer(t *testing.T) {
 	}
 }
 
-// TestReleaseALease: the release goes to the engine, not to the store, which
-// is why it is the one DHCP write a replica may make.
 func TestReleaseALease(t *testing.T) {
 	srv, s, fake := dhcpServer(t)
 	h := srv.Handler()
@@ -635,9 +570,6 @@ func TestReleaseALease(t *testing.T) {
 	if w := doReq(t, h, "DELETE", "/api/v1/dhcp/leases/192.168.1.120", "", cookie); w.Code != http.StatusNoContent {
 		t.Fatalf("release = %d %s, want 204", w.Code, strings.TrimSpace(w.Body.String()))
 	}
-	// Gone from the table at once, not at the next poll: the page reads the
-	// table, and a row that outlives its own Release by an interval reads as
-	// a button that did nothing.
 	if rows := mustJSON[[]leaseRow](t, doReq(t, h, "GET", "/api/v1/dhcp/leases", "", cookie).Body); len(rows) != 0 {
 		t.Fatalf("the table still holds %+v immediately after the release", rows)
 	}
@@ -661,11 +593,6 @@ func TestReleaseALease(t *testing.T) {
 	}
 }
 
-// TestAWriteIsSavedEvenWhenTheEngineRefuses is §5.1's rule, and the reason
-// the render is never the write's answer: a config Kea will not take leaves
-// the row stored and the engine on its previous configuration. Answering the
-// caller 5xx would say the scope was not saved, which is false — and the
-// operator would have no row to fix.
 func TestAWriteIsSavedEvenWhenTheEngineRefuses(t *testing.T) {
 	srv, s, fake := dhcpServer(t)
 	h := srv.Handler()
@@ -687,9 +614,6 @@ func TestAWriteIsSavedEvenWhenTheEngineRefuses(t *testing.T) {
 		t.Fatalf("status scopes = %+v, want the one scope with its pool size", status.Scopes)
 	}
 
-	// "Apply again" is what re-sends it once the operator has fixed the box,
-	// and it answers with the state that render left behind rather than the
-	// one before it.
 	fake.refuseWith("")
 	w := doReq(t, h, "POST", "/api/v1/dhcp/apply", "", cookie)
 	if w.Code != http.StatusOK {
@@ -700,9 +624,6 @@ func TestAWriteIsSavedEvenWhenTheEngineRefuses(t *testing.T) {
 	}
 }
 
-// TestDHCPClassRoutes is §5's class half: CRUD that re-renders like a scope
-// write, a pool naming a class that is not there refused as 422 naming the
-// pool, and a class a pool still names kept, with the store's own words.
 func TestDHCPClassRoutes(t *testing.T) {
 	srv, s, fake := dhcpServer(t)
 	h := srv.Handler()
@@ -818,8 +739,6 @@ func TestDHCPScopeCreateReturnsStoredPools(t *testing.T) {
 	}
 }
 
-// TestDHCPClassCreateAnswersTheStoredRow: the 201 is what a GET would return,
-// the name trimmed and a mac: matcher lower-cased, not the body echoed.
 func TestDHCPClassCreateAnswersTheStoredRow(t *testing.T) {
 	srv, s, _ := dhcpServer(t)
 	h := srv.Handler()
@@ -835,9 +754,6 @@ func TestDHCPClassCreateAnswersTheStoredRow(t *testing.T) {
 	}
 }
 
-// racingClasses is the real DHCP store with a write slipped in after the
-// first Classes() read: another request's class landing between the
-// handler's validation and its insert. Timing, not a fake.
 type racingClasses struct {
 	store.DHCPStore
 	race  func()
@@ -859,9 +775,6 @@ type racingStore struct {
 
 func (r *racingStore) DHCP() store.DHCPStore { return r.dhcp }
 
-// TestDHCPClassNameRaceIs409: a case-insensitive twin the validator could
-// not see is refused by the schema (migration 0017), and the API answers
-// 409 through storeErrDup rather than 503.
 func TestDHCPClassNameRaceIs409(t *testing.T) {
 	fake := newKeaFake(t)
 	srv, st, _ := testServer(t, func(d *Deps) {
@@ -884,10 +797,6 @@ func TestDHCPClassNameRaceIs409(t *testing.T) {
 	}
 }
 
-// TestDHCPPatchReplacesListsWhole: encoding/json decodes an array into the
-// existing slice's elements in place, so a merge that decoded straight onto
-// the stored row would keep whatever the body's elements leave out — a pool
-// sent without class_id would stay the class's.
 func TestDHCPPatchReplacesListsWhole(t *testing.T) {
 	srv, s, _ := dhcpServer(t)
 	h := srv.Handler()

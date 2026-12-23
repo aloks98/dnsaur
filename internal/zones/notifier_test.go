@@ -117,9 +117,6 @@ func (f *notifierFixture) setSerial(t *testing.T, serial uint32) {
 	}
 }
 
-// The pass creates rows for targets that have none and removes rows whose
-// target has left the list, so nothing has to hook zone PATCH and a
-// hand-edited notify_to converges on the next pass.
 func TestNotifierPassReconcilesRows(t *testing.T) {
 	f := newNotifierFixture(t, "10.0.0.2:53, 10.0.0.3:53", 10)
 	f.pass(t)
@@ -143,9 +140,6 @@ func TestNotifierPassReconcilesRows(t *testing.T) {
 	}
 }
 
-// A new target is told at the current serial, because notified_at == 0 is
-// "never told" — adding a secondary tells it rather than leaving it silent
-// until the next unrelated edit.
 func TestNotifierTellsANewTargetAtTheCurrentSerial(t *testing.T) {
 	f := newNotifierFixture(t, "10.0.0.2:53", 47)
 	f.pass(t)
@@ -171,10 +165,8 @@ func TestNotifierIsQuietWhenNothingChanged(t *testing.T) {
 	}
 }
 
-// The trigger is serial detection, so a serial bumped by *any* path — here,
-// written straight to the store with no notifier call at all — is picked up.
-// This is the property that makes a forgotten call site a delay rather than
-// a lost notify.
+// The trigger is serial detection, so a serial bumped by *any* path — here, written
+// straight to the store with no notifier call at all — is picked up.
 func TestNotifierNoticesASerialBumpNobodyAnnounced(t *testing.T) {
 	f := newNotifierFixture(t, "10.0.0.2:53", 47)
 	f.pass(t)
@@ -221,9 +213,6 @@ func TestNotifierRetriesThenRestsWithinARound(t *testing.T) {
 	}
 }
 
-// Giving up is per round, not per target: the next serial bump resets the
-// count and tries again, so a secondary that was down for an hour is retried
-// the moment there is news, with no operator action.
 func TestNotifierGiveUpResetsOnTheNextSerial(t *testing.T) {
 	f := newNotifierFixture(t, "10.0.0.2:53", 47)
 	f.sender.err = errors.New("i/o timeout")
@@ -279,11 +268,6 @@ func TestNotifierFailsClosedOnAnUnparseableList(t *testing.T) {
 	}
 }
 
-// A secondary that has never transferred, or whose data has expired, is the
-// disabled zone's twin: Zone.Serving says it may not answer, and its own
-// TransferServer refuses the AXFR its NOTIFY would invite. A freshly created
-// secondary sits at the placeholder soa_serial 1, so without this it notifies
-// every target the moment it is created and invites a transfer that SERVFAILs.
 func TestNotifierSkipsAZoneThatIsNotServing(t *testing.T) {
 	ctx := context.Background()
 	f := newNotifierFixture(t, "10.0.0.2:53", 1)
@@ -328,15 +312,9 @@ func TestNotifierSkipsAZoneThatIsNotServing(t *testing.T) {
 	}
 }
 
-// A disabled zone answers nothing (Zone.Serving), so its own NOTIFY would
-// invite a transfer this server would REFUSE — handing a third party's
-// secondary a retry loop. The mirror of refresh.go's disabled-zone skip.
-//
-// The rows are left in place rather than deleted, which is what re-enabling
-// proves: it delivers exactly the one round of news that piled up while the
-// zone was down, not a blast repeated on every pass after — because
-// pending-ness is still derived from the same serial comparison it always
-// is, against history that was never disturbed.
+// A disabled zone answers nothing (Zone.Serving), so its own NOTIFY would invite a
+// transfer this server would REFUSE — handing a third party's secondary a retry
+// loop.
 func TestNotifierSkipsDisabledZones(t *testing.T) {
 	f := newNotifierFixture(t, "10.0.0.2:53", 47)
 	f.pass(t)
@@ -381,11 +359,6 @@ func TestNotifierSkipsDisabledZones(t *testing.T) {
 	}
 }
 
-// A send that fails writes last_error to the row, but that is not the same
-// as being seen: without a log line, the failure is visible only to someone
-// who goes looking at that one row. refresh.go's failures get exactly this
-// treatment, for the reason its own comment gives — an outage needs a
-// beginning in the log.
 func TestNotifierLogsAFailedSend(t *testing.T) {
 	f := newNotifierFixture(t, "10.0.0.2:53", 47)
 	f.sender.err = errors.New("i/o timeout")
@@ -422,12 +395,6 @@ func TestWakeIsNonBlockingAndCoalesces(t *testing.T) {
 	}
 }
 
-// RFC 1996 §3.6/§4.8, exercised end to end through NewNotifier's real
-// default Sender (notifysend.go's udpSender) rather than fakeSender: a
-// response ends the round whatever its rcode, so a REFUSED target is
-// recorded — attempts jumps straight to MaxNotifyAttempts and last_error
-// names the rcode — and is not retried on the following pass, exactly as
-// maybeSend's ErrNotifyDelivered branch documents.
 func TestNotifierDoesNotRetryARefusedTarget(t *testing.T) {
 	r := newNotifyResponder(t, dns.RcodeRefused, false)
 	ctx := context.Background()
@@ -483,9 +450,7 @@ func TestNotifierDoesNotRetryARefusedTarget(t *testing.T) {
 	}
 }
 
-// countingNotifies is the real store with a tally of Reconcile calls. The
-// embedded interface keeps it honest: every other method is the store's own,
-// so the pass under test is the one that runs against real rows.
+// countingNotifies is the real store with a tally of Reconcile calls.
 type countingNotifies struct {
 	store.NotifyStore
 	reconciles atomic.Int64
@@ -496,20 +461,6 @@ func (c *countingNotifies) Reconcile(ctx context.Context, zoneID int64, targets 
 	return c.NotifyStore.Reconcile(ctx, zoneID, targets, now)
 }
 
-// Reconcile is a transaction — two statements that must land together — and
-// the pass used to open one per enabled zone per tick, including for a zone
-// with no targets at all. Every install has the fifteen RFC 6303 built-ins
-// seeded (internal/store/builtins.go) and most have no NOTIFY configured
-// anywhere, so the steady state was fifteen-odd read-only transactions every
-// five seconds to discover, each time, that there was nothing to do.
-//
-// The pass reads the queue once up front and reconciles only the zones whose
-// rows disagree with their notify_to. The store's Reconcile is unchanged:
-// when it is called, it still does the whole thing atomically.
-//
-// The fixture is the real one — a store carrying its built-in zones — so
-// "nothing to reconcile" is the shape an ordinary install actually has,
-// rather than one zone in isolation.
 func TestPassReconcilesOnlyTheZonesWhoseTargetsChanged(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
@@ -607,18 +558,6 @@ func TestPassReconcilesOnlyTheZonesWhoseTargetsChanged(t *testing.T) {
 	}
 }
 
-// One pass, one packet per target, and no target waiting on another's
-// timeout.
-//
-// The sends are independent — different sockets, different rows — and the
-// only thing they share is the pass they happen in. Run one at a time, a
-// target that is up and silent costs a full send timeout, and everything
-// behind it in the list waits that out: two silent secondaries in front of a
-// live one delayed every notification to that live one by four seconds, on
-// every pass, for as long as they stayed silent.
-//
-// The real UDP sender, not the fake one, because the fake never blocks and so
-// cannot tell a concurrent pass from a serial one.
 func TestNotifyPassSendsToTargetsConcurrently(t *testing.T) {
 	// oneTimeout mirrors testNotifySendTimeout (notifysend.go), which is what
 	// NewUDPSenderForTest waits per address.
@@ -661,9 +600,6 @@ func TestNotifyPassSendsToTargetsConcurrently(t *testing.T) {
 		}
 	}
 
-	// And the per-target bookkeeping is what it was: the one that answered is
-	// delivered at the zone's serial, the two that did not carry a first
-	// attempt and the reason.
 	for _, row := range f.rows(t) {
 		switch row.Target {
 		case live.addr:
@@ -707,10 +643,8 @@ func addSecondary(t *testing.T, f *notifierFixture) {
 	}
 }
 
-// §6 of docs/superpowers/specs/2026-09-11-config-sync-design.md: every
-// primary zone notifies every registered replica, signed with the sync key,
-// without the operator adding the replica to each zone's notify_to. A
-// secondary is someone else's zone on loan and gets none.
+// Primaries send signed notifications to registered replicas without
+// explicit notify_to entries. Secondaries skip these notifications.
 func TestNotifierTellsRegisteredReplicasWithoutANotifyToEntry(t *testing.T) {
 	f := newNotifierFixture(t, "", 47, replicaTargets(syncTarget))
 	xfrKey(t, f.st, syncTarget.Key, dns.HmacSHA256)
@@ -746,9 +680,6 @@ func TestNotifierTellsRegisteredReplicasWithoutANotifyToEntry(t *testing.T) {
 	}
 }
 
-// A replica the operator also wrote into notify_to by hand is one target,
-// not two: the address is the row identity, so the implicit entry and the
-// written one are the same target and the pass sends one packet.
 func TestAReplicaAlreadyInNotifyToIsToldOnce(t *testing.T) {
 	f := newNotifierFixture(t, "10.0.0.6:53", 47, replicaTargets(syncTarget))
 	xfrKey(t, f.st, syncTarget.Key, dns.HmacSHA256)
@@ -763,12 +694,7 @@ func TestAReplicaAlreadyInNotifyToIsToldOnce(t *testing.T) {
 	}
 }
 
-// A registry that will not answer is not "no replicas". Read that way, the
-// pass would reconcile every primary zone against a list its replicas are
-// missing from — deleting the rows their delivery history lives in, and
-// re-notifying them from scratch when the registry came back. So the pass
-// fails, exactly as a failed zone or queue read does, having written
-// nothing.
+// A registry error must not clear the delivery history of registered replicas.
 func TestNotifierFailsThePassWhenTheReplicaRegistryFails(t *testing.T) {
 	failing := false
 	f := newNotifierFixture(t, "10.0.0.2:53", 47,

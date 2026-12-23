@@ -27,12 +27,6 @@ const (
 )
 
 // Upstream is one parsed entry of the comma-separated `upstreams` setting.
-//
-// Addr is always a literal host:port. For SchemeDoT and SchemeDoH the host
-// is always an IP, so reaching the upstream never requires a DNS lookup —
-// that is what makes a DNS server able to use another DNS server over TLS
-// without needing DNS first (spec §3). For SchemePlain the host may be a
-// name, exactly as it could before this milestone.
 type Upstream struct {
 	Scheme     Scheme
 	Addr       string
@@ -68,13 +62,8 @@ func ParseUpstreams(s string) ([]Upstream, error) {
 }
 
 // parseEntries parses already-split entries. upstream.New calls this with
-// Config.Upstreams, so a Forwarder built directly in a test takes the same
-// grammar as one built from the stored setting.
-//
-// Empty entries are dropped rather than rejected — that is what the old
-// app.parseUpstreams did, and a trailing comma is a typo that costs nothing
-// to forgive. A list that is *entirely* empty is a different thing: it
-// leaves the server with nowhere to forward, so it is an error.
+// Config.Upstreams, so a Forwarder built directly in a test takes the same grammar
+// as one built from the stored setting.
 func parseEntries(entries []string) ([]Upstream, error) {
 	out := make([]Upstream, 0, len(entries))
 	for _, raw := range entries {
@@ -91,9 +80,7 @@ func parseEntries(entries []string) ([]Upstream, error) {
 	if len(out) == 0 {
 		return nil, &ParseError{Code: "empty", Msg: "no upstreams configured"}
 	}
-	// Mixing transports would mean some queries are encrypted and some are
-	// not, with nothing on screen or in the log saying which — a privacy
-	// property that is unpredictable rather than partial. Spec §4 rule 4.
+	// Reject mixed transports to prevent silent downgrades.
 	for _, u := range out[1:] {
 		if u.Scheme != out[0].Scheme {
 			return nil, failf("", "mixed_schemes",
@@ -107,18 +94,8 @@ func parseEntry(raw string) (Upstream, error) {
 	if !strings.Contains(raw, "://") {
 		return parsePlainEntry(raw, raw)
 	}
-	// The port has to be validated before url.Parse ever sees the entry: a
-	// non-numeric port such as ":domain" makes url.Parse fail outright
-	// (Go's own port-syntax check runs during parsing, before a Host/Port is
-	// ever available to inspect), and Go's net/url is not the last word on
-	// which inputs are malformed here -- web/src/lib/upstreams.ts holds this
-	// same fixture to a WHATWG URL parser, which has a different, more
-	// permissive error surface for non-special schemes like tls: and
-	// https:. If the port decision depended on whichever inputs Go happens
-	// to reject, the TypeScript mirror could not reproduce it by rule; it
-	// would have to reproduce Go's parser instead. So the port is checked by
-	// hand, by both languages, before either one's URL parser gets a vote.
-	// Only tls:// and https:// get this check -- see parsePlainEntry.
+	// Check the port first so invalid values produce a specific error before URL
+	// parsing.
 	if scheme := strings.ToLower(raw[:strings.Index(raw, "://")]); scheme == string(SchemeDoT) || scheme == string(SchemeDoH) {
 		if perr := checkEncryptedAuthority(raw); perr != nil {
 			return Upstream{}, perr
@@ -126,14 +103,7 @@ func parseEntry(raw string) (Upstream, error) {
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		// Deliberately uncovered by any fixture case. A malformed port is
-		// already ruled out above, so reaching here means url.Parse refused
-		// the entry for some other syntactic reason (bad percent-encoding, a
-		// stray control character, ...). Go's net/url and a WHATWG URL
-		// parser do not agree on which such inputs are errors at all, so a
-		// fixture case pinned to this branch could not be satisfied by one
-		// shared rule in both languages -- unlike every other code in this
-		// grammar, which is decided by a rule this package owns.
+		// Deliberately uncovered by any fixture case.
 		return Upstream{}, failf(raw, "bad_url", "not a valid URL: %v", err)
 	}
 	if u.User != nil {
@@ -162,11 +132,8 @@ func parseEntry(raw string) (Upstream, error) {
 	}
 }
 
-// parsePlainEntry applies exactly the treatment app.parseUpstreams gave
-// every entry before this milestone: split, default the port to 53, bracket
-// a bare IPv6 literal so the appended port parses. It validates nothing
-// else, on purpose — a plain upstream has always been allowed to be a
-// hostname, and tightening that here would reject working configurations.
+// parsePlainEntry defaults to port 53 and brackets bare IPv6 addresses.
+// Plain upstreams also accept hostnames.
 func parsePlainEntry(raw, hostPort string) (Upstream, error) {
 	if strings.Contains(hostPort, "#") {
 		name := hostPort[strings.Index(hostPort, "#")+1:]
@@ -184,17 +151,9 @@ func parsePlainEntry(raw, hostPort string) (Upstream, error) {
 	return Upstream{Scheme: SchemePlain, Addr: addr, Canonical: addr}, nil
 }
 
-// checkEncryptedAuthority validates the authority of a tls:// or https://
-// entry by hand, independent of url.Parse: an unbracketed IPv6 literal
-// first, then the port -- literal digits, in range 1-65535. It runs before
-// url.Parse is even called, so a malformed port such as ":domain" is
-// rejected as bad_addr by a rule this package owns, rather than by whichever
-// inputs Go's net/url happens to error on -- see the comment in parseEntry.
-//
-// The IPv6 case has to be caught here for a second reason: nothing after
-// url.Parse can still tell it apart. Everything from the last colon on is
-// read as the port, so tls://2606:4700:4700::1111 arrives with the host
-// "2606:4700:4700:" and the operator is told that their address is a name.
+// checkEncryptedAuthority validates the authority of a tls:// or https:// entry by
+// hand, independent of url.Parse: an unbracketed IPv6 literal first, then the port
+// -- literal digits, in range 1-65535.
 func checkEncryptedAuthority(raw string) *ParseError {
 	authority := raw[strings.Index(raw, "://")+3:]
 	if i := strings.IndexAny(authority, "/?#"); i >= 0 {
@@ -219,10 +178,6 @@ func checkEncryptedAuthority(raw string) *ParseError {
 	return nil
 }
 
-// splitHostPort splits an authority (no userinfo) into host and port,
-// understanding the bracketed [ipv6]:port form the way net.SplitHostPort
-// does, but -- unlike net.SplitHostPort -- tolerating a missing port, since
-// a tls:// or https:// entry may omit one and take the scheme's default.
 func splitHostPort(hostport string) (host, port string) {
 	if strings.HasPrefix(hostport, "[") {
 		end := strings.IndexByte(hostport, ']')
@@ -249,10 +204,7 @@ func parseEncryptedEntry(raw string, u *url.URL, scheme Scheme, defaultPort, def
 	if host == "" {
 		return Upstream{}, failf(raw, "bad_addr", "no address")
 	}
-	// Camp 1 (spec §3): the operator supplies the address. Resolving a name
-	// here would need DNS to configure DNS, and every mainstream resolver
-	// that takes this seriously — Unbound, systemd-resolved, Stubby, Knot —
-	// asks for the address instead.
+	// Camp 1: the operator supplies the address.
 	if _, err := netip.ParseAddr(host); err != nil {
 		return Upstream{}, failf(raw, "host_not_ip",
 			"%q is a name, and an encrypted upstream needs an address here: write %s://<address>#%s", host, scheme, host)
@@ -275,13 +227,9 @@ func parseEncryptedEntry(raw string, u *url.URL, scheme Scheme, defaultPort, def
 		VerifyName: u.Fragment,
 	}
 	if defaultPath != "" {
-		// EscapedPath, not Path: u.Path is decoded, so a configured "%2F"
-		// would arrive here as a real path separator and doh.go would ask
-		// the server for a different resource than the operator typed.
-		// EscapedPath keeps the operator's spelling, which is also what
-		// WHATWG's URL.pathname gives the TypeScript mirror -- so the two
-		// agree for free. Everything downstream (Canonical, doh.go's request
-		// URL) therefore holds an already-escaped path; see newDoHExchanger.
+		// EscapedPath, not Path: u.Path is decoded, so a configured "%2F" would
+		// arrive here as a real path separator and doh.go would ask the server for a
+		// different resource than the operator typed.
 		up.Path = u.EscapedPath()
 		if up.Path == "" || up.Path == "/" {
 			up.Path = defaultPath

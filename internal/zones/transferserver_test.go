@@ -23,17 +23,6 @@ import (
 	"github.com/miekg/dns"
 )
 
-// The gate, tested the way §9.5.9 asks for: a real client against a real
-// dnssrv.Server against a real store, with no fake at any seam. D2's tests
-// pointed the other way — dnsaur pulling from a test primary — so nothing
-// here reuses that fixture.
-//
-// Every row of §9.5.5's table that this change implements has its own test
-// below, and each asserts the rcode itself rather than "the transfer failed".
-// NOTAUTH and REFUSED are the two an operator reads differently: NOTAUTH says
-// "you asked the wrong server", REFUSED says "you asked the right one and it
-// will not".
-
 const xfrApex = "e412.in"
 
 // xfrFudge is the TSIG fudge every signed request below carries, in seconds.
@@ -60,11 +49,8 @@ func xfrRecords() []store.ZoneRecord {
 	}
 }
 
-// xfrBigRecords is a zone that cannot be transferred in one message: 2,000 A
-// records under 20-character labels, about 44 uncompressed bytes each. That
-// is roughly 88 KiB, past both the 16 KiB envelope target and the 65535 a
-// single DNS message can hold — which is the shape that used to fail inside
-// the writer with the peer receiving nothing at all.
+// xfrBigRecords is a zone that cannot be transferred in one message: 2,000 A records
+// under 20-character labels, about 44 uncompressed bytes each.
 func xfrBigRecords(n int) []store.ZoneRecord {
 	recs := make([]store.ZoneRecord, 0, n+1)
 	recs = append(recs, store.ZoneRecord{Name: "@", Type: "NS", TTL: 300, RData: "ns1." + xfrApex + ".", Enabled: true})
@@ -85,9 +71,7 @@ type xfrFixture struct {
 	addr   string
 	zoneID int64
 	// probeQueries counts queries this fixture answered through the ordinary
-	// resolver pipeline rather than a transfer or notify intercept. Non-nil
-	// only with withResolvingPipeline; see its own comment for what this is
-	// for.
+	// resolver pipeline rather than a transfer or notify intercept.
 	probeQueries *atomic.Int64
 }
 
@@ -95,45 +79,31 @@ type xfrConfig struct {
 	server []zones.TransferServerOption
 	keys   dnssrv.TSIGKeys // nil means the store's own key store
 	noKeys bool            // attach no key store at all
-	// resolving swaps the fixture's terminal pipeline handler for one that
-	// actually answers through the resolver, rather than failing the test on
-	// any reach. See withResolvingPipeline.
+	// resolving swaps the fixture's terminal pipeline handler for one that actually
+	// answers through the resolver, rather than failing the test on any reach.
 	resolving bool
 }
 
 type xfrOption func(*xfrConfig)
 
-// withXFRNow drives the clock the gate reads when deciding whether a
-// secondary's data has expired, so a deadline is crossed rather than waited
-// for.
 func withXFRNow(now func() time.Time) xfrOption {
 	return func(c *xfrConfig) {
 		c.server = append(c.server, zones.WithTransferServerNow(now))
 	}
 }
 
-// withMaxConcurrentTransfers overrides the concurrency cap (§9.5.7), so a
-// test can cross it without starting DefaultMaxConcurrentTransfers real
-// transfers.
 func withMaxConcurrentTransfers(n int) xfrOption {
 	return func(c *xfrConfig) {
 		c.server = append(c.server, zones.WithMaxConcurrentTransfers(n))
 	}
 }
 
-// withTransferHold installs a hook that runs once a transfer has taken its
-// concurrency slot and is about to stream, so a test can hold that slot open
-// on demand — the same job D2's testPrimary withHold does from the other
-// side of a transfer.
 func withTransferHold(fn func()) xfrOption {
 	return func(c *xfrConfig) {
 		c.server = append(c.server, zones.WithTransferHook(fn))
 	}
 }
 
-// withReplicaAllow installs the hook that admits a registered replica's
-// pull (§6 of the config-sync design), standing in for the App method that
-// answers it from the replica registry.
 func withReplicaAllow(f zones.ReplicaAllow) xfrOption {
 	return func(c *xfrConfig) {
 		c.server = append(c.server, zones.WithReplicaAllow(f))
@@ -145,25 +115,13 @@ func withKeyStore(keys dnssrv.TSIGKeys) xfrOption {
 	return func(c *xfrConfig) { c.keys = keys }
 }
 
-// withoutKeyStore starts the server with no TSIG provider at all, which is
-// what makes RequireTSIG report ErrTSIGUnavailable: nothing verified this
-// message, signed or not.
 func withoutKeyStore() xfrOption {
 	return func(c *xfrConfig) { c.noKeys = true }
 }
 
-// withResolvingPipeline swaps the fixture's terminal pipeline handler for one
-// that actually answers ordinary queries through the resolver, instead of
-// failing the test on any reach.
-//
-// Every other xfrFixture test sends only transfer queries, so for them
-// reaching the pipeline at all means the transfer intercept did not fire —
-// the strict default stays. But Transferrer.ProbeSerial (the notify loopback
-// tests) sends the primary a plain SOA question, which is not a transfer
-// query and is never intercepted by dnssrv.WithTransfers; a real dnsaur
-// primary answers it from its ordinary pipeline; res.Middleware() is that
-// pipeline's own zone-answering half, chained ahead of the strict stub so a
-// name this fixture's zone does not cover still fails loudly.
+// withResolvingPipeline swaps the fixture's terminal pipeline handler for one that
+// actually answers ordinary queries through the resolver, instead of failing the
+// test on any reach.
 func withResolvingPipeline() xfrOption {
 	return func(c *xfrConfig) { c.resolving = true }
 }
@@ -210,9 +168,6 @@ func newXFRFixture(t *testing.T, z store.Zone, records []store.ZoneRecord, opts 
 	default:
 		srvOpts = append(srvOpts, dnssrv.WithTSIGKeys(st.TSIGKeys()))
 	}
-	// The pipeline handler answers NOTIMP and fails the test: every query
-	// below is a transfer query, so reaching the pipeline at all means the
-	// intercept did not fire, and NOTIMP is a rcode the gate never produces.
 	var terminal dnssrv.Handler = dnssrv.HandlerFunc(
 		func(_ context.Context, req *dnssrv.Request) (*dnssrv.Response, error) {
 			t.Errorf("the pipeline answered a transfer query for %s: the intercept did not fire", req.QName())
@@ -222,15 +177,7 @@ func newXFRFixture(t *testing.T, z store.Zone, records []store.ZoneRecord, opts 
 		})
 	var probeQueries atomic.Int64
 	if cfg.resolving {
-		// Counts every query answered here rather than by a transfer
-		// intercept. In the notify loopback tests nothing else reaches this
-		// primary through its ordinary pipeline — AXFR is intercepted by
-		// dnssrv.WithTransfers and NOTIFY never arrives here at all — so this
-		// is, by construction, a count of Transferrer.ProbeSerial's SOA
-		// questions: the signal a test uses to prove WithNotifyProbes is
-		// actually wired rather than silently skipped (see notifyserver.go's
-		// own comment on why that failure mode produces no error, only a
-		// needless transfer).
+		// Counts every query answered here rather than by a transfer intercept.
 		resolving := res.Middleware()
 		terminal = dnssrv.Chain(terminal, func(next dnssrv.Handler) dnssrv.Handler {
 			wrapped := resolving(next)
@@ -247,12 +194,6 @@ func newXFRFixture(t *testing.T, z store.Zone, records []store.ZoneRecord, opts 
 	t.Cleanup(func() {
 		shutCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		// dns.Server marks itself started inside ActivateAndServe, which runs
-		// on its own goroutine, so a test that never sends a packet can reach
-		// Shutdown first and be told the server was never started
-		// (server.go:415). That race is the library's and says nothing about
-		// the code under test; every other error does, so only this one
-		// message is tolerated — it is not an exported sentinel to match on.
 		if err := srv.Shutdown(shutCtx); err != nil && err.Error() != "dns: server not started" {
 			t.Errorf("Shutdown: %v", err)
 		}
@@ -285,10 +226,6 @@ func (f *xfrFixture) setACL(t *testing.T, zoneName, acl string) {
 	t.Fatalf("no zone named %q in the store", zoneName)
 }
 
-// addZone puts a second zone in the fixture's store and reloads the
-// snapshot, for the tests whose subject is one transfer's effect on another
-// zone's — newXFRFixture builds exactly one, which is all every other test
-// here needs.
 func (f *xfrFixture) addZone(t *testing.T, z store.Zone, records []store.ZoneRecord) {
 	t.Helper()
 	ctx := context.Background()
@@ -307,13 +244,7 @@ func (f *xfrFixture) addZone(t *testing.T, z store.Zone, records []store.ZoneRec
 	}
 }
 
-// axfr asks for a zone over TCP and returns every RR received. A refusal is
-// one message with an rcode and no records, and dns.Transfer.In reports that
-// as an error, so both are returned and the caller asserts on whichever it
-// expects.
-//
-// keyName, when non-empty, is the key the request is signed with and the
-// reply stream is verified against.
+// axfr asks for a zone over TCP and returns every RR received.
 func (f *xfrFixture) axfr(t *testing.T, qname, keyName, secret string) ([]dns.RR, error) {
 	t.Helper()
 	m := new(dns.Msg)
@@ -337,15 +268,7 @@ func (f *xfrFixture) axfr(t *testing.T, qname, keyName, secret string) ([]dns.RR
 	return out, nil
 }
 
-// axfrEventually retries axfr until it succeeds or 2 seconds pass. It exists
-// for the concurrency-cap slot: a client sees a transfer as complete the
-// instant it finishes reading the wire, which races the server's own release
-// of that transfer's slot (transferserver.go, serve, "released = true") —
-// the two are on different goroutines connected by a TCP stream, and nothing
-// about the client finishing its read implies the server has returned from
-// serve yet. A caller that wants to observe the slot as freed, rather than
-// merely infer it from timing, retries through the race instead of asserting
-// on a single attempt.
+// axfrEventually retries axfr until it succeeds or 2 seconds pass.
 func (f *xfrFixture) axfrEventually(t *testing.T, qname string) []dns.RR {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
@@ -361,24 +284,6 @@ func (f *xfrFixture) axfrEventually(t *testing.T, qname string) []dns.RR {
 	}
 }
 
-// axfrMessages sends q over TCP and returns every message of the response
-// stream, together with the wire length each arrived in.
-//
-// dns.Transfer.In hands back records and drops the message boundaries, and
-// three of the rules below are about the boundaries themselves: the SOA at
-// the two ends and nowhere between, the OPT on the first message only, and an
-// envelope that fits in a DNS message.
-//
-// The stream ends where RFC 5936 §2.2 says it does: at the message that
-// "MUST conclude with the same SOA resource record". Deliberately not at the
-// second SOA wherever it falls, which is the simpler rule and the one
-// dns.Transfer uses — it would stop this reader early on exactly the stream
-// the mid-stream-SOA assertion exists to catch, leaving that assertion unable
-// to fire. Stopping on a message that *ends* with one still terminates on
-// every well-formed stream, and lets a malformed one be read whole and named.
-//
-// A server that never ends a message with an SOA is caught by the connection
-// deadline dial sets, not by looping forever.
 func (f *xfrFixture) axfrMessages(t *testing.T, q *dns.Msg) (msgs []*dns.Msg, sizes []int) {
 	t.Helper()
 	wire, err := q.Pack()
@@ -413,10 +318,6 @@ func (f *xfrFixture) exchangeUDP(t *testing.T, qname string, qtype uint16) *dns.
 	return reply
 }
 
-// exchange asks one question over plain TCP and returns the reply, which is
-// the whole of a refusal. dns.Transfer.In collapses every refusal into one
-// error string, and these tests assert on the rcode itself — REFUSED and
-// NOTAUTH mean different things to the operator reading the peer's log.
 func (f *xfrFixture) exchange(t *testing.T, qname string, qtype uint16) *dns.Msg {
 	t.Helper()
 	m := new(dns.Msg)
@@ -437,9 +338,6 @@ func (f *xfrFixture) exchangeSigned(t *testing.T, qname, keyName, alg, secret st
 	return reply
 }
 
-// exchangeSignedRaw is exchangeSigned plus the MAC of the request it answers,
-// which RFC 8945 §5.4.2 folds into a reply's own MAC and which a caller
-// checking that signature therefore needs.
 func (f *xfrFixture) exchangeSignedRaw(t *testing.T, qname, keyName, alg, secret string, timeSigned int64) (reply *dns.Msg, requestMAC string) {
 	t.Helper()
 	m := new(dns.Msg)
@@ -452,11 +350,6 @@ func (f *xfrFixture) exchangeSignedRaw(t *testing.T, qname, keyName, alg, secret
 	return f.exchangeWire(t, sent), requestMAC
 }
 
-// exchangeWire writes one already-packed message over TCP and unpacks what
-// comes back, deliberately without verifying the reply's own TSIG: RFC 8945
-// has the server answer a signature it could not verify with an *unsigned*
-// TSIG error record, and a verifying client would reject precisely the
-// replies these tests exist to read.
 func (f *xfrFixture) exchangeWire(t *testing.T, wire []byte) *dns.Msg {
 	t.Helper()
 	c := f.dial(t)
@@ -465,10 +358,8 @@ func (f *xfrFixture) exchangeWire(t *testing.T, wire []byte) *dns.Msg {
 	return reply
 }
 
-// xfrConn is one TCP connection to the fixture, framed the way DNS over TCP
-// is: a two-byte length in front of every message. A transfer is a sequence
-// of messages on one connection, so reading one needs the connection itself
-// rather than a single exchange.
+// xfrConn is one TCP connection to the fixture, framed the way DNS over TCP is: a
+// two-byte length in front of every message.
 type xfrConn struct {
 	t    *testing.T
 	conn net.Conn
@@ -522,9 +413,6 @@ func (c *xfrConn) recv() (*dns.Msg, int) {
 	return m, int(n)
 }
 
-// xfrKey writes a TSIG key and returns the base64 secret a client signs with.
-// storeTSIGKey (transfer_test.go) writes one too, but keeps its secret to
-// itself: every test here is the far end of the same key and has to sign.
 func xfrKey(t *testing.T, st store.Store, name, alg string) string {
 	t.Helper()
 	secret := base64.StdEncoding.EncodeToString([]byte("an-outbound-transfer-secret-of-length"))
@@ -546,10 +434,8 @@ func assertRcode(t *testing.T, m *dns.Msg, want int) {
 	}
 }
 
-// assertTSIGRecord fails unless m carries a TSIG record reporting want, and
-// returns it. Whether that record is signed is the caller's to assert: RFC
-// 8945 requires the opposite answers for BADKEY/BADSIG (§5.2.1, §5.2.2) and
-// for BADTIME (§5.2.3), so one helper cannot check both.
+// assertTSIGRecord fails unless m carries a TSIG record reporting want, and returns
+// it.
 func assertTSIGRecord(t *testing.T, m *dns.Msg, want uint16) *dns.TSIG {
 	t.Helper()
 	rr := m.IsTsig()
@@ -562,13 +448,8 @@ func assertTSIGRecord(t *testing.T, m *dns.Msg, want uint16) *dns.TSIG {
 	return rr
 }
 
-// assertUnsignedTSIGError fails unless m carries a TSIG record reporting want
-// with no MAC at all. The MAC half is the point: for a key it does not hold
-// or a MAC that did not verify, the server has nothing to sign with, and RFC
-// 8945 says of both "This response MUST be unsigned" — §5.2.1 for BADKEY and
-// §5.2.2 for BADSIG, each pointing at §5.3.2 for the shape. A signed one
-// would assert an authenticity the server never established, which the rcode
-// alone would not catch.
+// assertUnsignedTSIGError fails unless m carries a TSIG record reporting want with
+// no MAC at all.
 func assertUnsignedTSIGError(t *testing.T, m *dns.Msg, want uint16) *dns.TSIG {
 	t.Helper()
 	rr := assertTSIGRecord(t, m, want)
@@ -654,9 +535,8 @@ func TestAXFRRefusesWhenAllowTransferIsEmpty(t *testing.T) {
 }
 
 func TestAXFRRefusesWhenAllowTransferDoesNotParse(t *testing.T) {
-	// A hand-edited database: the API validates on write, so this value can
-	// only arrive around it. It fails closed — the whole ACL is deny, rather
-	// than the entries before the bad one being honoured.
+	// A hand-edited database: the API validates on write, so this value can only
+	// arrive around it.
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8, not-an-address"), xfrRecords())
 
 	assertRcode(t, f.exchange(t, xfrApex, dns.TypeAXFR), dns.RcodeRefused)
@@ -671,9 +551,6 @@ func TestAXFRIsNotAuthForAnApexWeDoNotHold(t *testing.T) {
 }
 
 func TestAXFRIsNotAuthForASubdomainOfAZoneWeHold(t *testing.T) {
-	// This is why Index.Apex exists rather than Index.Find: Find walks
-	// suffixes and would answer this with the parent zone — a zone the peer
-	// did not ask for and may not be allowed.
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrRecords())
 
 	m := f.exchange(t, "sub."+xfrApex, dns.TypeAXFR)
@@ -693,9 +570,6 @@ func TestAXFRIsNotAuthForADisabledZone(t *testing.T) {
 }
 
 func TestAXFRIsNotAuthForAnInternalZone(t *testing.T) {
-	// One of the RFC 6303 built-ins, with an ACL set so the refusal is about
-	// the zone type rather than the ACL: those zones are empty by
-	// construction and there is nothing in them to hand over.
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrRecords())
 	f.setACL(t, "localhost", "127.0.0.0/8")
 
@@ -713,18 +587,15 @@ func secondaryZone(refreshedAt, expiresAt int64) store.Zone {
 }
 
 func TestAXFROfASecondaryBeforeItsFirstTransferIsServfail(t *testing.T) {
-	// refreshed_at = 0: it holds nothing it can vouch for, so it hands
-	// nothing on. SERVFAIL, not REFUSED — the peer should ask again later,
-	// and this is not a policy decision about the peer.
+	// refreshed_at = 0: it holds nothing it can vouch for, so it hands nothing on.
 	f := newXFRFixture(t, secondaryZone(0, 0), xfrRecords())
 
 	assertRcode(t, f.exchange(t, xfrApex, dns.TypeAXFR), dns.RcodeServerFailure)
 }
 
 func TestAXFROfAnExpiredSecondaryIsServfail(t *testing.T) {
-	// RFC 1034 §4.3.5: past expires_at a secondary can no longer confirm
-	// what it holds is current. The deadline is crossed with the clock
-	// rather than by waiting.
+	// RFC 1034 §4.3.5: past expires_at a secondary can no longer confirm what it
+	// holds is current.
 	base := time.Date(2026, 8, 13, 10, 0, 0, 0, time.UTC)
 	f := newXFRFixture(t,
 		secondaryZone(base.UnixMilli(), base.Add(time.Hour).UnixMilli()), xfrRecords(),
@@ -734,8 +605,7 @@ func TestAXFROfAnExpiredSecondaryIsServfail(t *testing.T) {
 }
 
 func TestAXFROfALiveSecondaryIsServed(t *testing.T) {
-	// The same zone one hour earlier: a secondary re-serves what it pulled,
-	// which is the whole of §9.5.3's rule for the type.
+	// An unexpired secondary can serve the last successful transfer.
 	base := time.Date(2026, 8, 13, 10, 0, 0, 0, time.UTC)
 	f := newXFRFixture(t,
 		secondaryZone(base.UnixMilli(), base.Add(time.Hour).UnixMilli()), xfrRecords(),
@@ -751,10 +621,7 @@ func TestAXFROfALiveSecondaryIsServed(t *testing.T) {
 }
 
 func TestAXFRWithAKeyEntryRequiresASignature(t *testing.T) {
-	// An unsigned request is not a TSIG failure: it is an ACL outcome. With
-	// only a key: entry there is nothing for an unsigned request to match,
-	// so it is REFUSED — never NOTAUTH, which would claim the peer's key was
-	// wrong when the peer presented none.
+	// An unsigned request is not a TSIG failure: it is an ACL outcome.
 	f := newXFRFixture(t, xfrZone("key:ns2."+xfrApex+"."), xfrRecords())
 	xfrKey(t, f.st, "ns2."+xfrApex, dns.HmacSHA256)
 
@@ -781,11 +648,7 @@ func TestAXFRSignedUnderTheNamedKeyIsServed(t *testing.T) {
 }
 
 func TestAXFRRefusalToAVerifiedPeerIsSigned(t *testing.T) {
-	// The key verified; it is the address the ACL does not admit. RFC 8945
-	// §5.3 signs the answer to a signed request, and a refusal is still an
-	// answer: an unsigned one is something an off-path attacker could have
-	// forged, so a peer that required authentication would be right to ignore
-	// it — and would then never learn why its transfers stopped.
+	// The key verified; it is the address the ACL does not admit.
 	f := newXFRFixture(t, xfrZone("10.0.0.0/24"), xfrRecords())
 	name := dns.CanonicalName("ns2." + xfrApex)
 	secret := xfrKey(t, f.st, name, dns.HmacSHA256)
@@ -824,9 +687,6 @@ func TestAXFRWithAnUnknownKeyIsNotAuthBadKey(t *testing.T) {
 }
 
 func TestAXFRUnderTheWrongAlgorithmIsNotAuthBadKey(t *testing.T) {
-	// The other half of the same row: a key that exists, named with an
-	// algorithm it was not created with (dns.ErrKeyAlg). A key is the triple
-	// (name, algorithm, secret), so this is as unknown as an unknown name.
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrRecords())
 	secret := xfrKey(t, f.st, "ns2."+xfrApex, dns.HmacSHA512)
 
@@ -847,13 +707,7 @@ func TestAXFRWithABadMACIsNotAuthBadSig(t *testing.T) {
 }
 
 func TestAXFROutsideTheFudgeWindowIsNotAuthBadTime(t *testing.T) {
-	// A valid MAC over a TimeSigned an hour in the past (dns.ErrTime). Unlike
-	// BADKEY and BADSIG, this reply is signed: the key and the MAC did
-	// verify, only the clocks disagree, and RFC 8945 §5.2.3 is explicit —
-	// "A response indicating a BADTIME error MUST be signed by the same key
-	// as the request. It MUST include the client's current time in the Time
-	// Signed field, the server's current time (an unsigned 48-bit integer) in
-	// the Other Data field, and 6 in the Other Len field."
+	// A valid MAC over a TimeSigned an hour in the past (dns.ErrTime).
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrRecords())
 	secret := xfrKey(t, f.st, "ns2."+xfrApex, dns.HmacSHA256)
 
@@ -886,18 +740,6 @@ func TestAXFROutsideTheFudgeWindowIsNotAuthBadTime(t *testing.T) {
 			time.Unix(int64(served), 0), skew)
 	}
 
-	// And the signature is one that validates under the key — a MAC that is
-	// merely present proves nothing.
-	//
-	// Not through dns.TsigVerify, and the reason is a library finding worth
-	// keeping: stripTsig rejects any message whose rcode is NOTAUTH before it
-	// looks at the signature at all (tsig.go:341-343, the only place in the
-	// library that returns ErrAuth), and every TSIG error reply is NOTAUTH by
-	// definition. So miekg can sign a BADTIME reply and cannot verify one.
-	// This asserts the same property from the other side: re-derive the MAC
-	// over the reply as it arrived, under the same secret and the same
-	// request MAC, and require the one on the wire to equal it. TsigGenerate
-	// strips the TSIG off the message it is given, so it gets a copy.
 	_, want, err := dns.TsigGenerate(m.Copy(), secret, requestMAC, false)
 	if err != nil {
 		t.Fatalf("re-deriving the reply MAC: %v", err)
@@ -919,9 +761,7 @@ func (brokenKeys) ByName(context.Context, string) (store.TSIGKey, bool, error) {
 }
 
 func TestAXFRWhenTheKeyStoreFailsIsServfailAndNeverATSIGError(t *testing.T) {
-	// A store that broke is not the peer's fault. Telling a correctly
-	// configured peer its key is bad, because our database was briefly
-	// unavailable, sends the operator to the wrong end of the system.
+	// A store that broke is not the peer's fault.
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrRecords(), withKeyStore(brokenKeys{}))
 	secret := base64.StdEncoding.EncodeToString([]byte("a-secret-the-store-cannot-look-up"))
 
@@ -933,10 +773,6 @@ func TestAXFRWhenTheKeyStoreFailsIsServfailAndNeverATSIGError(t *testing.T) {
 }
 
 func TestAXFRWithNothingToVerifyItIsServfail(t *testing.T) {
-	// No key store at all, so nothing verified this message either way
-	// (dnssrv.ErrTSIGUnavailable). "No one checked" must never be served as
-	// though it were "checked and fine", and it is not the peer's fault
-	// either — SERVFAIL, carrying no TSIG error.
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrRecords(), withoutKeyStore())
 
 	m := f.exchange(t, xfrApex, dns.TypeAXFR)
@@ -961,9 +797,6 @@ func TestAXFRInAClassOtherThanINIsFormerr(t *testing.T) {
 }
 
 func TestIXFRIsAnsweredWithTheWholeZone(t *testing.T) {
-	// RFC 1995 §2: "the server may choose to transfer the entire zone just
-	// as in a normal full zone transfer", which is what dnsaur does until
-	// there is a journal to compute a delta from.
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrRecords())
 
 	m := f.exchange(t, xfrApex, dns.TypeIXFR)
@@ -973,11 +806,6 @@ func TestIXFRIsAnsweredWithTheWholeZone(t *testing.T) {
 	}
 }
 
-// ixfr asks for an incremental transfer over TCP, naming the serial the client
-// already holds in the authority section the way RFC 1995 §3 specifies. The
-// reply is read as one message: a client that is current gets exactly one, and
-// a client that is behind gets a stream whose first message is what the
-// assertions here are about.
 func (f *xfrFixture) ixfr(t *testing.T, qname string, serial uint32) *dns.Msg {
 	t.Helper()
 	m := new(dns.Msg)
@@ -990,12 +818,6 @@ func (f *xfrFixture) ixfr(t *testing.T, qname string, serial uint32) *dns.Msg {
 	return reply
 }
 
-// RFC 1995 §2: "If an IXFR query with the same or newer version number than
-// that of the server is received, it is replied to with a single SOA record of
-// the server's current version." §4's permission to answer IXFR with a whole
-// AXFR — which is what this server does, having no journal — is about a client
-// that is genuinely behind; it is not licence to hand the entire zone to a
-// secondary that already has it, on its own refresh timer, forever.
 func TestIXFRFromACurrentClientIsAnsweredWithOneSOA(t *testing.T) {
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrRecords())
 
@@ -1030,17 +852,8 @@ func TestIXFRFromABehindClientStillGetsTheZone(t *testing.T) {
 	}
 }
 
-// captureWriter is a dns.ResponseWriter that keeps what was written, for the
-// tests that call ServeTransfer directly because what they assert on is not
-// reachable through the fixture: a context shorter than dnssrv's own
-// (TransferTimeout is not an option on this server), and a store that counts
-// or stalls its writes (newXFRFixture builds the TransferServer around its
-// own store).
 type captureWriter struct {
-	msg *dns.Msg
-	// remote overrides RemoteAddr's default TCP peer, for the recording
-	// tests that need a *net.UDPAddr to exercise the TCP-only gate (§9.5.8)
-	// without a real listener. nil for every other test, which gets TCP.
+	msg    *dns.Msg
 	remote net.Addr
 }
 
@@ -1071,19 +884,6 @@ func (c *captureWriter) TsigStatus() error   { return nil }
 func (c *captureWriter) TsigTimersOnly(bool) {}
 func (c *captureWriter) Hijack()             {}
 
-// blockingWriter is a dns.ResponseWriter whose WriteMsg (and Write) blocks
-// until release closes, standing in for a peer that has stopped reading —
-// the situation §9.5.7's cap exists for, since nothing on the serve path
-// ever applies dns.Server.WriteTimeout to unblock it. When release instead
-// closes partway through a multi-envelope transfer, it stands in for a peer
-// that is merely slow, which is what the per-envelope context check is for.
-//
-// writes counts calls, so a test can assert how many envelopes were
-// attempted rather than only how long the whole call took — the two are not
-// the same thing once release closes mid-stream, because every call after
-// release closes returns immediately. It is read only after a happens-before
-// established by a channel close (see its callers), so it is a plain int
-// rather than an atomic one.
 type blockingWriter struct {
 	release <-chan struct{}
 	remote  *net.TCPAddr
@@ -1114,18 +914,6 @@ func (w *blockingWriter) TsigTimersOnly(bool) {}
 func (w *blockingWriter) Hijack()             {}
 
 func TestTheGateAnswersFormerrWhenAQueryIsNotOneQuestion(t *testing.T) {
-	// The one test in this file that does not go through the fixture, and it
-	// says so rather than implying it covers the wire. §9.5.5's first row is
-	// answered FORMERR to a peer, but by the library: miekg's accept function
-	// rejects any header whose QDCOUNT is not 1 before dnssrv.Server.serve
-	// runs, so neither the intercept nor this gate sees such a message.
-	// dnssrv's TestAMalformedQuestionCountIsRejectedBeforeEitherBranch and
-	// TestAHeaderOnlyQueryReachesThePipelineWithNoQuestion pin that, both
-	// halves of it, on a real listener.
-	//
-	// What is left here is a guard on an exported method: ServeTransfer is
-	// part of dnssrv.Transfers, anything may call it, and everything below
-	// this check reads Question[0].
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrRecords())
 	ts := zones.NewTransferServer(f.res, f.st.Zones())
 
@@ -1155,11 +943,7 @@ func TestTheGateAnswersFormerrWhenAQueryIsNotOneQuestion(t *testing.T) {
 	}
 }
 
-// The envelope stream, and the two UDP rules. RFC 5936 §2.2 makes an AXFR
-// response a sequence of messages rather than one, and everything below is a
-// property of that sequence — how many there are, what is at its two ends,
-// what only its first message carries, and that its running signature holds
-// across all of it.
+// The envelope stream, and the two UDP rules.
 
 // bigZoneRecordCount is how many A records the multi-envelope tests transfer.
 const bigZoneRecordCount = 2000
@@ -1174,9 +958,6 @@ func answersOf(msgs []*dns.Msg) []dns.RR {
 }
 
 func TestALargeZoneArrivesInSeveralEnvelopes(t *testing.T) {
-	// The zone is past 65535 bytes, so before batching this transfer failed
-	// inside the writer and the peer received nothing at all — the failure
-	// mode a single-message transfer has for every zone worth transferring.
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrBigRecords(bigZoneRecordCount))
 
 	q := new(dns.Msg)
@@ -1218,10 +999,6 @@ func TestALargeZoneArrivesInSeveralEnvelopes(t *testing.T) {
 }
 
 func TestTheSOAAppearsOnlyFirstAndLast(t *testing.T) {
-	// RFC 5936 §2.2: "The first message MUST begin with the SOA resource
-	// record of the zone, and the last message MUST conclude with the same
-	// SOA resource record. Intermediate messages MUST NOT contain the SOA
-	// resource record."
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrBigRecords(bigZoneRecordCount))
 
 	q := new(dns.Msg)
@@ -1263,11 +1040,6 @@ func TestTheSOAAppearsOnlyFirstAndLast(t *testing.T) {
 }
 
 func TestAStoredSOARecordIsNotSentMidStream(t *testing.T) {
-	// The zone's SOA comes from the zone row, so a zone_records row typed SOA
-	// is a second, contradictory one — and RFC 5936 §2.2 has no place to put
-	// it: "Intermediate messages MUST NOT contain the SOA resource record."
-	// Nothing writes such a row today; a hand-edited database is where it
-	// comes from, and this is what happens when it does.
 	recs := append(xfrRecords(), store.ZoneRecord{
 		Name: "@", Type: "SOA", TTL: 900, Enabled: true,
 		RData: "ns9." + xfrApex + ". hostmaster." + xfrApex + ". 99 900 300 604800 900",
@@ -1300,11 +1072,6 @@ func TestAStoredSOARecordIsNotSentMidStream(t *testing.T) {
 }
 
 func TestOPTIsEchoedOnTheFirstMessageOnly(t *testing.T) {
-	// RFC 5936 §2.2.5: "If the client has supplied an EDNS OPT RR in the AXFR
-	// query and if the server supports EDNS as well, it SHOULD include one
-	// OPT RR in the first response message and MAY do so in subsequent
-	// response messages." One on the first, none after: the SHOULD is met and
-	// every later envelope keeps the eleven bytes for records.
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrBigRecords(bigZoneRecordCount))
 
 	q := new(dns.Msg)
@@ -1341,10 +1108,8 @@ func TestAnAXFRWithoutEDNSGetsNoOPTAtAll(t *testing.T) {
 }
 
 func TestASignedMultiEnvelopeStreamVerifies(t *testing.T) {
-	// RFC 8945 §5.3.1 chains one running MAC across a transfer's messages,
-	// and dns.Transfer checks it on every one. A stream that arrives without
-	// an error is therefore the assertion — but a stream that verified and
-	// arrived empty would too, so the record count is asserted as well.
+	// RFC 8945 §5.3.1 chains one running MAC across a transfer's messages, and
+	// dns.Transfer checks it on every one.
 	f := newXFRFixture(t, xfrZone("key:ns2."+xfrApex+"."), xfrBigRecords(bigZoneRecordCount))
 	secret := xfrKey(t, f.st, "ns2."+xfrApex, dns.HmacSHA256)
 
@@ -1359,9 +1124,6 @@ func TestASignedMultiEnvelopeStreamVerifies(t *testing.T) {
 }
 
 func TestASignedTransferSpansMoreThanOneMessage(t *testing.T) {
-	// The guard for the test above: it can only be about a *chained*
-	// signature if the stream it verifies is longer than one message, and
-	// nothing in dns.Transfer reports how many it read.
 	f := newXFRFixture(t, xfrZone("key:ns2."+xfrApex+"."), xfrBigRecords(bigZoneRecordCount))
 	name := dns.CanonicalName("ns2." + xfrApex)
 	secret := xfrKey(t, f.st, "ns2."+xfrApex, dns.HmacSHA256)
@@ -1394,9 +1156,6 @@ func TestASignedTransferSpansMoreThanOneMessage(t *testing.T) {
 }
 
 func TestAXFROverUDPIsNotImplemented(t *testing.T) {
-	// RFC 5936 §4.2: "AXFR sessions over UDP transport are not defined." The
-	// RFC names no rcode, so NOTIMP is ours, and it is the honest one for a
-	// transport this server does not implement.
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrRecords())
 
 	m := f.exchangeUDP(t, xfrApex, dns.TypeAXFR)
@@ -1407,10 +1166,6 @@ func TestAXFROverUDPIsNotImplemented(t *testing.T) {
 }
 
 func TestIXFROverUDPIsAnsweredWithASingleSOA(t *testing.T) {
-	// RFC 1995 §2: "If the UDP reply does not fit, the query is responded to
-	// with a single SOA record of the server's current version to inform the
-	// client that a TCP query should be initiated." Our IXFR answer is the
-	// whole zone, so it does not fit for any zone worth transferring.
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrRecords())
 
 	m := f.exchangeUDP(t, xfrApex, dns.TypeIXFR)
@@ -1433,9 +1188,6 @@ func TestIXFROverUDPIsAnsweredWithASingleSOA(t *testing.T) {
 }
 
 func TestUDPIXFRStillObeysTheACL(t *testing.T) {
-	// The gate runs before the transport branch, so a peer outside the ACL
-	// gets the refusal it would get over TCP rather than this server's
-	// current serial.
 	f := newXFRFixture(t, xfrZone("10.0.0.0/24"), xfrRecords())
 
 	m := f.exchangeUDP(t, xfrApex, dns.TypeIXFR)
@@ -1446,12 +1198,6 @@ func TestUDPIXFRStillObeysTheACL(t *testing.T) {
 }
 
 func TestUDPAXFRFromAPeerOutsideTheACLIsRefusedNotNotimp(t *testing.T) {
-	// §9.5.5 spends its longest bullet on this one ordering: the AXFR-over-UDP
-	// row is listed second and *checked* after every row below it, so a peer
-	// that may not be told anything is not told about the transport either.
-	// REFUSED, therefore, and not NOTIMP — the same answer the peer would get
-	// over TCP. The IXFR half of it has a test above; this is the AXFR half,
-	// which is the one the transport branch is actually about.
 	f := newXFRFixture(t, xfrZone("10.0.0.0/24"), xfrRecords())
 
 	m := f.exchangeUDP(t, xfrApex, dns.TypeAXFR)
@@ -1462,12 +1208,6 @@ func TestUDPAXFRFromAPeerOutsideTheACLIsRefusedNotNotimp(t *testing.T) {
 }
 
 func TestAUDPAXFROverTheCapIsStillNotimp(t *testing.T) {
-	// The other constraint on where the slot is taken, and the reason it sits
-	// after the transport branch rather than before it: a UDP AXFR streams
-	// nothing, so it must not spend a slot, and at the cap it must still be
-	// answered NOTIMP — the transport is undefined whether or not this server
-	// is busy, and SERVFAIL would tell a peer to try the same impossible
-	// thing again.
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})
 	hold := func() {
@@ -1508,9 +1248,6 @@ func TestAUDPAXFROverTheCapIsStillNotimp(t *testing.T) {
 }
 
 func TestUDPIXFRToAnApexWeDoNotHoldIsNotAuth(t *testing.T) {
-	// The same ordering from the other side: the transport branch answers a
-	// zone the gate approved, so a zone we do not hold is still NOTAUTH and
-	// never a serial for something else.
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrRecords())
 
 	m := f.exchangeUDP(t, "somewhere.else", dns.TypeIXFR)
@@ -1521,9 +1258,6 @@ func TestUDPIXFRToAnApexWeDoNotHoldIsNotAuth(t *testing.T) {
 }
 
 func TestASignedUDPIXFRIsAnsweredSigned(t *testing.T) {
-	// RFC 8945 §5.3 signs the answer to a signed request, and the single SOA
-	// is an answer like any other. dns.Client verifies it against the same
-	// secret, so a signature it cannot check fails the test here.
 	f := newXFRFixture(t, xfrZone("key:ns2."+xfrApex+"."), xfrRecords())
 	name := dns.CanonicalName("ns2." + xfrApex)
 	secret := xfrKey(t, f.st, "ns2."+xfrApex, dns.HmacSHA256)
@@ -1547,10 +1281,6 @@ func TestASignedUDPIXFRIsAnsweredSigned(t *testing.T) {
 }
 
 func TestAUDPIXFRWithEDNSGetsAnOPTBack(t *testing.T) {
-	// RFC 6891 §6.1.1: "If an OPT record is present in a received request,
-	// compliant responders MUST include an OPT record in their respective
-	// responses." RFC 5936 §2.2.5's first-message-only rule is about a
-	// sequence of messages; a single datagram falls under the plain one.
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrRecords())
 
 	q := new(dns.Msg)
@@ -1570,16 +1300,7 @@ func TestAUDPIXFRWithEDNSGetsAnOPTBack(t *testing.T) {
 	}
 }
 
-// §9.5.7's two runtime bounds: the concurrency cap, and the per-envelope
-// context check that catches a transfer that is merely slow rather than
-// gone for good.
-
 func TestTransfersBeyondTheCapAreRefused(t *testing.T) {
-	// Cap of 1, and a hold hook that blocks the first transfer after it has
-	// taken that one slot but before it streams anything — the same job D2's
-	// testPrimary withHold does from the primary's side of a transfer.
-	// started is buffered so every call after the first can send to it
-	// without blocking; only the first send is ever received.
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})
 	hold := func() {
@@ -1604,9 +1325,7 @@ func TestTransfersBeyondTheCapAreRefused(t *testing.T) {
 		t.Fatal("the first transfer never reached the hold hook")
 	}
 
-	// Held: a second AXFR is refused at the cap rather than queued behind
-	// it. SERVFAIL is the row's rcode (§9.5.5's last), because the reply
-	// says "ask again", not "you may never ask".
+	// Held: a second AXFR is refused at the cap rather than queued behind it.
 	over := f.exchange(t, xfrApex, dns.TypeAXFR)
 	assertRcode(t, over, dns.RcodeServerFailure)
 	if len(over.Answer) != 0 {
@@ -1624,23 +1343,14 @@ func TestTransfersBeyondTheCapAreRefused(t *testing.T) {
 		t.Fatal("the held transfer never finished after release")
 	}
 
-	// Released: a third transfer succeeds, which is what proves the cap is
-	// concurrent rather than cumulative — a permanently spent budget of 1
-	// would refuse this one too. axfrEventually rather than a single axfr:
-	// firstDone firing only proves the client finished reading the first
-	// transfer's wire, not that the server has returned from serve and freed
-	// its slot yet — those are racing, not ordered.
 	rrs := f.axfrEventually(t, xfrApex)
 	if len(rrs) == 0 {
 		t.Fatal("the third transfer carried no records")
 	}
 }
 
-// xfrBrokenApex is a second zone whose one record will not render: "A" with
-// an rdata that is not an address. Nothing writes such a row — the API
-// validates rdata through the same dns.NewRR the transfer renders with — so
-// its provenance is a hand-edited database, which is what the store write
-// below stands in for.
+// xfrBrokenApex is a second zone whose one record will not render: "A" with an rdata
+// that is not an address.
 const xfrBrokenApex = "broken.e412.in"
 
 // brokenZone is that zone, ACL and all.
@@ -1654,20 +1364,6 @@ func brokenZone() (store.Zone, []store.ZoneRecord) {
 }
 
 func TestTheZoneIsBuiltInsideTheConcurrencySlotAndNotBeforeIt(t *testing.T) {
-	// §9.5.7 justifies the cap by what a stalled peer holds: "a goroutine and
-	// that zone's built RR slice". Both have to be inside the cap for that to
-	// be true — a zone rendered before the slot is taken is a whole zone
-	// rendered per connection, at the cost of one dns.NewRR per record, for
-	// peers that are then refused and throw the result away. dns.Server caps
-	// concurrent TCP connections at nothing, so "peers that reach here" is
-	// bounded only by the ACL, and a CIDR ACL is the ordinary configuration.
-	//
-	// Two zones and one slot make the order observable. The good zone's
-	// transfer holds the only slot at the hook; the broken zone is asked for
-	// while it is held. Both outcomes are SERVFAIL, so the rcode cannot tell
-	// which check ran first — the reason recorded against the zone row can:
-	// the cap's if the slot came first, the unrenderable row's if the render
-	// did.
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})
 	hold := func() {
@@ -1713,8 +1409,6 @@ func TestTheZoneIsBuiltInsideTheConcurrencySlotAndNotBeforeIt(t *testing.T) {
 	}
 }
 
-// TestAnUnrenderableRowRefusesTheWholeTransfer is the other half of the pair:
-// with a slot free, the row is what refuses, and the reason names it.
 func TestAnUnrenderableRowRefusesTheWholeTransfer(t *testing.T) {
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrRecords())
 	bz, brecs := brokenZone()
@@ -1729,22 +1423,12 @@ func TestAnUnrenderableRowRefusesTheWholeTransfer(t *testing.T) {
 		t.Fatalf("last_xfr_error = %q, want the unrenderable row's reason", got)
 	}
 
-	// The slot the refused transfer took is back: with the default cap that
-	// is not otherwise visible, and a render failure is the one path that
-	// returns between taking a slot and streaming.
 	if rrs := f.axfrEventually(t, xfrApex); len(rrs) == 0 {
 		t.Fatal("the transfer after the unrenderable one carried no records")
 	}
 }
 
 func TestACapBelowOneIsClampedRatherThanFatal(t *testing.T) {
-	// WithMaxConcurrentTransfers is exported, so its argument comes from
-	// outside. -1 panics inside make(chan struct{}, n) at construction, and 0
-	// leaves slots unbuffered, which makes the non-blocking send take its
-	// default branch every time and every transfer this server serves
-	// SERVFAIL. Both are clamped to one, which is the smallest number that is
-	// still a cap — and the assertion is that a transfer is actually served,
-	// not merely that construction returned.
 	for _, n := range []int{0, -1} {
 		t.Run(fmt.Sprintf("cap %d", n), func(t *testing.T) {
 			f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrRecords(), withMaxConcurrentTransfers(n))
@@ -1759,34 +1443,13 @@ func TestACapBelowOneIsClampedRatherThanFatal(t *testing.T) {
 	}
 }
 
-// stalledZoneRecordCount is deliberately smaller than bigZoneRecordCount:
-// TestTheTransferContextBoundsAStalledTransfer needs at least two envelopes
-// (xfrBigRecords(400) reliably produces them — 400 records past ~44 bytes
-// each is past the 16 KiB target with margin), and no more, because building
-// the answer and batching it happens before the context is ever checked, and
-// -race can make that construction slow enough to eat into a short deadline
-// on a loaded machine. Fewer records means less of the deadline is spent on
-// setup rather than on the thing being tested.
 const stalledZoneRecordCount = 400
 
 func TestTheTransferContextBoundsAStalledTransfer(t *testing.T) {
-	// The context comes from dnssrv.serve (TransferTimeout), so it cannot be
-	// shortened through a TransferServer option; ServeTransfer is called
-	// directly instead, with a writer that blocks in WriteMsg and a context
-	// that expires in 100ms. The zone gives the loop at least two envelopes
-	// to try, which is what makes this test able to fail: a single envelope
-	// would return the moment the (eventually released) write unblocks,
-	// context or no context, and prove nothing about the check between
-	// envelopes.
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrBigRecords(stalledZoneRecordCount))
 	ts := zones.NewTransferServer(f.res, f.st.Zones(), zones.WithMaxConcurrentTransfers(1))
 
 	release := make(chan struct{})
-	// Closed well after the 100ms deadline below, so the context has already
-	// expired by the time WriteMsg returns — standing in for a peer that is
-	// slow rather than gone for good. If the per-envelope check did not run,
-	// the loop would go on to every remaining envelope: release is already
-	// closed by then, so nothing would block it.
 	time.AfterFunc(400*time.Millisecond, func() { close(release) })
 	w := &blockingWriter{release: release, remote: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 40000}}
 
@@ -1806,11 +1469,6 @@ func TestTheTransferContextBoundsAStalledTransfer(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("ServeTransfer did not return within 3 seconds of its context expiring")
 	}
-	// At most one: the loop may notice the expired context before the first
-	// envelope (0 writes) or only after the first one returns (1 write) —
-	// both are the check doing its job. Two or more would mean it kept
-	// going once release made every further write instant, which is what
-	// happens with the check removed.
 	if w.writes > 1 {
 		t.Fatalf("WriteMsg was called %d times; the context should have stopped the loop after at most one stalled envelope", w.writes)
 	}
@@ -1828,16 +1486,6 @@ func TestTheTransferContextBoundsAStalledTransfer(t *testing.T) {
 	}
 }
 
-// deadWriter is the peer §9.5.7 is a bound on: one that stops reading
-// altogether, so WriteMsg blocks with no deadline the library will ever apply
-// (dns.Server.WriteTimeout is documented and never used, and
-// dns.ResponseWriter exposes no connection to set one on).
-//
-// Close is the only lever there is, and it is the one this models: in
-// production it closes the TCP connection, which makes the blocked write fail.
-// A writer whose WriteMsg returned on a timer of its own would test a peer
-// that is slow, which the test above already covers, rather than one that is
-// gone.
 type deadWriter struct {
 	mu     sync.Mutex
 	writes int
@@ -1880,14 +1528,7 @@ func (w *deadWriter) TsigTimersOnly(bool) {}
 func (w *deadWriter) Hijack()             {}
 
 // The case the concurrency cap exists for and nothing exercised: a peer whose
-// WriteMsg never returns at all. The deadline is only checked between
-// envelopes, so a transfer already blocked inside a write stays blocked, and
-// with it a slot that four such peers can exhaust — every later secondary
-// SERVFAILs until those TCP connections die of their own accord, which for a
-// peer that is merely not reading may be never.
-//
-// Closing the writer is the lever, and it is the same one Transferrer.fetch
-// already uses from the client side.
+// WriteMsg never returns at all.
 func TestATransferToAPeerThatNeverReadsReleasesItsSlot(t *testing.T) {
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrBigRecords(stalledZoneRecordCount))
 	ts := zones.NewTransferServer(f.res, f.st.Zones(), zones.WithMaxConcurrentTransfers(1))
@@ -1923,13 +1564,6 @@ func TestATransferToAPeerThatNeverReadsReleasesItsSlot(t *testing.T) {
 	}
 }
 
-// A refusal that says nothing about a zone this server holds is not an
-// operator's problem: an apex it holds nothing for, or a peer using UDP for a
-// TCP protocol, is one unauthenticated packet away for anybody, so a Warn per
-// packet is a log an attacker writes. The NOTIFY gate's twin already logs its
-// refusals at debug for exactly this reason. A refusal *about a zone this
-// server holds* stays loud, because that is the one an operator is hunting
-// when a secondary stops updating.
 func TestARefusalAboutNoZoneOfOursIsNotWarned(t *testing.T) {
 	logs := captureLogs(t)
 	f := newXFRFixture(t, xfrZone("key:ns2."+xfrApex), xfrRecords())
@@ -1958,19 +1592,6 @@ func TestARefusalAboutNoZoneOfOursIsNotWarned(t *testing.T) {
 	}
 }
 
-// §9.5.8: recording what happened. Both outcomes are written to the zone
-// row, refusals included, because "ns2 is not updating" is usually "ns2 is
-// not in allow_transfer" and the log is not where an operator looks first.
-// The tests below call ServeTransfer directly, the way the concurrency-cap
-// and stalled-transfer tests above already do, so the store handed to
-// NewTransferServer can be a counting wrapper rather than the fixture's own.
-
-// countingZoneStore counts calls to NoteTransferRequest and delegates
-// everything else, NoteTransferRequest included, to the store.ZoneStore it
-// wraps — unless err is set, in which case NoteTransferRequest is counted and
-// fails without reaching the wrapped store at all. It exists to assert how
-// many state writes a run of transfers produced, which the store's own
-// tests (zones_test.go, package store) have no reason to expose.
 type countingZoneStore struct {
 	store.ZoneStore
 	mu  sync.Mutex
@@ -1994,13 +1615,6 @@ func (c *countingZoneStore) count() int {
 	return c.n
 }
 
-// stallingZoneStore blocks inside its first NoteTransferRequest until
-// release is closed, standing in for a state write that is slow rather than
-// failing — sqlite serialises every write behind one connection
-// (SetMaxOpenConns(1)), so one is not hypothetical. entered closes as that
-// first call begins, so a test can act while it is still in flight. Every
-// later call delegates straight through, which the throttle means there
-// usually is not one of.
 type stallingZoneStore struct {
 	store.ZoneStore
 	mu      sync.Mutex
@@ -2028,9 +1642,6 @@ func xfrAxfrMsg(qname string) *dns.Msg {
 	return m
 }
 
-// zoneRowByName reads the current state of the zone named name back out of
-// the fixture's store — the only way to see what NoteTransferRequest wrote,
-// since dns.Transfer.In discards everything but the wire records.
 func (f *xfrFixture) zoneRowByName(t *testing.T, name string) store.Zone {
 	t.Helper()
 	all, err := f.st.Zones().Zones(context.Background())
@@ -2061,9 +1672,6 @@ func TestASuccessfulTransferRecordsWhoTookIt(t *testing.T) {
 	if zn.LastXfrAt != now.UnixMilli() {
 		t.Errorf("last_xfr_at = %d, want the injected now (%d)", zn.LastXfrAt, now.UnixMilli())
 	}
-	// The address only, no port: captureWriter.RemoteAddr is
-	// 127.0.0.1:40000, and the port is a new ephemeral number every time —
-	// it identifies nothing.
 	if zn.LastXfrPeer != "127.0.0.1" {
 		t.Errorf("last_xfr_peer = %q, want 127.0.0.1 with no port", zn.LastXfrPeer)
 	}
@@ -2094,32 +1702,12 @@ func TestARefusalRecordsItsReason(t *testing.T) {
 	}
 }
 
-// xfrUDPAXFRMsg is a plain AXFR query for qname, the message shape
-// TestAUDPAXFRRefusalWritesNothingToAnExistingRow and
-// TestAUDPGateRefusalWritesNothing hand to ServeTransfer directly, alongside
-// a captureWriter whose remote is a *net.UDPAddr — the same query
-// xfrAxfrMsg builds, but naming it separately keeps the UDP-recording tests
-// from reading as though the qtype were the thing under test. It is not: the
-// transport is.
 func xfrUDPAXFRMsg(qname string) *dns.Msg {
 	m := new(dns.Msg)
 	m.SetQuestion(dns.Fqdn(qname), dns.TypeAXFR)
 	return m
 }
 
-// TestAUDPAXFRRefusalWritesNothingToAnExistingRow pins the case hit live: a
-// UDP AXFR probe (RFC 5936 §4.2's undefined transport, answered NOTIMP)
-// followed a real TCP transfer and overwrote what that transfer had just
-// recorded — "Last served 2m ago to 192.168.150.40" replaced by "Refused
-// 192.168.150.40 — AXFR over UDP is not defined", from the same peer,
-// describing the same zone. §9.5.8's TCP-only rule exists precisely so a
-// probe like this cannot displace a transfer's own record of itself.
-//
-// ServeTransfer is called directly, as the rest of this recording section
-// does, rather than through the fixture's real listener: a client sees a
-// transfer as complete the instant it finishes reading the wire, which races
-// the server's own note() write (see axfrEventually's comment above), and
-// that race would make this test flaky in the direction that hides the bug.
 func TestAUDPAXFRRefusalWritesNothingToAnExistingRow(t *testing.T) {
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrRecords())
 	clock := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
@@ -2137,10 +1725,8 @@ func TestAUDPAXFRRefusalWritesNothingToAnExistingRow(t *testing.T) {
 		t.Fatal("the TCP transfer recorded nothing to compare against")
 	}
 
-	// An hour later — past transferStateThrottle by a wide margin, so a
-	// write here is not merely one the throttle happened to suppress. If
-	// the UDP refusal reached note() at all, this would overwrite
-	// last_xfr_at/last_xfr_error with the probe's own.
+	// An hour later — past transferStateThrottle by a wide margin, so a write here
+	// is not merely one the throttle happened to suppress.
 	clock = clock.Add(time.Hour)
 	udpW := &captureWriter{remote: &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 40000}}
 	ts.ServeTransfer(context.Background(), udpW, xfrUDPAXFRMsg(xfrApex), "", dnssrv.ErrTSIGUnsigned)
@@ -2154,12 +1740,6 @@ func TestAUDPAXFRRefusalWritesNothingToAnExistingRow(t *testing.T) {
 	}
 }
 
-// TestAUDPGateRefusalWritesNothing is the other half: a peer outside
-// allow_transfer, asking over UDP, is the write the security review flagged
-// as spoofable — a UDP source address is trivial to forge, so recording it
-// would let an off-path attacker plant an arbitrary last_xfr_peer. TCP-only
-// recording closes it for every refusal the gate can produce, not only the
-// AXFR-over-UDP one above.
 func TestAUDPGateRefusalWritesNothing(t *testing.T) {
 	f := newXFRFixture(t, xfrZone("10.0.0.0/24"), xfrRecords())
 	clock := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
@@ -2191,9 +1771,6 @@ func TestAUDPGateRefusalWritesNothing(t *testing.T) {
 }
 
 func TestStateWritesAreThrottled(t *testing.T) {
-	// A peer outside the ACL, asked ten times with the clock held still: an
-	// unauthenticated peer in a loop must not become an UPDATE loop against
-	// sqlite's single connection.
 	f := newXFRFixture(t, xfrZone("10.0.0.0/24"), xfrRecords())
 	now := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
 	counting := &countingZoneStore{ZoneStore: f.st.Zones()}
@@ -2208,9 +1785,8 @@ func TestStateWritesAreThrottled(t *testing.T) {
 }
 
 func TestAChangedOutcomeIsWrittenThroughTheThrottle(t *testing.T) {
-	// A refusal, then — one second later, well inside the ten-second window
-	// — a success. A screen that kept saying "refused" for the other nine
-	// seconds would be wrong exactly when someone is watching it.
+	// A refusal, then — one second later, well inside the ten-second window — a
+	// success.
 	f := newXFRFixture(t, xfrZone(""), xfrRecords()) // empty ACL: default deny
 	now := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
 	counting := &countingZoneStore{ZoneStore: f.st.Zones()}
@@ -2236,12 +1812,6 @@ func TestAChangedOutcomeIsWrittenThroughTheThrottle(t *testing.T) {
 }
 
 func TestDifferentRefusalReasonsInsideTheWindowWriteOnce(t *testing.T) {
-	// Two different refusal reasons for the same zone and peer are still
-	// both refusals — not the served↔refused transition the override
-	// exists for — so this must stay throttled to one write. A peer that
-	// alternates between refusal shapes (here: an unsigned request, then one
-	// signed under a key this server does not hold) must not turn the
-	// override into an unthrottled write on every request.
 	f := newXFRFixture(t, xfrZone("10.0.0.0/24"), xfrRecords())
 	now := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
 	counting := &countingZoneStore{ZoneStore: f.st.Zones()}
@@ -2265,9 +1835,6 @@ func TestDifferentRefusalReasonsInsideTheWindowWriteOnce(t *testing.T) {
 }
 
 func TestTheRefusalLogIsNeverThrottled(t *testing.T) {
-	// The throttle bounds the database write; the log line is what an
-	// operator watching a live log sees, and it fires on every refusal
-	// regardless of what the throttle did to the write.
 	f := newXFRFixture(t, xfrZone("10.0.0.0/24"), xfrRecords())
 	now := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
 	counting := &countingZoneStore{ZoneStore: f.st.Zones()}
@@ -2288,10 +1855,6 @@ func TestTheRefusalLogIsNeverThrottled(t *testing.T) {
 }
 
 func TestTheThrottleIsPerZone(t *testing.T) {
-	// A refusal on zone A, immediately followed by a refusal on zone B, the
-	// clock held still: the throttle must be keyed by zone, not global, or
-	// the second write would be dropped as though it were a repeat of the
-	// first.
 	f := newXFRFixture(t, xfrZone("10.0.0.0/24"), xfrRecords())
 	ctx := context.Background()
 
@@ -2313,9 +1876,6 @@ func TestTheThrottleIsPerZone(t *testing.T) {
 	wB := new(captureWriter)
 	ts.ServeTransfer(ctx, wB, xfrAxfrMsg("zoneb.test"), "", dnssrv.ErrTSIGUnsigned)
 
-	// Both refused: the throttle must not be reachable through the
-	// changed-outcome override either, which a served zone B would leave
-	// this test unable to tell apart from.
 	if wA.msg == nil || wA.msg.Rcode != dns.RcodeRefused {
 		t.Fatalf("zone A's transfer was %v, want REFUSED", wA.msg)
 	}
@@ -2349,16 +1909,6 @@ func TestAFailedStateWriteDoesNotFailTheTransfer(t *testing.T) {
 }
 
 func TestTheSlotIsFreedBeforeTheStateWrite(t *testing.T) {
-	// Two runtime bounds that must not be chained together: §9.5.7's slot
-	// bounds a peer that has stopped reading, and §9.5.8's write is a
-	// synchronous UPDATE behind sqlite's one connection. Freeing the slot
-	// after the write would make a slow database shrink the transfer cap for
-	// peers that already have their zone and have gone.
-	//
-	// It is a one-line invariant with no rcode of its own, and replacing the
-	// explicit release with a plain deferred one passes every other test in
-	// this package. The cap is 1 here, so a slot still held is a second
-	// transfer refused.
 	f := newXFRFixture(t, xfrZone("127.0.0.0/8"), xfrRecords())
 	stalling := &stallingZoneStore{
 		ZoneStore: f.st.Zones(),
@@ -2378,10 +1928,8 @@ func TestTheSlotIsFreedBeforeTheStateWrite(t *testing.T) {
 		t.Fatal("the first transfer never reached its state write")
 	}
 
-	// It has streamed its whole zone and is now inside note, which is not
-	// going to return. The only slot has to be back already. (This second
-	// transfer's own note is dropped by the throttle — same zone, same
-	// outcome, inside the window — so it does not stall in turn.)
+	// It has streamed its whole zone and is now inside note, which is not going to
+	// return.
 	w := new(captureWriter)
 	ts.ServeTransfer(context.Background(), w, xfrAxfrMsg(xfrApex), "", dnssrv.ErrTSIGUnsigned)
 	if w.msg == nil {
@@ -2400,11 +1948,8 @@ func TestTheSlotIsFreedBeforeTheStateWrite(t *testing.T) {
 	}
 }
 
-// §6 of docs/superpowers/specs/2026-09-11-config-sync-design.md: a replica
-// registered with its main transfers every primary zone on the strength of
-// the sync key alone. The zone here is untouched — allow_transfer is the ""
-// every zone is created with — because the point of the clause is that
-// adding a replica does not mean editing each zone's ACL.
+// Registered replicas can transfer primary zones using the sync key alone.
+// Leave allow_transfer empty to exercise that path.
 func TestRegisteredReplicaMayTransferWithoutAnACLEntry(t *testing.T) {
 	syncName := dns.CanonicalName("sync." + xfrApex)
 	otherName := dns.CanonicalName("ns2." + xfrApex)
@@ -2427,26 +1972,18 @@ func TestRegisteredReplicaMayTransferWithoutAnACLEntry(t *testing.T) {
 	// about one key, not about "any signature from a box we have heard of".
 	assertRcode(t, f.exchangeSigned(t, xfrApex, otherName, dns.HmacSHA256, otherSecret, time.Now().Unix()), dns.RcodeRefused)
 
-	// And the sync key from a box that is not registered: knowing the secret
-	// is not the whole of the rule, or a replica the operator removed would
-	// keep transferring.
 	g := newXFRFixture(t, xfrZone(""), xfrRecords(),
 		withReplicaAllow(func(string, netip.Addr) bool { return false }))
 	xfrKey(t, g.st, syncName, dns.HmacSHA256)
 	assertRcode(t, g.exchangeSigned(t, xfrApex, syncName, dns.HmacSHA256, syncSecret, time.Now().Unix()), dns.RcodeRefused)
 
-	// An unsigned request, against a hook that admits everything it is
-	// asked about. It is never asked: a peer that presented no signature is
-	// only an address, and an address alone is what allow_transfer is for.
-	// The clause authenticates a replica by its key, so there has to be one.
+	// An unsigned request, against a hook that admits everything it is asked about.
 	h := newXFRFixture(t, xfrZone(""), xfrRecords(),
 		withReplicaAllow(func(string, netip.Addr) bool { return true }))
 	assertRcode(t, h.exchange(t, xfrApex, dns.TypeAXFR), dns.RcodeRefused)
 }
 
-// The implicit allow is the main handing out the zones it authors (§6). A
-// secondary holds someone else's data on loan, and the operator's
-// allow_transfer is the only thing that says who may have a copy of it.
+// The implicit allow is the main handing out the zones it authors.
 func TestTheReplicaAllowDoesNotReachASecondaryZone(t *testing.T) {
 	syncName := dns.CanonicalName("sync." + xfrApex)
 	base := time.Now()

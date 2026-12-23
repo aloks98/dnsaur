@@ -28,20 +28,7 @@ import { totpCodeSchema } from "../lib/schemas";
 
 type Step = "credentials" | "totp";
 
-/**
- * One schema per step, rather than one for the form.
- *
- * The verification code field only exists — and only has to hold six
- * digits — once the server has asked for it; on the credentials step it's
- * an unmounted, empty string that must not block the first submit. A
- * resolver validates the whole schema at once (unlike per-field `rules`,
- * which only ran for mounted fields), so the step picks the schema and
- * `useForm` is handed the matching resolver on every render.
- *
- * Neither username nor password is trimmed: whitespace can be part of a
- * password, and this only has to reject the empty string exactly as the
- * `required` rule it replaces did.
- */
+/** Validate the password and TOTP steps separately. */
 const credentialsSchema = z.object({
   username: z.string().min(1, "Username is required"),
   password: z.string().min(1, "Password is required"),
@@ -59,12 +46,8 @@ interface FormError {
 }
 
 /**
- * Gives step content a quiet, mechanical settle-in (fade + slight rise)
- * whenever `step` changes, instead of the credentials/TOTP swap just
- * popping. Deliberately entrance-only (no exit animation) to keep this
- * proportional to a small auth screen. Respects reduced-motion by only
- * ever applying the transition itself under `motion-safe`, so with motion
- * reduced the content still appears — just without the animated approach.
+ * Gives step content a quiet, mechanical settle-in (fade + slight rise) whenever
+ * `step` changes, instead of the credentials/TOTP swap just popping.
  */
 function useStepTransition(step: Step) {
   const [settled, setSettled] = useState(false);
@@ -88,12 +71,8 @@ function useStepTransition(step: Step) {
 }
 
 /**
- * A rejected submission, said next to the field that was rejected rather
- * than in a banner above the form.
- *
- * These are not validation messages — the form is well-formed, the server
- * just said no — so they don't go through FormMessage, which is driven by
- * the resolver and would be cleared by the next keystroke.
+ * A rejected submission, said next to the field that was rejected rather than in a
+ * banner above the form.
  */
 function SubmitError({ children }: { children: ReactNode }) {
   return (
@@ -104,24 +83,7 @@ function SubmitError({ children }: { children: ReactNode }) {
   );
 }
 
-/**
- * Login screen with an optional TOTP second step.
- *
- * POST /auth/login can reply three different ways: 200 (session cookie set —
- * useLogin invalidates `me` and the app's auth gate swaps to the
- * authenticated routes on its own, no navigation needed here), 428 (the
- * account has TOTP enabled and *no* code was supplied), or 401 (anything
- * else the server rejects: wrong username, wrong password — and wrong TOTP
- * code, since internal/auth/service.go maps a supplied-but-invalid code to
- * ErrBadCredentials, not ErrTOTPRequired). A 428 is not a "failure" — it's an
- * expected step — so it silently reveals the verification-code step. A 401
- * *while on that step* is a rejected code: it keeps the user there with the
- * password intact, rather than bouncing them back to retype everything.
- *
- * Username and password stay registered in the form (react-hook-form keeps
- * unmounted field values by default) across the step change, since the
- * second request must resend them alongside totp_code.
- */
+/** Login screen with an optional TOTP second step. */
 export function Login() {
   const qc = useQueryClient();
   const login = useLogin();
@@ -135,12 +97,7 @@ export function Login() {
     defaultValues: { username: "", password: "", totpCode: "" },
   });
 
-  // Focus the code the moment the step reveals it. An `autoFocus` attribute
-  // would do the same thing but fires on mount regardless of how the field
-  // got there, which is the usability problem the a11y rule is about; this
-  // only moves focus as the direct result of the user submitting. An effect
-  // rather than a call beside setStep(): the field does not exist until the
-  // render that state change causes.
+  // Focus the code the moment the step reveals it.
   useEffect(() => {
     if (step === "totp") form.setFocus("totpCode");
   }, [step, form]);
@@ -166,27 +123,16 @@ export function Login() {
       },
       {
         onSuccess: () => toast.success("Logged in"),
-        // Rejections are said once, inline, and nowhere else. Every branch
-        // below used to raise a toast as well, in different words from the
-        // banner it sat above — "Invalid username or password." over
-        // "Username or password is wrong." reads as two failures, and the
-        // toast is gone by the time the retry is typed.
+        // Rejections are said once, inline, and nowhere else.
         onError: (err) => {
           if (err instanceof ApiError && err.status === 428) {
             form.resetField("totpCode");
             setStep("totp");
             return;
           }
-          // A *wrong* code is 401, not 428: internal/auth/service.go only
-          // returns ErrTOTPRequired when no code was supplied at all, so a
-          // supplied-but-invalid one comes back as plain bad credentials.
-          // Stay on the code step (the password is still valid and must not
-          // be thrown away) and say what actually went wrong.
+          // A missing code returns 428. On 401, let the user retry the code without retyping the password.
           if (err instanceof ApiError && err.status === 401 && step === "totp") {
-            // Says only that the code was wrong. "Your password is still
-            // accepted" confirms the password to whoever is typing, and the
-            // rotation lecture tells the owner of an authenticator app how
-            // their authenticator app works.
+            // Says only that the code was wrong.
             const message = "That code didn't match.";
             setFormError({ setupRequired: false, message });
             form.resetField("totpCode");
@@ -224,13 +170,6 @@ export function Login() {
       title={onCredentials ? "Log in to dnsaur" : "Enter your code"}
       footer={
         onCredentials ? (
-          // The build is worth stating on a self-hosted box: this is the one
-          // screen an operator reaches before any chrome exists, and "which
-          // version am I actually running?" is the first question when
-          // something looks wrong. GET /health is public, so it answers even
-          // signed out. The `v` is added here rather than baked into the
-          // reported string, and stripped first so a tag that already has one
-          // doesn't render as "vv".
           <>{health.data ? `dnsaur v${health.data.version.replace(/^v/, "")}` : "dnsaur"}</>
         ) : (
           <>Lost your authenticator? You&apos;ll need shell access to reset it.</>
@@ -238,16 +177,7 @@ export function Login() {
       }
     >
       <Card className="gap-4 p-5">
-        {/* Nothing on the code step, deliberately. The artboard says "Your
-            password was accepted" there, which states out loud that the
-            password was right — useful to the account's owner and equally
-            useful to someone who has only the password. The field's own hint
-            below already says where the code comes from, so the sentence was
-            not carrying anything else.
-            This narrows the leak rather than closing it: the server answers
-            428 only for credentials it accepted, so *arriving* at this step
-            is itself the signal. Removing the wording is the part the UI can
-            control. */}
+        {/* Nothing on the code step, deliberately. */}
         {onCredentials && (
           <p className="text-sm text-pretty text-muted-foreground">
             Enter your credentials to continue.

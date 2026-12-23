@@ -4,9 +4,6 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { buildUpstream, parseUpstreams, type UpstreamScheme } from "./upstreams";
 
-// The same file internal/upstream/addr_test.go reads. Two parsers, one
-// grammar: a change here fails both suites until both agree, which is the
-// only thing keeping the form's rules and the server's rules from drifting.
 const fixture = JSON.parse(
   readFileSync(
     resolve(
@@ -66,16 +63,6 @@ describe("parseUpstreams", () => {
   });
 });
 
-// buildUpstream is the inverse of the canonical form, used by the preset
-// picker (Task 9+) to write an entry into the upstreams field. Its whole
-// contract is this invariant: what it builds has to parse back into
-// exactly itself, or a saved preset silently drifts from what the picker
-// showed. This was found broken for https with no explicit path — the
-// builder passed `path` straight through instead of promoting an empty or
-// bare "/" to the DoH default the parser applies, so
-// buildUpstream("https", addr, name) produced a string that did not
-// round-trip. Covering all three schemes, including both a DoH call with
-// no path and one with an explicit non-default path, is what pins that.
 describe("buildUpstream", () => {
   const cases: {
     name: string;
@@ -93,9 +80,6 @@ describe("buildUpstream", () => {
       addr: "[2606:4700:4700::1111]:853",
       verifyName: "cloudflare-dns.com",
     },
-    // No explicit path: the builder must promote to defaultDoHPath itself,
-    // the same way the parser does, or this drifts from what re-parsing
-    // the built string produces.
     {
       name: "https with no explicit path",
       scheme: "https",

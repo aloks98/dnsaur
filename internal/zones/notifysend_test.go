@@ -48,14 +48,6 @@ func newNotifyResponder(t *testing.T, rcode int, silent bool) *notifyResponder {
 	return r
 }
 
-// newTSIGNotifyResponder answers only a NOTIFY that verifies against keys,
-// REFUSED otherwise — mirrors probe_test.go's newTSIGSOAServer, the pattern
-// this package already uses to prove a client signs rather than merely
-// carries a TsigProvider that never gets exercised. signReply controls
-// whether a request that verified gets a signed reply back — RFC 8945 §5.4
-// requires it — mirroring transferserver.go's signIfVerified. The tests that
-// pass true and false for it are what prove Send checks this on the way in,
-// not merely produces it on the way out.
 func newTSIGNotifyResponder(t *testing.T, keys dnssrv.TSIGKeys, signReply bool) *notifyResponder {
 	t.Helper()
 	r := &notifyResponder{rcode: dns.RcodeSuccess}
@@ -79,9 +71,6 @@ func newTSIGNotifyResponder(t *testing.T, keys dnssrv.TSIGKeys, signReply bool) 
 			}
 			reply.SetRcode(m, dns.RcodeSuccess)
 			if signReply {
-				// The stub carries no MAC yet — WriteMsg computes it via the
-				// server's own TsigProvider, set above, exactly as
-				// transferserver.go's signIfVerified relies on.
 				reply.Extra = append(reply.Extra, dnssrv.ReplyTSIG(reply, req.Hdr.Name, req))
 			}
 			_ = w.WriteMsg(reply)
@@ -93,11 +82,6 @@ func newTSIGNotifyResponder(t *testing.T, keys dnssrv.TSIGKeys, signReply bool) 
 	return r
 }
 
-// freeUDPPort finds a currently-free UDP port on 127.0.0.1, by binding and
-// immediately releasing it — the same trick TestSendReportsPortUnreachableDistinctly
-// already uses for a single address. Used by the fan-out tests, which need
-// two loopback addresses sharing one port number (a NotifyTarget carries one
-// Port applied to every address a hostname resolves to).
 func freeUDPPort(t *testing.T) int {
 	t.Helper()
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
@@ -113,12 +97,6 @@ func freeUDPPort(t *testing.T) int {
 	return port
 }
 
-// fakeAResolver returns a *net.Resolver that answers only an A query for
-// host, with ips in order, and NOERROR/no-records for anything else —
-// notably AAAA, which LookupNetIP queries in parallel with A. A real
-// resolver gives a test no control over which of a hostname's addresses
-// come back or in what order; this does, which is the only way to exercise
-// Send's multi-address fan-out deterministically.
 func fakeAResolver(t *testing.T, host string, ips []net.IP) *net.Resolver {
 	t.Helper()
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
@@ -231,10 +209,7 @@ func TestSendTimesOutOnASilentTarget(t *testing.T) {
 	}
 }
 
-// RFC 1996 §3.6's second stop condition. Nothing is listening on a closed
-// port, so the kernel returns ECONNREFUSED — positive evidence, distinct
-// from a timeout, and worth reporting as its own case rather than burning
-// four more attempts on it.
+// RFC 1996 §3.6's second stop condition.
 func TestSendReportsPortUnreachableDistinctly(t *testing.T) {
 	// Bind and immediately release, so the port is almost certainly closed.
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
@@ -254,10 +229,6 @@ func TestSendReportsPortUnreachableDistinctly(t *testing.T) {
 	}
 }
 
-// §3.6 requires the response to match the request's query ID and QNAME. A
-// connected socket covers the source address and port; these two do not come
-// for free, and without them an off-path response with a guessed ID ends a
-// round that never landed.
 func TestSendRejectsAMismatchedResponse(t *testing.T) {
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
@@ -293,10 +264,6 @@ func TestSendRejectsAMismatchedResponse(t *testing.T) {
 	}
 }
 
-// §3.6 also requires the response's QNAME to match. A correct ID answering
-// about the wrong zone is just as much a response that never landed, and
-// without this check on top of the ID check a confused or off-path reply
-// naming a different zone would end this round.
 func TestSendRejectsAResponseForTheWrongQuestion(t *testing.T) {
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
@@ -348,11 +315,8 @@ func TestSendResolvesAHostnameAtSendTime(t *testing.T) {
 	}
 }
 
-// Send is supposed to reuse Transferrer.fetch's signing mechanism rather
-// than a second HMAC implementation (notifysend.go's package comment). This
-// is the proof: a responder that verifies the request and REFUSES anything
-// that does not, exactly the pairing probe_test.go and transfer_test.go use
-// for their own signing client sides.
+// Send is supposed to reuse Transferrer.fetch's signing mechanism rather than a
+// second HMAC implementation (notifysend.go's package comment).
 func TestSendSignsWithTSIGWhenAKeyIsGiven(t *testing.T) {
 	st := openTestStore(t)
 	keyID := storeTSIGKey(t, st, "notify-key."+notifyApex)
@@ -368,9 +332,6 @@ func TestSendSignsWithTSIGWhenAKeyIsGiven(t *testing.T) {
 	}
 }
 
-// The same responder, unsigned. This is what makes the test above mean
-// something: without it, a Send that silently carried no TSIG would pass
-// against a responder that happened not to care.
 func TestSendAgainstATSIGResponderFailsUnsigned(t *testing.T) {
 	st := openTestStore(t)
 	r := newTSIGNotifyResponder(t, st.TSIGKeys(), true)
@@ -384,13 +345,6 @@ func TestSendAgainstATSIGResponderFailsUnsigned(t *testing.T) {
 	}
 }
 
-// RFC 8945 §5.4: a signed request's response must be signed too. miekg's
-// ReadMsg only verifies a TSIG that is present (client.go:267, "if t :=
-// m.IsTsig(); t != nil") — a reply carrying none skips verification
-// entirely. So without a check here, a spoofed *unsigned* reply that merely
-// guesses the ID and QNAME would end the round exactly as an authentic
-// signed one would, and TSIG would contribute nothing at all to the
-// response path.
 func TestSendRejectsAnUnsignedResponseToASignedNotify(t *testing.T) {
 	st := openTestStore(t)
 	keyID := storeTSIGKey(t, st, "notify-key."+notifyApex)
@@ -410,12 +364,6 @@ func TestSendRejectsAnUnsignedResponseToASignedNotify(t *testing.T) {
 	}
 }
 
-// §3.6's matching rule plus §4.8: reading exactly once would let a single
-// non-matching datagram end the attempt before the real response has a
-// chance to arrive — so an off-path sender who reaches the ephemeral port
-// with one guessed ID would burn one of the round's five attempts,
-// repeatably. The read has to wait out the deadline, discarding whatever
-// doesn't match, rather than stopping at the first packet.
 func TestSendIgnoresAStrayPacketAndWaitsForTheRealResponse(t *testing.T) {
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
@@ -433,9 +381,6 @@ func TestSendIgnoresAStrayPacketAndWaitsForTheRealResponse(t *testing.T) {
 			return
 		}
 
-		// A stray packet with a guessed-but-wrong ID, standing in for an
-		// off-path attacker — sent (and so read) before the real response,
-		// so the loop must not stop here.
 		bad := new(dns.Msg)
 		bad.SetReply(m)
 		bad.Id = m.Id + 1
@@ -457,16 +402,11 @@ func TestSendIgnoresAStrayPacketAndWaitsForTheRealResponse(t *testing.T) {
 	}
 }
 
-// Finding 3: each resolved address must get its own timeout, not a share of
-// one deadline installed before the fan-out starts. A first address that
-// silently drops every packet must not leave the second address's own
-// attempt with an already-expired deadline instead of a real attempt.
+// Finding 3: each resolved address must get its own timeout, not a share of one
+// deadline installed before the fan-out starts.
 func TestSendTriesEachAddressWithItsOwnTimeout(t *testing.T) {
 	port := freeUDPPort(t)
 
-	// Silent, tried first: consumes a full attempt's timeout if — and only
-	// if — each address gets its own, rather than sharing one deadline
-	// installed before the loop starts.
 	silentPC, err := net.ListenPacket("udp", "127.0.0.2:"+strconv.Itoa(port))
 	if err != nil {
 		t.Skipf("could not bind 127.0.0.2 (needed as a second loopback address): %v", err)
@@ -503,12 +443,6 @@ func TestSendTriesEachAddressWithItsOwnTimeout(t *testing.T) {
 	}
 }
 
-// Finding 4: the fan-out's failures are accumulated, and the classification
-// is decided from the whole set — not from whichever address's attempt
-// happened to run last. A target with one address that is merely slow (a
-// timeout, an unknown outcome) and one address that is confirmed
-// unreachable (ECONNREFUSED, positive evidence) must not end the round: the
-// address that matters might still answer.
 func TestSendDoesNotEndTheRoundWhenOnlySomeAddressesAreUnreachable(t *testing.T) {
 	port := freeUDPPort(t)
 
@@ -521,9 +455,6 @@ func TestSendDoesNotEndTheRoundWhenOnlySomeAddressesAreUnreachable(t *testing.T)
 	go func() { _ = silentSrv.ActivateAndServe() }()
 	t.Cleanup(func() { _ = silentSrv.Shutdown() })
 
-	// Closed at 127.0.0.2: bind and release, so nothing is listening there
-	// and the kernel answers with ICMP port-unreachable — positive evidence,
-	// the same trick TestSendReportsPortUnreachableDistinctly uses.
 	closedPC, err := net.ListenPacket("udp", "127.0.0.2:"+strconv.Itoa(port))
 	if err != nil {
 		t.Skipf("could not bind 127.0.0.2 (needed as a second loopback address): %v", err)

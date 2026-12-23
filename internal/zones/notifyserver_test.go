@@ -19,9 +19,7 @@ import (
 
 const notifyApex = "example.com"
 
-// fakeRefresher stands in for *Refresher. Refresh records the zone it was
-// asked for and blocks on gate when the test supplies one, so a test can
-// observe the reply while a transfer is still running.
+// fakeRefresher stands in for *Refresher.
 type fakeRefresher struct {
 	mu    sync.Mutex
 	calls []int64
@@ -30,11 +28,7 @@ type fakeRefresher struct {
 	// ctxAlive records whether the context Refresh was handed was still
 	// live when it ran — the whole point of the background handoff.
 	ctxAlive bool
-	// entered, when non-nil, gets one non-blocking send per call *before*
-	// gate is waited on. gate alone cannot tell a test that the work
-	// goroutine is running, only that it has finished, and a lifetime test
-	// has to catch it in flight.
-	entered chan struct{}
+	entered  chan struct{}
 }
 
 func (f *fakeRefresher) Refresh(ctx context.Context, zoneID int64) (zones.TransferResult, error) {
@@ -60,11 +54,8 @@ func (f *fakeRefresher) count() int {
 	return len(f.calls)
 }
 
-// fakeProbe stands in for *Transferrer's SOA probe: it answers whatever
-// serial the test has last put on the primary, and counts how many times it
-// was asked. The count is the assertion the throttle tests actually turn on —
-// "one probe per window" is a statement about this number, not about how many
-// packets arrived.
+// fakeProbe stands in for *Transferrer's SOA probe: it answers whatever serial the
+// test has last put on the primary, and counts how many times it was asked.
 type fakeProbe struct {
 	mu     sync.Mutex
 	serial uint32
@@ -90,11 +81,8 @@ func (p *fakeProbe) count() int {
 	return p.calls
 }
 
-// fakeClock is a clock a test can move while the server's own goroutines are
-// reading it. A plain variable closed over by WithNotifyServerNow was enough
-// while only the request goroutine read the clock; the work a deferred NOTIFY
-// waits out reads it from a goroutine of its own, so anything a test moves
-// under it has to be synchronised or it is a data race rather than a test.
+// fakeClock is a clock a test can move while the server's own goroutines are reading
+// it.
 type fakeClock struct {
 	mu sync.Mutex
 	t  time.Time
@@ -123,10 +111,8 @@ type notifyFixture struct {
 	zone store.Zone
 }
 
-// openTestStore returns a fresh sqlite store rooted in t.TempDir(), closed
-// on cleanup. Every fixture in this package that needs a real store rather
-// than a fake goes through this rather than opening one itself, so there is
-// one place that knows how a test store is built.
+// openTestStore returns a fresh sqlite store rooted in t.TempDir(), closed on
+// cleanup.
 func openTestStore(t *testing.T) store.Store {
 	t.Helper()
 	st, err := store.Open(context.Background(), "sqlite", t.TempDir()+"/t.db")
@@ -158,10 +144,8 @@ func newNotifyFixture(t *testing.T, z store.Zone, opts ...zones.NotifyServerOpti
 		t.Fatalf("Reload: %v", err)
 	}
 	rf := &fakeRefresher{}
-	// The key store is wired the way production wires it (internal/app), so
-	// every row here exercises the real shape. A zone naming a key id no row
-	// answers to — which is most of the table — reads exactly as it did
-	// before it was attached.
+	// The key store is wired the way production wires it (internal/app), so every
+	// row here exercises the real shape.
 	opts = append([]zones.NotifyServerOption{zones.WithNotifyKeys(st.TSIGKeys())}, opts...)
 	return &notifyFixture{
 		ns:   zones.NewNotifyServer(res, st.Zones(), rf, opts...),
@@ -171,17 +155,6 @@ func newNotifyFixture(t *testing.T, z store.Zone, opts ...zones.NotifyServerOpti
 	}
 }
 
-// notify sends one NOTIFY through the gate and returns the reply. peer is
-// the source address the gate matches against `primaries`.
-//
-// key and tsigErr are passed straight through, exactly as dnssrv.Server.serve
-// passes what RequireTSIG already concluded rather than recomputing it. But
-// RequireTSIG never strips the TSIG RR from the message it verified — a
-// signed-but-failing request still carries one on the wire, which is what
-// lets errorTSIG (reused from D3) build a reply naming the key and algorithm
-// the request claimed. So a non-empty key here attaches a matching stub TSIG
-// RR to m, the way a real signed request would arrive with one whether or
-// not it goes on to verify.
 func (f *notifyFixture) notify(t *testing.T, apex string, qtype uint16, peer, key string, tsigErr error) *dns.Msg {
 	t.Helper()
 	m := new(dns.Msg).SetNotify(dns.Fqdn(apex))
@@ -206,8 +179,6 @@ func notifyZone() store.Zone {
 		SOANS:     "ns1." + notifyApex, SOAMbox: "hostmaster." + notifyApex,
 		SOASerial: 10, SOARefresh: 3600, SOARetry: 600,
 		SOAExpire: 604800, SOAMinimum: 300, SOATTL: 900,
-		// A non-zero refreshed_at, so these rows exercise the gate rather
-		// than the never-transferred shortcut (Task 7).
 		RefreshedAt: 1,
 	}
 }
@@ -221,10 +192,6 @@ func tsigErrorOf(m *dns.Msg) uint16 {
 	return 0
 }
 
-// The gate, one case per row of §9.10.2's table. Each asserts the rcode
-// *and* the TSIG error code where there is one, because a refusal with the
-// right rcode and the wrong TSIG error tells the peer to fix the wrong
-// thing.
 func TestNotifyGate(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -251,13 +218,8 @@ func TestNotifyGate(t *testing.T) {
 			wantRcode: dns.RcodeFormatError,
 		},
 		{
-			// The types that hold no data of their own and pull from a
-			// master are the ones a master gets to tell. A stub pulls the
-			// same way a secondary does — the same scheduler, the same
-			// per-zone lock, the same recorded attempt (pullsFromAMaster) —
-			// so a master that has just moved its delegation says so the
-			// same way, and this gate is the one place that used to say
-			// otherwise.
+			// The types that hold no data of their own and pull from a master are
+			// the ones a master gets to tell.
 			name:      "a stub zone is told by its master, like the secondary it pulls like",
 			mutate:    func(z *store.Zone) { z.Type = "stub" },
 			qtype:     dns.TypeSOA,
@@ -272,11 +234,6 @@ func TestNotifyGate(t *testing.T) {
 			wantRcode: dns.RcodeNotAuth,
 		},
 		{
-			// The other half of the widened rule: "pulls from a master" is
-			// the test, not "is not a primary". A forwarder claims a suffix
-			// and names its upstreams outright in forward_to; there is
-			// nobody to pull from, so a NOTIFY for one has no work it could
-			// possibly cause.
 			name:      "a forwarder zone has no master, so nobody tells it",
 			mutate:    func(z *store.Zone) { z.Type = "forwarder"; z.ForwardTo = "10.0.0.1:53" },
 			qtype:     dns.TypeSOA,
@@ -297,16 +254,8 @@ func TestNotifyGate(t *testing.T) {
 			wantRcode: dns.RcodeRefused,
 		},
 		{
-			// tsigErr carries the sentinel, because that is what
-			// Server.RequireTSIG actually produces for an unsigned message.
-			// Leaving it nil exercises a branch production cannot reach:
-			// RequireTSIG returns ("", err) or (name, nil) and never
-			// ("", nil), so a row without the sentinel would pass even if
-			// the live ErrTSIGUnsigned arm were deleted outright. (This is
-			// exactly the defect a prior round of this gate had: the row
-			// used tsigErr: nil, fell to a dead `key == ""` arm that
-			// production can never reach, and the real ErrTSIGUnsigned arm
-			// went untested. See the fix report for the RED evidence.)
+			// tsigErr carries the sentinel, because that is what Server.RequireTSIG
+			// actually produces for an unsigned message.
 			name:   "a keyed zone told by an unsigned message",
 			mutate: func(z *store.Zone) { z.TSIGKeyID = 1 },
 			qtype:  dns.TypeSOA,
@@ -314,9 +263,6 @@ func TestNotifyGate(t *testing.T) {
 			wantRcode: dns.RcodeRefused,
 		},
 		{
-			// The other half of the same rule: a zone naming no key accepts
-			// an unsigned NOTIFY. Without this, gating the whole TSIG block
-			// on TSIGKeyID would look correct.
 			name:  "a keyless zone accepts an unsigned message",
 			qtype: dns.TypeSOA,
 			peer:  "10.0.0.1", tsigErr: dnssrv.ErrTSIGUnsigned,
@@ -324,11 +270,6 @@ func TestNotifyGate(t *testing.T) {
 		},
 		{
 			// A broken MAC is refused even though the zone names no key.
-			// RFC 8945 §5.2.2 makes BADSIG mandatory regardless of local
-			// policy, and accepting this would answer an unsigned NOERROR
-			// the peer must discard, making it retransmit forever. This is
-			// Finding 1: the dns.Err* arms must not be gated on
-			// z.TSIGKeyID != 0, or exactly this case is wrongly accepted.
 			name:  "a broken MAC to a keyless zone is still refused",
 			qtype: dns.TypeSOA,
 			peer:  "10.0.0.1", key: "k.", tsigErr: dns.ErrSig,
@@ -356,13 +297,8 @@ func TestNotifyGate(t *testing.T) {
 			wantRcode: dns.RcodeRefused, wantTSIG: dns.RcodeBadTime,
 		},
 		{
-			// The row the rest of the table leaves out: a store that could
-			// not answer the TSIG lookup at all. Not the peer's fault and
-			// not a TSIG error, so SERVFAIL rather than blaming the key --
-			// mirrors D3's TestAXFRWhenTheKeyStoreFailsIsServfailAndNeverATSIGError.
-			// key is "" because that is what Server.RequireTSIG actually
-			// returns alongside any non-nil error (server.go/tsig.go), never
-			// a name paired with a failure.
+			// The row the rest of the table leaves out: a store that could not
+			// answer the TSIG lookup at all.
 			name:   "TSIG lookup failed because the store failed",
 			mutate: func(z *store.Zone) { z.TSIGKeyID = 1 },
 			qtype:  dns.TypeSOA,
@@ -371,15 +307,8 @@ func TestNotifyGate(t *testing.T) {
 		},
 		{
 			// A server with no TSIG subsystem at all (dnssrv.ErrTSIGUnavailable)
-			// means nothing verified the message -- this server's fault, not
-			// the peer's. Groups with the store-failure row above, not with
-			// the plainly-unsigned row above it: TransferServer.decide
-			// (transferserver.go) applies the identical rule to the identical
-			// error value, and a second rule for one error value in one
-			// codebase would be worse than either rule alone. REFUSED would
-			// tell a correctly configured peer we decline it, when in fact we
-			// were unable -- sending the operator to the wrong end of the
-			// connection to debug a problem that is on this one.
+			// means nothing verified the message -- this server's fault, not the
+			// peer's.
 			name:   "the server has no TSIG subsystem at all",
 			mutate: func(z *store.Zone) { z.TSIGKeyID = 1 },
 			qtype:  dns.TypeSOA,
@@ -388,10 +317,6 @@ func TestNotifyGate(t *testing.T) {
 		},
 		{
 			// The last row of the table: "signed iff the request verified".
-			// A verified request (tsigErr: nil) carrying a real key name is
-			// accepted, and the reply must itself be signed -- RFC 8945 §5.3,
-			// "When a server has generated a response to a signed request,
-			// it signs the response using the same algorithm and key."
 			name:   "a verified, signed notify is accepted and the reply is signed",
 			mutate: func(z *store.Zone) { z.TSIGKeyID = 1 },
 			qtype:  dns.TypeSOA,
@@ -449,15 +374,6 @@ func TestNotifyForAnUnheldZoneIsNotAuth(t *testing.T) {
 	}
 }
 
-// The one test in this file that does not go through the notify() helper,
-// and it says so rather than implying it covers the wire: a real listener
-// never delivers a NOTIFY with zero questions, because miekg's accept
-// function rejects any header whose QDCOUNT is not 1 before
-// dnssrv.Server.serve runs (the same fact TestTheGateAnswersFormerrWhenAQueryIsNotOneQuestion
-// documents for the transfer gate). What is left here is a guard on an
-// exported method: ServeNotify is part of dnssrv.Notifies, anything may call
-// it, and decideZone's first check reads Question[0] once past the length
-// test.
 func TestNotifyWithNoQuestionAtAllIsFormerr(t *testing.T) {
 	f := newNotifyFixture(t, notifyZone())
 	m := new(dns.Msg)
@@ -472,9 +388,6 @@ func TestNotifyWithNoQuestionAtAllIsFormerr(t *testing.T) {
 	}
 }
 
-// RFC 1996 §4.7 has the responder answer before it acts, and §3.6 has the
-// sender retransmitting until it does — so a reply that waited for a
-// transfer would earn a second NOTIFY for the transfer already running.
 func TestNotifyRepliesBeforeTransferring(t *testing.T) {
 	f := newNotifyFixture(t, notifyZone())
 	f.rf.gate = make(chan struct{})
@@ -529,15 +442,8 @@ func TestNotifyWorkOutlivesTheRequestContext(t *testing.T) {
 	}
 }
 
-// A flood of NOTIFYs is the ordinary case — a primary editing ten records
-// sends ten — and each gets its own immediate NOERROR while they collapse to
-// one probe. Without this, "NOTIFY is cheap" is a probe amplifier pointed at
-// our own primary.
-//
-// The window closing is part of the same property and is asserted here rather
-// than left to the trailing-edge test below: the collapse is to one probe *per
-// window*, so a throttle that never reopened would satisfy the first half of
-// this test and starve the zone.
+// A flood of NOTIFYs is the ordinary case — a primary editing ten records sends ten
+// — and each gets its own immediate NOERROR while they collapse to one probe.
 func TestNotifyThrottlesTheWorkNotTheReply(t *testing.T) {
 	clock := newFakeClock(time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC))
 	f := newNotifyFixture(t, notifyZone(), zones.WithNotifyServerNow(clock.now))
@@ -576,16 +482,7 @@ func TestNotifyThrottlesTheWorkNotTheReply(t *testing.T) {
 	}
 }
 
-// The defect the trailing edge exists for. A primary edits at t=0 (serial N)
-// and again at t=2s (N+1). The first NOTIFY is admitted, probes, and finds
-// nothing new — we were already at N. The second lands inside the window; a
-// throttle that *drops* it loses N+1 until the SOA refresh fires, which for a
-// default soa_refresh is fifteen minutes of serving records the primary has
-// already replaced, with the peer told NOERROR so it stops retransmitting
-// (RFC 1996 §3.6).
-//
-// So the window remembers a suppressed NOTIFY and runs one more probe when it
-// closes: two probes and one transfer, not one probe and a stale zone.
+// The defect the trailing edge exists for.
 func TestNotifyDefersASuppressedNotifyToTheEndOfTheWindow(t *testing.T) {
 	clock := newFakeClock(time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC))
 	// notifyZone() is at serial 10, so a primary also at 10 is "already
@@ -632,10 +529,6 @@ func TestNotifyDefersASuppressedNotifyToTheEndOfTheWindow(t *testing.T) {
 	}
 }
 
-// The throttle must be keyed by zone, not global — a NOTIFY on zone A that
-// admits a refresh must not throttle zone B's, or one primary serving two
-// zones would starve every zone but whichever happened to be notified first
-// inside the window. Mirrors D3's TestTheThrottleIsPerZone.
 func TestNotifyThrottleIsPerZone(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open(ctx, "sqlite", t.TempDir()+"/t.db")
@@ -686,10 +579,8 @@ func TestNotifyThrottleIsPerZone(t *testing.T) {
 	}
 }
 
-// The throttle window must actually expire, or a zone notified once would
-// never be transferred again. Setting the window absurdly wide (a day, say)
-// would pass every other throttle test in this file; only moving the clock
-// past it and observing a second admitted refresh catches that.
+// The throttle window must actually expire, or a zone notified once would never be
+// transferred again.
 func TestNotifyThrottleWindowExpires(t *testing.T) {
 	clock := newFakeClock(time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC))
 	f := newNotifyFixture(t, notifyZone(), zones.WithNotifyServerNow(clock.now))
@@ -721,13 +612,8 @@ func TestNotifyThrottleWindowExpires(t *testing.T) {
 	}
 }
 
-// countingDialer stands in for the network a hostname primary would be
-// resolved across. Wiring it into a *net.Resolver via PreferGo+Dial (the
-// standard way to stub Go's own resolver in a test, since net.Resolver is a
-// concrete struct rather than an interface) makes every underlying
-// connection attempt LookupNetIP would make visible without touching a real
-// network — a held count of zero means ParsePrimaries was never reached at
-// all, not merely that it failed quietly.
+// countingDialer stands in for the network a hostname primary would be resolved
+// across.
 type countingDialer struct {
 	calls atomic.Int64
 }
@@ -737,11 +623,8 @@ func (d *countingDialer) Dial(_ context.Context, _, _ string) (net.Conn, error) 
 	return nil, errors.New("dial refused: test stub")
 }
 
-// Finding 3: ParsePrimaries must not run until decideZone has already
-// accepted the NOTIFY. Resolving first would let one unauthenticated,
-// trivially source-spoofable UDP packet for a zone this server does not
-// hold, or holds disabled, drive a live outbound recursive DNS lookup,
-// bounded only by dnssrv.NotifyTimeout and throttled by nothing.
+// Finding 3: ParsePrimaries must not run until decideZone has already accepted the
+// NOTIFY.
 func TestNotifyResolvesPrimariesOnlyAfterTheZoneChecksPass(t *testing.T) {
 	newStubResolver := func() (*countingDialer, *net.Resolver) {
 		d := &countingDialer{}
@@ -780,9 +663,6 @@ func TestNotifyResolvesPrimariesOnlyAfterTheZoneChecksPass(t *testing.T) {
 	})
 
 	t.Run("a zone that passes decideZone does resolve", func(t *testing.T) {
-		// The positive control: proves the dialer actually fires once
-		// ParsePrimaries is reached, so the zero counts above mean "never
-		// called" rather than "this stub never fires at all".
 		dialer, res := newStubResolver()
 		z := notifyZone()
 		z.Primaries = "primary.invalid"
@@ -795,11 +675,6 @@ func TestNotifyResolvesPrimariesOnlyAfterTheZoneChecksPass(t *testing.T) {
 	})
 }
 
-// Ordering the gate's checks removed the lookup for a NOTIFY that was going to
-// be refused anyway; it left it in place for every NOTIFY that reaches a zone
-// with a hostname primary, which is the ordinary configuration a mixed
-// `primaries` list produces. A source that is one of the zone's IP literals is
-// already answerable from the column, so it must cost no lookup at all.
 func TestNotifyMatchesALiteralPrimaryWithoutResolvingAHostnameBesideIt(t *testing.T) {
 	dialer := &countingDialer{}
 	z := notifyZone()
@@ -816,11 +691,6 @@ func TestNotifyMatchesALiteralPrimaryWithoutResolvingAHostnameBesideIt(t *testin
 	}
 }
 
-// The other half: a zone whose primaries are only hostnames does have to
-// resolve, and a source that matches none of them is exactly the flood this
-// bound exists for — one trivially spoofable UDP packet per outbound recursive
-// lookup, throttled by nothing. The resolution is reused for the same window
-// the work throttle uses, so a flood costs one lookup rather than one each.
 func TestNotifyResolvesAHostnamePrimaryOncePerWindow(t *testing.T) {
 	dialer := &countingDialer{}
 	clock := newFakeClock(time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC))
@@ -857,33 +727,7 @@ func TestNotifyResolvesAHostnamePrimaryOncePerWindow(t *testing.T) {
 	}
 }
 
-// The work a NOTIFY starts outlives the request (the test above), which used
-// to mean it outlived everything: the goroutine was `go func()` with nothing
-// holding a reference to it, so a NOTIFY admitted moments before shutdown
-// could still be probing a primary, or transferring a zone into the store,
-// while App.Shutdown closed that store underneath it.
-//
-// Run is the lifetime. It is the shape every other long-lived worker in App
-// has — a func(context.Context) in a.bg, waited on by App.wg — and it does
-// two things when its context ends: stops the server admitting new work, and
-// waits for the work already admitted to unwind.
-//
-// The three assertions are the three halves of that (the middle one is what
-// makes the first meaningful):
-//
-//   - Run does not return while admitted work is in flight;
-//   - it does return once that work finishes;
-//   - and after it has returned, a NOTIFY that still gets a reply starts no
-//     goroutine at all — not even one that is going to give up, because
-//     that one would be outside the WaitGroup Wait has already returned
-//     from, and it still reaches the store on its way to giving up.
-//
-// The last assertion is about the store read, not about the transfer.
-// Cancelling the work context alone stops the transfer, so a server that
-// only cancelled would pass an assertion phrased as "no refresh ran" while
-// still spawning an untracked goroutine that reads a store which is about to
-// close. The log line that read writes on failure is what tells the two
-// apart.
+// Shutdown must wait for refresh work that outlives the NOTIFY request.
 func TestNotifyServerRunWaitsForTheWorkItAdmitted(t *testing.T) {
 	logs := captureLogs(t)
 	clock := newFakeClock(time.Date(2026, 9, 5, 12, 0, 0, 0, time.UTC))
@@ -923,9 +767,7 @@ func TestNotifyServerRunWaitsForTheWorkItAdmitted(t *testing.T) {
 		t.Fatalf("Refresh ran %d times, want 1", f.rf.count())
 	}
 
-	// A NOTIFY after the lifetime has ended. The clock moves past the
-	// throttle so that a server which *would* have worked is not excused by
-	// admit() instead.
+	// A NOTIFY after the lifetime has ended.
 	clock.advance(time.Minute)
 	if rc := f.notify(t, notifyApex, dns.TypeSOA, "10.0.0.1", "", nil).Rcode; rc != dns.RcodeSuccess {
 		t.Fatalf("rcode after shutdown = %s, want NOERROR", dns.RcodeToString[rc])
@@ -944,14 +786,8 @@ func TestNotifyServerRunWaitsForTheWorkItAdmitted(t *testing.T) {
 }
 
 // A primary behind NAT reaches its secondary from an address that is not in
-// `primaries` — the NAT's, not its own — so the source check refuses a NOTIFY
-// it has no other way to send. A TSIG that verifies under *this zone's own
-// key* is a stronger statement about who sent it than a source address is, so
-// it stands in for the address rather than being checked after it.
-//
-// Only the zone's own key. A message signed under some other key this server
-// holds says nothing about being this zone's master, and an unsigned or
-// wrongly signed one from an unlisted source is refused exactly as before.
+// `primaries` — the NAT's, not its own — so the source check refuses a NOTIFY it has
+// no other way to send.
 func TestNotifyFromAnUnlistedSourceIsAcceptedWhenItVerifiesUnderTheZoneKey(t *testing.T) {
 	const (
 		zoneKey  = "primary-nat."
@@ -1005,9 +841,6 @@ func TestNotifyFromAnUnlistedSourceIsAcceptedWhenItVerifiesUnderTheZoneKey(t *te
 			z := notifyZone()
 			z.TSIGKeyID = 1
 			f := newNotifyFixture(t, z)
-			// Ids start at 1 in a store this test just opened, so the first
-			// key created is the one the zone names — asserted rather than
-			// assumed.
 			id := addTSIGKey(t, f.st, zoneKey)
 			if id != z.TSIGKeyID {
 				t.Fatalf("the zone's key got id %d, want %d", id, z.TSIGKeyID)

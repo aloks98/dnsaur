@@ -94,12 +94,6 @@ func TestFilterCRUD(t *testing.T) {
 	})
 }
 
-// TestListRefreshStatusRoundTrip pins the persistence half of "make
-// filter-list fetch failures visible": every outcome has to survive a write
-// and a read on both dialects, a recovery has to *clear* the previous error
-// (otherwise a healed list wears a permanent red badge and the signal gets
-// ignored), and a stale list has to keep last_refreshed pointing at the copy
-// it is still serving rather than at the attempt that just failed.
 func TestListRefreshStatusRoundTrip(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -188,13 +182,6 @@ func TestListRefreshStatusRoundTrip(t *testing.T) {
 	})
 }
 
-// mustMarshalArray json.Marshals v and fails the test unless the result is
-// exactly "[]" — the point of this helper (over just checking len(v) == 0)
-// is that a nil Go slice and an empty-but-non-nil one both have len 0, yet
-// encoding/json renders them completely differently ("null" vs "[]"). Every
-// list-returning store method must produce a real JSON array even with zero
-// rows, since API clients (the web dashboard chief among them) decode
-// straight into a typed slice and call .length/.map on it unconditionally.
 func mustMarshalArray(t *testing.T, v any) {
 	t.Helper()
 	b, err := json.Marshal(v)
@@ -206,16 +193,6 @@ func mustMarshalArray(t *testing.T, v any) {
 	}
 }
 
-// cleanupCRUDTables deletes every row from the tables TestEmptyListsMarshal
-// AsJSONArrayNotNull needs empty, child tables first to satisfy foreign
-// keys. sqlite already gets test isolation for free (each forEachDriver
-// case opens its own tmpdir DB, see openSQLite), but postgres is one
-// container shared by every test in the package for the whole run (see
-// TestMain/openPostgres) — without this, leftover rows from
-// TestClientGroupCRUD/TestFilterAndRecordCRUD/etc. would make the
-// "zero rows" assertions below flaky depending on test order, the same
-// defensive pattern statsstore_test.go's cleanupStats already uses for the
-// stats tables.
 func cleanupCRUDTables(t *testing.T, s Store) {
 	t.Helper()
 	ss := s.(*sqlStore)
@@ -227,15 +204,6 @@ func cleanupCRUDTables(t *testing.T, s Store) {
 	}
 }
 
-// TestEmptyListsMarshalAsJSONArrayNotNull guards against a real regression
-// (found by actually driving the built dashboard in a browser against a
-// fresh instance, Task 14): every list-returning store method here used to
-// declare its accumulator as `var out []T`, which stays a nil slice — and
-// therefore marshals to JSON `null`, not `[]` — whenever a query matches
-// zero rows. A brand-new dnsaur instance has zero clients, zero rules, zero
-// local records, and zero API tokens by default, so this wasn't a rare edge
-// case: it broke the Local DNS, Filtering › Rules, Filtering › Groups &
-// Clients, and Account › API Tokens pages on first run, every time.
 func TestEmptyListsMarshalAsJSONArrayNotNull(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -278,11 +246,7 @@ func TestEmptyListsMarshalAsJSONArrayNotNull(t *testing.T) {
 	})
 }
 
-// A uniqueness violation must surface as ErrDuplicate, not as a raw driver
-// error. The API maps the sentinel to 409; without it a duplicate name was
-// answered with 503 "storage unavailable", i.e. user input error reported as
-// infrastructure failure. Runs on both drivers because the detection differs:
-// sqlite result codes vs postgres SQLSTATE 23505.
+// A uniqueness violation must surface as ErrDuplicate, not as a raw driver error.
 func TestDuplicateSurfacesAsErrDuplicate(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -320,15 +284,8 @@ func TestDuplicateSurfacesAsErrDuplicate(t *testing.T) {
 	})
 }
 
-// A write naming a row that does not exist is user input error, not a
-// storage failure. Without a sentinel for it the driver error fell to the
-// API's default branch and `POST /groups/999/rules` answered 503 "storage
-// unavailable" to what is a 404 or a 400.
-//
-// Every column here is a REFERENCES with foreign_keys on, so the violation
-// is raised by the driver rather than by application code — which is why
-// this runs on both drivers: sqlite reports extended result code 787 and
-// postgres SQLSTATE 23503, and neither message text resembles the other.
+// A write naming a row that does not exist is user input error, not a storage
+// failure.
 func TestForeignKeyViolationIsErrReference(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
@@ -365,9 +322,6 @@ func TestForeignKeyViolationIsErrReference(t *testing.T) {
 	})
 }
 
-// ReplaceGroupLists is why PUT /groups/{id}/lists is one transaction rather
-// than an unassign loop followed by an assign loop: a bad id has to leave
-// the group's assignments exactly as they were, not half-unassigned.
 func TestReplaceGroupListsIsAllOrNothing(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
