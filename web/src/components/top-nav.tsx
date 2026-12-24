@@ -94,7 +94,7 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
       className="sticky top-0 z-20 shrink-0 bg-background text-foreground"
     >
       {/* ---- Row 1: identity, groups, global readouts ------------------- */}
-      <div className="flex h-11 items-stretch border-b border-border">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-stretch border-b border-border sm:flex sm:h-11">
         <div className={cn(CELL, "gap-2 border-r border-r-border")}>
           <DnsaurLogo size={22} />
           {/* Below `sm` the tile carries the identity on its own and the
@@ -105,33 +105,22 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
           </span>
         </div>
 
-        <nav aria-label="Primary" className="dnsaur-scroll-x flex min-w-0 flex-1 items-stretch">
+        <nav
+          aria-label="Primary"
+          className="dnsaur-scroll-x flex min-w-0 flex-1 items-stretch max-sm:order-last max-sm:col-span-2 max-sm:h-10 max-sm:border-t max-sm:border-border"
+        >
           {groups.map((group) => (
             <NavGroupMenu key={group.id} group={group} active={group.id === activeGroup?.id} />
           ))}
         </nav>
 
-        <div className="ml-auto flex shrink-0 items-stretch">
+        <div className="dnsaur-scroll-x ml-auto flex min-w-0 items-stretch max-sm:h-11 max-sm:[&>*]:px-2 sm:max-w-[calc(100%-15rem)]">
           <button
             type="button"
             onClick={onOpenCommandPalette}
-            className={cn(CELL, "border-l border-l-border", CELL_QUIET)}
+            className={cn(CELL, "gap-2 border-l border-l-border", CELL_QUIET)}
           >
-            {/* Same trick as the wordmark, below desktop: at tablet
-                width those ~55px are the difference between all four groups
-                fitting and System being the one you have to scroll for. The
-                shortcut alone is affordance enough, and the word stays in
-                the accessible name rather than being dropped from it. */}
-            <span className="max-lg:sr-only">search</span>
-            {/* A real space rather than flex `gap`: name computation
-                concatenates inline children without inserting one, so a gap
-                would leave this cell announcing as "searchCtrl+K". */}{" "}
-            {/* rnui's Kbd rather than a bare string: a keyboard shortcut is a
-                <kbd>, and the component is what makes it look like a key
-                instead of two more characters of label. The glyph follows the
-                platform — the listener takes either modifier, but this names
-                one, and naming ⌘ on a keyboard that has no ⌘ is just wrong. */}
-            <Kbd>{paletteShortcut()}</Kbd>
+            <span className="max-lg:sr-only">search</span> <Kbd>{paletteShortcut()}</Kbd>
           </button>
           {/* Global blocking (group 0). */}
           <PauseControl variant="chrome" />
@@ -461,11 +450,20 @@ function NavGroupMenu({ group, active }: { group: NavGroup; active: boolean }) {
           where the menu is the only way to reach the actions. */}
       <DropdownMenuTrigger
         data-active={active}
-        className={cn(CELL, "border-r border-r-border", CELL_QUIET, active && CELL_ACTIVE)}
+        className={cn(
+          CELL,
+          "border-r border-r-border max-sm:flex-1 max-sm:justify-center max-sm:px-2",
+          CELL_QUIET,
+          active && CELL_ACTIVE,
+        )}
       >
         {group.label}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" sideOffset={0}>
+      <DropdownMenuContent
+        align="start"
+        sideOffset={0}
+        className={isSystem ? "w-60 max-w-(--available-width)" : undefined}
+      >
         {isSystem && <AccountIdentity />}
         <DropdownMenuGroup>
           {group.items.map((item) => {
@@ -502,7 +500,7 @@ function NavGroupMenu({ group, active }: { group: NavGroup; active: boolean }) {
 function AccountIdentity() {
   const me = useMe();
   const initials = useMeInitials();
-  const username = me.data?.username;
+  const name = me.data?.displayName;
 
   return (
     <>
@@ -511,9 +509,9 @@ function AccountIdentity() {
           <Avatar size="sm">
             <AvatarFallback>{initials}</AvatarFallback>
           </Avatar>
-          <span className="truncate">{username ?? "Account"}</span>
+          <bdi className="min-w-0 whitespace-normal wrap-anywhere">{name ?? "Account"}</bdi>
           {me.data?.role === "read" && (
-            <span className="text-xs text-muted-foreground">Read-only</span>
+            <span className="shrink-0 text-xs text-muted-foreground">Read-only</span>
           )}
         </DropdownMenuLabel>
       </DropdownMenuGroup>

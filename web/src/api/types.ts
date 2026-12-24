@@ -3,6 +3,7 @@ export interface MeResponse {
   auth_method?: "local" | "oidc";
   id: number;
   username: string;
+  display_name?: string;
   totp_enabled: boolean;
 }
 

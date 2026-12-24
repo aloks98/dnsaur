@@ -108,7 +108,8 @@ func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
 	}
 	endpoint := provider.Endpoint()
 	var metadata struct {
-		Keys string `json:"jwks_uri"`
+		Keys   string   `json:"jwks_uri"`
+		Scopes []string `json:"scopes_supported"`
 	}
 	if provider.Claims(&metadata) != nil {
 		fail()
@@ -130,7 +131,7 @@ func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
 			ClientSecret: cfg["client_secret"],
 			Endpoint:     endpoint,
 			RedirectURL:  strings.TrimSuffix(cfg["dashboard_url"], "/") + "/api/v1/auth/oidc/callback",
-			Scopes:       cfg.scopes(),
+			Scopes:       cfg.scopes(metadata.Scopes),
 		},
 		browser:  rand.Text(),
 		nonce:    rand.Text(),
@@ -233,7 +234,7 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		fail()
 		return
 	}
-	tok, err := s.deps.Auth.NewSession(r.Context(), u, cfg.policy(), cfg.ttl())
+	tok, err := s.deps.Auth.NewOIDCSession(r.Context(), u, cfg.policy(), identity.displayName, cfg.ttl())
 	if err != nil {
 		fail()
 		return

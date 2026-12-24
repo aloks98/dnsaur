@@ -226,12 +226,12 @@ func TestTokenLifecycle(t *testing.T) {
 		}
 		mustMarshalArray(t, noTokens)
 
-		id, err := s.Tokens().Create(ctx, AuthToken{UserID: uid, Kind: "session", TokenHash: "hash1", Scope: "write", CreatedAt: 1000, ExpiresAt: 5000})
+		id, err := s.Tokens().Create(ctx, AuthToken{UserID: uid, Kind: "session", DisplayName: "Alice Smith", TokenHash: "hash1", Scope: "write", CreatedAt: 1000, ExpiresAt: 5000})
 		if err != nil {
 			t.Fatal(err)
 		}
 		tok, ok, err := s.Tokens().ByHash(ctx, "hash1")
-		if err != nil || !ok || tok.ID != id || tok.Kind != "session" || tok.Scope != "write" {
+		if err != nil || !ok || tok.ID != id || tok.Kind != "session" || tok.Scope != "write" || tok.DisplayName != "Alice Smith" {
 			t.Fatalf("byhash: %+v %v %v", tok, ok, err)
 		}
 		if err := s.Tokens().Touch(ctx, id, 2000); err != nil {

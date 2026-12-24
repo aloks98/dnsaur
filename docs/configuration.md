@@ -77,7 +77,7 @@ removing your own admin access.
 | `DNSAUR_OIDC_ALLOWED_EMAILS`, `DNSAUR_OIDC_ADMIN_EMAILS` | Verified email addresses |
 | `DNSAUR_OIDC_ALLOWED_SUBJECTS`, `DNSAUR_OIDC_ADMIN_SUBJECTS` | Exact subject IDs (`sub`) |
 | `DNSAUR_OIDC_GROUPS_CLAIM` | ID token claim containing a string array, default `groups` |
-| `DNSAUR_OIDC_SCOPES` | Extra scopes requested from the provider. dnsaur requests `openid` and adds `email` for email rules. |
+| `DNSAUR_OIDC_SCOPES` | Extra scopes requested from the provider. dnsaur requests `openid`, adds `profile` unless excluded by discovery, and adds `email` for email rules. |
 | `DNSAUR_OIDC_SESSION_HOURS` | Fixed session lifetime, 1–720 hours, default 8 |
 
 - Supply comma-separated lists. If any allowed list is set, everyone must
@@ -86,6 +86,8 @@ removing your own admin access.
 - Map claims into the ID token and enforce MFA at the provider. Each issuer
   and subject pair gets a separate account. Auto-provisioning defaults to
   true. Set it to false to admit existing accounts only.
+- The System menu uses `preferred_username`, `name` or verified `email` from
+  the ID token, in that order. Sign in again to refresh the displayed name.
 - Configure each HA node separately. Secrets entered in Settings stay in
   its database and backups. Logout ends only the dnsaur session.
 

@@ -15,8 +15,11 @@ func (c oidcConfig) policy() string {
 	return auth.HashToken(string(raw))
 }
 
-func (c oidcConfig) scopes() []string {
+func (c oidcConfig) scopes(supported []string) []string {
 	out := []string{oidc.ScopeOpenID}
+	if supported == nil || slices.Contains(supported, "profile") {
+		out = append(out, "profile")
+	}
 	if c["allowed_emails"] != "" || c["admin_emails"] != "" {
 		out = append(out, "email")
 	}
@@ -43,9 +46,9 @@ func (c oidcConfig) hasRules(prefix string) bool {
 }
 
 type oidcIdentity struct {
-	subject, email string
-	groups         []string
-	authTime       int64
+	subject, email, displayName string
+	groups                      []string
+	authTime                    int64
 }
 
 func (i oidcIdentity) recent(now time.Time) bool {
@@ -74,7 +77,23 @@ func (c oidcConfig) identity(id *oidc.IDToken) oidcIdentity {
 	if !claims.Verified {
 		claims.Email = ""
 	}
-	return oidcIdentity{subject: id.Subject, email: claims.Email, groups: groups, authTime: claims.AuthTime}
+	identity := oidcIdentity{subject: id.Subject, email: claims.Email, groups: groups, authTime: claims.AuthTime}
+	// Optional profile fields never participate in account or role matching.
+	for _, key := range []string{"preferred_username", "name", "email"} {
+		if key == "email" && !claims.Verified {
+			continue
+		}
+		var value string
+		if json.Unmarshal(raw[key], &value) != nil {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		if value != "" && value != id.Subject && len(value) <= 256 && !strings.ContainsRune(value, 0) {
+			identity.displayName = value
+			break
+		}
+	}
+	return identity
 }
 
 func (c oidcConfig) role(i oidcIdentity) string {

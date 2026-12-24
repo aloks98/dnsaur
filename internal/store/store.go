@@ -59,16 +59,17 @@ type User struct {
 
 // AuthToken represents an API or session token.
 type AuthToken struct {
-	ID        int64  `json:"id"`
-	UserID    int64  `json:"user_id"`
-	Kind      string `json:"kind"` // "session" or "api"
-	Name      string `json:"name"`
-	PasskeyID int64  `json:"-"`
-	TokenHash string `json:"-"`
-	Scope     string `json:"scope"` // "read" or "write"
-	CreatedAt int64  `json:"created_at"`
-	ExpiresAt int64  `json:"expires_at"`
-	LastUsed  int64  `json:"last_used"`
+	ID          int64  `json:"id"`
+	UserID      int64  `json:"user_id"`
+	Kind        string `json:"kind"` // "session" or "api"
+	Name        string `json:"name"`
+	PasskeyID   int64  `json:"-"`
+	DisplayName string `json:"-"`
+	TokenHash   string `json:"-"`
+	Scope       string `json:"scope"` // "read" or "write"
+	CreatedAt   int64  `json:"created_at"`
+	ExpiresAt   int64  `json:"expires_at"`
+	LastUsed    int64  `json:"last_used"`
 }
 
 // Store is the top-level persistence handle providing access to all data stores.

@@ -248,9 +248,13 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	if u.OIDCIssuer != "" {
 		method, role, name = "oidc", u.OIDCRole, u.OIDCSubject
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	response := map[string]any{
 		"id": u.ID, "username": name, "totp_enabled": u.TOTPSecret != "", "role": role, "auth_method": method,
-	})
+	}
+	if display := tokenFrom(r).DisplayName; display != "" {
+		response["display_name"] = display
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 type passwordChange struct {

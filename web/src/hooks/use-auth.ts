@@ -24,6 +24,7 @@ const ME_RETRY_DELAY_MS = 500;
 
 /** The signed-in user, plus everything the UI derives from them. */
 export interface Me extends MeResponse {
+  displayName: string;
   /** Two-letter avatar initials. */
   initials: string;
 }
@@ -35,7 +36,9 @@ export const UNKNOWN_INITIALS = "?";
 // its identity changes, so a stable reference keeps this to one call per
 // fetch instead of one per render.
 function withDerived(me: MeResponse): Me {
-  return { ...me, initials: me.username.slice(0, 2).toUpperCase() };
+  const displayName = me.auth_method === "oidc" ? me.display_name || "SSO account" : me.username;
+  const initials = Array.from(displayName).slice(0, 2).join("").toUpperCase();
+  return { ...me, displayName, initials };
 }
 
 export function useMe() {

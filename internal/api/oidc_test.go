@@ -109,6 +109,12 @@ func testIssuer(t *testing.T) string {
 		}
 		claims := map[string]any{"iss": ts.URL, "sub": "alice-123", "aud": "web", "exp": time.Now().Add(time.Minute).Unix(), "iat": time.Now().Unix(), "nonce": code[0], "auth_time": time.Now().Unix()}
 		switch code[2] {
+		case "profile":
+			claims["preferred_username"] = " alice "
+			claims["name"] = "Alice Smith"
+		case "full-name":
+			claims["preferred_username"] = claims["sub"]
+			claims["name"] = "Alice Smith"
 		case "no-time":
 			delete(claims, "auth_time")
 		case "old-time":
@@ -134,6 +140,7 @@ func testIssuer(t *testing.T) string {
 		case "wrong-party":
 			claims["azp"] = "other"
 		case "wrong-user":
+			claims["preferred_username"] = "alice-123"
 			claims["sub"] = "someone-else"
 		case "wrong-nonce":
 			claims["nonce"] = "unrelated"
@@ -182,6 +189,40 @@ func startOIDCAt(t *testing.T, h http.Handler, scenario, path string) (string, *
 
 func oidcEnv(issuer string) map[string]string {
 	return map[string]string{"enabled": "true", "issuer": issuer, "client_id": "web", "client_secret": "secret", "admin_subjects": "alice-123", "dashboard_url": "https://dns.example"}
+}
+
+func TestOIDCSessionDisplayName(t *testing.T) {
+	issuer := testIssuer(t)
+	srv, _, _ := testServer(t, func(d *Deps) { d.OIDCEnv = oidcEnv(issuer) })
+	h := srv.Handler()
+	start := doReq(t, h, "GET", oidcStart, "", nil)
+	u, err := url.Parse(start.Header().Get("Location"))
+	if got := (oidcConfig{}).scopes([]string{"openid"}); strings.Join(got, " ") != "openid" {
+		t.Errorf("requested unsupported scopes: %v", got)
+	}
+	if err != nil || u.Query().Get("scope") != "openid profile" {
+		t.Error("missing default profile scope")
+	}
+	var userID int64
+	for _, tc := range []struct{ scenario, display string }{
+		{"profile", "alice"}, {"full-name", "Alice Smith"}, {"verified", "alice@example.org"}, {"unverified", ""}, {"valid", ""},
+	} {
+		c := oidcSession(t, h, tc.scenario)
+		if c == nil {
+			t.Fatalf("login failed: %s", tc.scenario)
+		}
+		me := doReq(t, New(srv.deps).Handler(), "GET", "/api/v1/auth/me", "", c)
+		var body struct {
+			ID       int64
+			Username string
+			Display  string `json:"display_name"`
+			Role     string
+		}
+		if json.Unmarshal(me.Body.Bytes(), &body) != nil || body.Username != "alice-123" || body.Role != "admin" || body.Display != tc.display || body.ID == 0 || (userID != 0 && body.ID != userID) {
+			t.Errorf("%s: %s", tc.scenario, me.Body.String())
+		}
+		userID = body.ID
+	}
 }
 
 func TestOIDCLogin(t *testing.T) {

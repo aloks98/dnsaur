@@ -279,6 +279,25 @@ test("the System menu carries Settings, Account, the signed-in user, theme and l
   expect(within(menu).getByRole("menuitem", { name: /log out/i })).toBeInTheDocument();
 });
 
+test("the System menu hides opaque subjects when a provider omits the profile", async () => {
+  server.use(
+    http.get("/api/v1/auth/me", () =>
+      HttpResponse.json({
+        id: 10,
+        username: "opaque-subject",
+        auth_method: "oidc",
+        role: "read",
+        totp_enabled: false,
+      }),
+    ),
+  );
+  renderTopNav();
+  const menu = openGroup("System");
+  expect(await within(menu).findByText("SSO account")).toBeInTheDocument();
+  expect(within(menu).getByText("Read-only")).toBeInTheDocument();
+  expect(menu).not.toHaveTextContent("opaque-subject");
+});
+
 test("the System menu's theme toggle switches themes without closing the menu", async () => {
   renderTopNav();
 

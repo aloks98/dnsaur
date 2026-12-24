@@ -148,7 +148,7 @@ func (s *Service) Login(ctx context.Context, username, password, totpCode string
 	if err := s.VerifyLocal(ctx, u, password, totpCode); err != nil {
 		return "", err
 	}
-	return s.NewSession(ctx, u, "", SessionTTL)
+	return s.newSession(ctx, u, store.AuthToken{}, SessionTTL)
 }
 
 // VerifyLocal checks all configured local factors without creating a session.
@@ -181,32 +181,30 @@ func (s *Service) VerifyLocal(ctx context.Context, u store.User, password, totpC
 	return nil
 }
 
-// NewSession issues a session after local or OIDC authentication.
-func (s *Service) NewSession(ctx context.Context, u store.User, policy string, ttl time.Duration) (string, error) {
-	return s.newSession(ctx, u, policy, ttl, 0)
+func (s *Service) NewOIDCSession(ctx context.Context, u store.User, policy, displayName string, ttl time.Duration) (string, error) {
+	return s.newSession(ctx, u, store.AuthToken{Name: policy, DisplayName: displayName}, ttl)
 }
 
 func (s *Service) NewPasskeySession(ctx context.Context, u store.User, keyID int64) (string, error) {
 	if u.OIDCIssuer != "" || keyID <= 0 {
 		return "", ErrBadCredentials
 	}
-	return s.newSession(ctx, u, "", SessionTTL, keyID)
+	return s.newSession(ctx, u, store.AuthToken{PasskeyID: keyID}, SessionTTL)
 }
 
-func (s *Service) newSession(ctx context.Context, u store.User, policy string, ttl time.Duration, keyID int64) (string, error) {
+func (s *Service) newSession(ctx context.Context, u store.User, tok store.AuthToken, ttl time.Duration) (string, error) {
 	plain, hash, err := NewToken()
 	if err != nil {
 		return "", err
 	}
 	now := s.Now()
-	scope := "write"
+	tok.UserID, tok.Kind, tok.TokenHash = u.ID, "session", hash
+	tok.CreatedAt, tok.ExpiresAt = now.UnixMilli(), now.Add(ttl).UnixMilli()
+	tok.Scope = "write"
 	if u.OIDCIssuer != "" && u.OIDCRole != "admin" {
-		scope = "read"
+		tok.Scope = "read"
 	}
-	_, err = s.tokens.Create(ctx, store.AuthToken{
-		UserID: u.ID, PasskeyID: keyID, Kind: "session", Name: policy, TokenHash: hash, Scope: scope,
-		CreatedAt: now.UnixMilli(), ExpiresAt: now.Add(ttl).UnixMilli(),
-	})
+	_, err = s.tokens.Create(ctx, tok)
 	return plain, err
 }
 

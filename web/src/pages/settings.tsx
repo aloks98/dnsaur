@@ -1071,7 +1071,8 @@ function SettingsForm({ settings }: { settings: Settings }) {
           onDiscard={() => form.reset(baselineRef.current)}
         />
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        {/* Keep visually hidden form controls positioned inside this scroll region. */}
+        <div className="relative min-h-0 flex-1 overflow-y-auto">
           <fieldset disabled={viewer} className="contents">
             {SETTING_GROUPS.filter((group) => !group.needsDHCP || dhcpEnabled).map((group) => {
               const restart = groupNeedsRestart(group);
