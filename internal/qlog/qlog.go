@@ -23,12 +23,13 @@ type Options struct {
 }
 
 type Logger struct {
-	qs      store.QueryLogStore
-	o       Options
-	ch      chan store.QueryLogEntry
-	dropped atomic.Int64
-	privacy atomic.Value // string
-	hub     subHub
+	qs         store.QueryLogStore
+	o          Options
+	ch         chan store.QueryLogEntry
+	dropped    atomic.Int64
+	privacy    atomic.Value // string
+	exclusions atomic.Pointer[Exclusions]
+	hub        subHub
 	// reported and lastReport are the drop warning's rate limit. Plain
 	// fields, no atomics: only Run's goroutine touches them.
 	reported   int64
@@ -85,6 +86,9 @@ func (l *Logger) SetPrivacy(p string) {
 	}
 	l.privacy.Store(p)
 }
+
+// SetExclusions swaps the rules for subsequent log entries.
+func (l *Logger) SetExclusions(x *Exclusions) { l.exclusions.Store(x) }
 
 // Privacy is the mode in force right now: "full", "anon" or "none".
 func (l *Logger) Privacy() string {
@@ -174,24 +178,33 @@ func (l *Logger) Middleware() dnssrv.Middleware {
 			if privacy == "none" {
 				return resp, err
 			}
+			failed := err != nil || resp == nil
+			var rcode string
+			if failed {
+				rcode = "SERVFAIL"
+			} else if resp.Msg != nil {
+				rcode = dns.RcodeToString[resp.Msg.Rcode]
+			}
+			name, qtype := req.QName(), dns.TypeToString[req.QType()]
+			// Match before formatting or masking the original client IP.
+			if l.exclusions.Load().matches(name, req.ClientIP, qtype, rcode) {
+				return resp, err
+			}
 			e := store.QueryLogEntry{
 				At: start.UnixMilli(), InstanceID: l.o.InstanceID,
 				ClientIP: req.ClientIP.String(), ClientID: req.Client.ID,
-				QName: req.QName(), QType: dns.TypeToString[req.QType()],
+				QName: name, QType: qtype, RCode: rcode,
 				DurationMs: l.o.Now().Sub(start).Milliseconds(),
 			}
 			if privacy == "anon" {
 				e.ClientIP = anonymize(e.ClientIP)
 			}
-			if err != nil || resp == nil {
-				e.Decision, e.RCode = string(dnssrv.DecisionError), "SERVFAIL"
+			if failed {
+				e.Decision = string(dnssrv.DecisionError)
 			} else {
 				e.Decision = string(resp.Decision)
 				e.RuleID, e.ListID, e.Upstream = resp.RuleID, resp.ListID, resp.Upstream
 				e.Matched = resp.Matched
-				if resp.Msg != nil {
-					e.RCode = dns.RcodeToString[resp.Msg.Rcode]
-				}
 			}
 			l.emit(e)
 			l.Publish(e)

@@ -143,6 +143,7 @@ below apply live.
 | `cache.max_entries`, `cache.serve_stale_for` | 10000 entries, up to 86400 seconds stale on upstream failure |
 | `lists.refresh_hours` | 24, minimum 1 |
 | `qlog.privacy` | `full`, `anon` (mask IPs) or `none` |
+| `qlog.exclusions` | `[]` by default. A JSON string containing an array of [query log exclusion rules](dashboard.md#exclude-health-checks). |
 | `qlog.retention_days`, `stats.retention_days` | 90 days for queries, 365 for hourly aggregates |
 
 ## Encrypted upstreams

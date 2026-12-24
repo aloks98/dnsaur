@@ -10,6 +10,30 @@ the matching rule or list entry, upstream, response code and latency.
 Use live tail while reproducing a problem. The dashboard uses hourly
 aggregates, so totals can outlive individual queries.
 
+### Exclude health checks
+
+On the main, go to **Settings → Query Logging → Add exclusion**. For
+Keepalived, fill in one rule and select **Save changes**.
+
+| Field | Value |
+| --- | --- |
+| Domain | `localhost` |
+| Client IP or CIDR | `10.0.1.11, 10.0.1.12, 10.0.1.13, 10.0.1.14` |
+| Query type | `A` |
+| Response status | `NOERROR` |
+
+All filled fields must match. Any listed IP or network can match the client,
+even in anonymous mode. Leave a field blank to match any value. Keep
+`NOERROR` to see failures such as `SERVFAIL` and `NXDOMAIN`. For subdomains,
+`*.example.org` matches `a.example.org` and `a.b.example.org`, but leaves
+`example.org` visible.
+
+Any enabled rule can exclude a query. DNS answers stay the same. Matches
+skip storage, live tail, dashboard totals and top domains and clients.
+Existing history stays intact. Edit a rule in place, uncheck **Enabled**
+to pause it or select **Delete** to remove it. Saved changes apply live
+and reach replicas on their next sync.
+
 ## Filtering
 
 1. Create a group and assign clients by IP or CIDR. Exact IPs take priority

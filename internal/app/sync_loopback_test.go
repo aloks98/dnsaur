@@ -463,3 +463,66 @@ func TestAFollowingReplicaFetchesTheListsItWasGiven(t *testing.T) {
 		return digAQuiet(replica.DNSAddr(), blocked) == "0.0.0.0"
 	})
 }
+
+func TestReplicaFollowsQueryLogExclusions(t *testing.T) {
+	ctx := t.Context()
+	pub := mockDNS(t, answerA("9.9.9.9"))
+	const rules = `[{"domain":"probe.example","clients":"127.0.0.1","qtype":"A","rcode":"NOERROR"}]`
+	main := newTestApp(t, withUpstreams(pub), withSetting("qlog.exclusions", rules))
+	replica := newTestAppWith(t, replicaConfig(t), withUpstreams(pub),
+		withSetting("sync.interval_seconds", "3600"))
+	mustFollow(t, replica, main)
+
+	for _, a := range []*App{main, replica} {
+		live, unsubscribe := a.logger.Subscribe()
+		for _, name := range []string{"probe.example", "traffic.example"} {
+			if got := digA(t, a.DNSAddr(), name); got != "9.9.9.9" {
+				t.Fatalf("answer for %s = %s", name, got)
+			}
+		}
+		unsubscribe()
+		if e := <-live; e.QName != "traffic.example" || len(live) != 0 {
+			t.Fatalf("expected only normal traffic on the live stream, got %+v", e)
+		}
+		waitFor(t, "query log flush", func() bool {
+			rows, err := a.Store().QueryLog().Search(ctx, store.QueryLogFilter{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) == 0 {
+				return false
+			}
+			if len(rows) != 1 || rows[0].QName != "traffic.example" {
+				t.Fatalf("stored rows = %+v", rows)
+			}
+			return true
+		})
+		stats := a.Store().Stats()
+		if _, err := stats.Rollup(ctx, 0); err != nil {
+			t.Fatal(err)
+		}
+		for metric, key := range map[string]string{"domain": "traffic.example", "client": "127.0.0.1", "decision": "forwarded"} {
+			got, err := stats.Counter(ctx, 0, metric)
+			if err != nil || len(got) != 1 || got[key] != 1 {
+				t.Fatalf("%s counters = %v, err = %v", metric, got, err)
+			}
+		}
+	}
+
+	before := main.settingsPasses.Load()
+	code, body := apiSend(t, http.MethodPut, httpURL(t, main)+"/api/v1/settings",
+		writeAPIToken(t, main), `{"key":"qlog.exclusions","value":"[]"}`)
+	if code != http.StatusNoContent {
+		t.Fatalf("clear exclusions: %d %s", code, body)
+	}
+	waitFor(t, "settings reload", func() bool { return main.settingsPasses.Load() > before })
+	mustPull(t, replica)
+	for _, a := range []*App{main, replica} {
+		live, unsubscribe := a.logger.Subscribe()
+		digA(t, a.DNSAddr(), "probe.example")
+		unsubscribe()
+		if e := <-live; e.QName != "probe.example" {
+			t.Fatalf("probe still excluded after clearing rules: %+v", e)
+		}
+	}
+}

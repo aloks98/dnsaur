@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/aloks98/dnsaur/internal/filter"
+	"github.com/aloks98/dnsaur/internal/qlog"
 	"github.com/aloks98/dnsaur/internal/store"
 	"github.com/aloks98/dnsaur/internal/upstream"
 )
@@ -34,6 +35,10 @@ var editableSettings = map[string]func(string) error{
 	"lists.refresh_hours":   positiveInt,
 	"qlog.retention_days":   nonNegInt,
 	"qlog.privacy":          oneOf("full", "anon", "none"),
+	qlog.ExclusionsKey: func(v string) error {
+		_, err := qlog.ParseExclusions(v)
+		return err
+	},
 	"stats.retention_days":  positiveInt,
 	"serve.dot.enabled":     boolean,
 	"serve.dot.listen":      listenAddr,

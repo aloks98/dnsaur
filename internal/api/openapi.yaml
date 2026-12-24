@@ -1892,7 +1892,8 @@ paths:
         cache.serve_stale_for (non-negative ints), lists.refresh_hours
         (int, 1 or more — it becomes a tick interval, and 0 is not a
         schedule), qlog.retention_days (non-negative int),
-        qlog.privacy (full|anon|none), stats.retention_days (int, 1 or
+        qlog.privacy (full|anon|none), qlog.exclusions (JSON array encoded
+        as a string), stats.retention_days (int, 1 or
         more — 0 would prune every hourly bucket there is),
         serve.dot.enabled, serve.doh.enabled
         ("true" or "false", exactly those two strings), serve.dot.listen,
@@ -1911,6 +1912,17 @@ paths:
         the two internal DHCP rows (dhcp.ha_primary, dhcp.ha_standby), which
         are written by pairing and by the renderer and by nothing else, and
         are stripped from GET /settings.
+
+
+        "qlog.exclusions" defaults to "[]". Each rule takes an optional
+        boolean "disabled" (default false) and at least one nonempty string
+        condition. Use "domain" for an exact name or a wildcard such as
+        "*.example.org" (subdomains only), "clients" for comma-separated
+        IPs or CIDRs, "qtype" for a DNS type and "rcode" for a response
+        status. All specified conditions must match in any one enabled rule
+        to omit the query from storage, live tail and statistics. For example,
+        [{"domain":"localhost","qtype":"A","rcode":"NOERROR"}] keeps failures
+        visible. Omitting "rcode" matches all statuses.
 
 
         "upstreams" is a comma-separated list of entries, each plain
@@ -1995,6 +2007,7 @@ paths:
                         - lists.refresh_hours
                         - qlog.retention_days
                         - qlog.privacy
+                        - qlog.exclusions
                         - stats.retention_days
                         - serve.dot.enabled
                         - serve.dot.listen

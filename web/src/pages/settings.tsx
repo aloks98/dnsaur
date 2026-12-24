@@ -51,6 +51,7 @@ import { useManagedBy } from "../hooks/use-sync";
 import { OIDCDialog } from "../components/oidc-settings";
 import { ManagedNotice } from "../components/managed-notice";
 import { ProtocolsField } from "../components/protocols-field";
+import { QueryExclusionsField } from "../components/query-exclusions-field";
 import { StaleDataAlert } from "../components/stale-data-alert";
 import { SyncDescription, SyncField } from "../components/sync-field";
 import { UpstreamsField } from "../components/upstreams-field";
@@ -103,19 +104,15 @@ interface SelectField extends DescribedField {
   options: SelectOption[];
 }
 
-/** The `upstreams` setting's structured editor — see
- * ../components/upstreams-field.tsx. Named distinctly from the
- * `UpstreamsField` component it pairs with so the two can be imported into
- * the same file without a collision. */
-interface UpstreamsSettingField extends BaseField {
-  kind: "upstreams";
+interface StructuredField extends BaseField {
+  kind: "upstreams" | "exclusions";
 }
 
 interface OpaqueField extends BaseField {
   kind: "opaque";
 }
 
-type SettingField = TextField | IntField | SelectField | UpstreamsSettingField | OpaqueField;
+type SettingField = TextField | IntField | SelectField | StructuredField | OpaqueField;
 
 interface SettingGroup {
   title: string;
@@ -325,6 +322,7 @@ const SETTING_DEFAULTS: Record<string, string> = {
   "lists.refresh_hours": "24",
   "qlog.retention_days": "90",
   "qlog.privacy": "full",
+  "qlog.exclusions": "[]",
   "stats.retention_days": "365",
   "serve.dot.enabled": "false",
   "serve.dot.listen": ":853",
@@ -350,7 +348,7 @@ const SETTING_DEFAULTS: Record<string, string> = {
  */
 const WRITE_ONLY_KEYS = new Set(["sync.token"]);
 
-// Exhaustiveness: this must list exactly the 27 keys in
+// Exhaustiveness: this must list the editable keys in
 // internal/api/settings_handlers.go's editableSettings — no fewer (an
 // editable setting the admin can't reach) and no more (a PUT the server
 // would 400 with "setting not editable").
@@ -454,7 +452,7 @@ const SETTING_GROUPS: SettingGroup[] = [
     ],
   },
   {
-    title: "Query log",
+    title: "Query Logging",
     description: "What gets recorded per query, and how long it and its statistics are kept.",
     icon: ScrollText,
     fields: [
@@ -488,6 +486,12 @@ const SETTING_GROUPS: SettingGroup[] = [
         // be able to tell which number they are looking at.
         label: "Statistics retention (days)",
         schema: positiveIntSchema,
+      },
+      {
+        key: "qlog.exclusions",
+        kind: "exclusions",
+        label: "Query log exclusions",
+        schema: z.string(),
       },
     ],
   },
@@ -770,7 +774,13 @@ function SettingRow({
       name={name}
       render={({ field: rhfField, fieldState }) => {
         return (
-          <FormItem className="min-w-0">
+          <FormItem
+            className={cn(
+              "min-w-0",
+              field.key === "qlog.privacy" && "sm:row-span-2",
+              field.kind === "exclusions" && "col-span-full",
+            )}
+          >
             <div className="flex items-baseline gap-2">
               <FormLabel>{field.label}</FormLabel>
               <span className="font-mono text-xs text-muted-foreground">{field.key}</span>
@@ -784,6 +794,8 @@ function SettingRow({
               <SettingRadioList field={field} value={rhfField.value} onChange={rhfField.onChange} />
             ) : field.kind === "upstreams" ? (
               <UpstreamsField value={rhfField.value} onChange={rhfField.onChange} />
+            ) : field.kind === "exclusions" ? (
+              <QueryExclusionsField value={rhfField.value} onChange={rhfField.onChange} />
             ) : field.kind === "opaque" ? null : (
               <FormControl>
                 <Input
@@ -1031,14 +1043,17 @@ function SettingsForm({ settings }: { settings: Settings }) {
     settled.forEach((result, i) => {
       if (result.status !== "rejected") return;
       const { apiKey, name } = changed[i];
-      if (apiKey !== "serve.tls.cert" && apiKey !== "serve.tls.key") return;
+      if (apiKey !== "serve.tls.cert" && apiKey !== "serve.tls.key" && apiKey !== "qlog.exclusions")
+        return;
       const reason = result.reason;
       form.setError(name, {
         type: "server",
         message:
           reason instanceof ApiError
             ? reason.message
-            : "Couldn't verify the certificate — try again.",
+            : apiKey === "qlog.exclusions"
+              ? "Couldn't save exclusions — try again."
+              : "Couldn't verify the certificate — try again.",
       });
     });
 
@@ -1117,7 +1132,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
                         ? "flex flex-col gap-3 px-5 py-4"
                         : cn(
                             "grid items-start gap-5 p-5",
-                            group.fields.length >= 4
+                            group.fields.filter((field) => field.kind !== "exclusions").length >= 4
                               ? "sm:grid-cols-4"
                               : group.fields.length > 1
                                 ? "sm:grid-cols-2"

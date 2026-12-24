@@ -51,6 +51,7 @@ func defaultSettings() map[string]string {
 		"lists.refresh_hours":     "24",
 		"qlog.retention_days":     "90",
 		"qlog.privacy":            "full",
+		qlog.ExclusionsKey:        "[]",
 		"stats.retention_days":    "365",
 		"serve.dot.enabled":       "false",
 		"serve.dot.listen":        ":853",
@@ -502,6 +503,17 @@ func (a *App) applySettings(ctx context.Context) {
 			slog.Warn("keeping the query-log privacy mode already in force", "err", err)
 		} else {
 			a.logger.SetPrivacy(privacy)
+		}
+		raw, found, err := a.st.Settings().Get(ctx, qlog.ExclusionsKey)
+		var exclusions *qlog.Exclusions
+		if err == nil && found {
+			exclusions, err = qlog.ParseExclusions(raw)
+		}
+		if err != nil {
+			slog.Warn("keeping the query log exclusions already in force", "err", err)
+		} else {
+			// A bundle from an older main may omit the setting entirely.
+			a.logger.SetExclusions(exclusions)
 		}
 	}
 

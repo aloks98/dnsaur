@@ -1010,3 +1010,32 @@ func TestDHCPSettings(t *testing.T) {
 		t.Fatalf("dhcp.ha_standby is %q after a refused write, want the renderer's own value", got)
 	}
 }
+
+func TestSettingsRejectInvalidQueryLogExclusions(t *testing.T) {
+	srv, s, _ := testServer(t)
+	cookie := login(t, srv, s)
+	put := func(raw string, status int) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]string{"qlog.exclusions": raw})
+		w := doReq(t, srv.Handler(), "PUT", "/api/v1/settings", string(body), cookie)
+		if w.Code != status {
+			t.Fatalf("PUT %q: %d %s", raw, w.Code, w.Body.String())
+		}
+	}
+	const valid = `[{"domain":"localhost","rcode":"NOERROR"}]`
+	put(valid, 204)
+	for _, raw := range []string{
+		"", "null", "{}", "[] []", "[{}]", "[null]",
+		`[{"domain":null,"rcode":"NOERROR"}]`, `[{"Domain":"localhost"}]`, `[{"disabled":"true","qtype":"A"}]`,
+		`[{"domain":"*"}]`, `[{"domain":"foo.*.bar"}]`, `[{"domain":"."}]`,
+		`[{"domain":"ok"},{"clients":"10.0.1.11,10.0.1.12/33"}]`,
+		`[{"clients":"mac:00:11:22:33:44:55"}]`, `[{"qtype":"IPV4"}]`,
+		`[{"rcode":"OK","disabled":true}]`, `[{"domain":"ok","typo":"A"}]`,
+	} {
+		put(raw, 400)
+	}
+	if v, _, err := s.Settings().Get(t.Context(), "qlog.exclusions"); err != nil || v != valid {
+		t.Fatalf("rejected write changed exclusions: %q, %v", v, err)
+	}
+	put("[]", 204)
+}

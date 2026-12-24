@@ -25,6 +25,7 @@ function fullSettings(overrides: Partial<Settings> = {}): Settings {
     "lists.refresh_hours": "24",
     "qlog.retention_days": "90",
     "qlog.privacy": "full",
+    "qlog.exclusions": "[]",
     "stats.retention_days": "365",
     "serve.dot.enabled": "false",
     "serve.dot.listen": ":853",
@@ -58,7 +59,7 @@ test("renders each grouped Card section with the current values populated", asyn
   expect(await screen.findByText("Upstreams")).toBeInTheDocument();
   expect(screen.getByText("Blocking")).toBeInTheDocument();
   expect(screen.getByText("Cache")).toBeInTheDocument();
-  expect(screen.getByText("Query log")).toBeInTheDocument();
+  expect(screen.getByText("Query Logging")).toBeInTheDocument();
   expect(screen.getByText("Lists")).toBeInTheDocument();
   expect(screen.getByText("Protocols")).toBeInTheDocument();
 
@@ -79,6 +80,54 @@ test("renders each grouped Card section with the current values populated", asyn
 
   const save = screen.getByRole("button", { name: /^save changes$/i });
   expect(save).toBeDisabled();
+});
+
+test("query log exclusions can be added, edited, disabled and deleted", async () => {
+  const user = userEvent.setup();
+  let current = fullSettings();
+  const writes: unknown[] = [];
+  server.use(
+    http.get("/api/v1/settings", () => HttpResponse.json(current)),
+    http.put("/api/v1/settings", async ({ request }) => {
+      const { key, value } = (await request.json()) as { key: string; value: string };
+      current = { ...current, [key]: value };
+      writes.push({ key, rules: JSON.parse(value) });
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderWithProviders(<SettingsPage />);
+  const save = async (rules: unknown[]) => {
+    const button = screen.getByRole("button", { name: "Save changes" });
+    const count = writes.length;
+    await user.click(button);
+    await waitFor(() => expect(button).toBeDisabled());
+    expect(writes).toHaveLength(count + 1);
+    expect(writes.at(-1)).toEqual({ key: "qlog.exclusions", rules });
+  };
+
+  await user.click(await screen.findByRole("button", { name: "Add exclusion" }));
+  const rule = {
+    domain: "localhost",
+    clients: "10.0.1.11, 10.0.1.12, 10.0.1.13, 10.0.1.14",
+    qtype: "A",
+    rcode: "NOERROR",
+  };
+  expect(screen.getByLabelText("Response status")).toHaveValue("NOERROR");
+  fireEvent.change(screen.getByLabelText("Domain"), { target: { value: rule.domain } });
+  fireEvent.change(screen.getByLabelText("Client IP or CIDR"), { target: { value: rule.clients } });
+  fireEvent.change(screen.getByLabelText("Query type"), { target: { value: rule.qtype } });
+  await save([rule]);
+
+  fireEvent.change(screen.getByLabelText("Domain"), { target: { value: "*.example.org" } });
+  await user.click(
+    within(screen.getByRole("group", { name: "Exclusion 1" })).getByLabelText("Enabled"),
+  );
+  await save([{ ...rule, domain: "*.example.org", disabled: true }]);
+  await user.click(screen.getByRole("button", { name: "Add exclusion" }));
+  await user.click(screen.getByRole("button", { name: "Discard" }));
+  expect(screen.getByLabelText("Domain")).toHaveValue("*.example.org");
+  await user.click(screen.getByRole("button", { name: "Delete exclusion 1" }));
+  await save([]);
 });
 
 test("shows a loading skeleton, then the form, once settings arrive", async () => {
@@ -200,7 +249,7 @@ test("only sections requiring a restart show a badge", async () => {
   await screen.findByText("Upstreams");
 
   const restartSections = ["Cache", "Lists"];
-  const instantSections = ["Upstreams", "Blocking", "Query log", "Protocols", "Sync"];
+  const instantSections = ["Upstreams", "Blocking", "Query Logging", "Protocols", "Sync"];
 
   for (const title of restartSections) {
     const section = screen.getByRole("heading", { name: title }).closest("section")!;
@@ -787,6 +836,7 @@ test("a replica keeps the local bands editable and shows the synced ones read-on
   // Synced: the main's to change.
   expect(screen.getByLabelText("Blocked response TTL (seconds)")).toBeDisabled();
   expect(screen.getByLabelText("Retention (days)")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Add exclusion" })).toBeDisabled();
 
   // Local: still this box's own. The Sync band is the one a replica has to
   // keep, since promotion is the way out of being one.
