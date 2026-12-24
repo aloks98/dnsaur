@@ -118,3 +118,22 @@ func TestTimelineAndSettingsAll(t *testing.T) {
 		}
 	})
 }
+
+func TestQueryLogSearchFailureAndLatency(t *testing.T) {
+	forEachDriver(t, func(t *testing.T, s Store) {
+		cleanupStats(t, s)
+		log := s.QueryLog()
+		if err := log.InsertBatch(t.Context(), []QueryLogEntry{
+			{At: 1000, Decision: "error", DurationMs: 200},
+			{At: 2000, RCode: "NXDOMAIN", DurationMs: 250},
+			{At: 3000, RCode: "NOERROR", DurationMs: 300},
+			{At: 4000, RCode: "SERVFAIL", DurationMs: 199},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := log.Search(t.Context(), QueryLogFilter{Failed: true, MinDurationMs: 200, Offset: 1, Limit: 1})
+		if err != nil || len(rows) != 1 || rows[0].At != 1000 {
+			t.Fatalf("filtered page: %+v %v", rows, err)
+		}
+	})
+}

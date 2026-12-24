@@ -515,18 +515,43 @@ type pauseReq struct {
 	Minutes  int   `json:"minutes"`
 }
 
-// pauseScope turns the two optional ids into the one scope a pause targets.
-func pauseScope(groupID, clientID int64) (filter.PauseKind, int64, error) {
+type pauseTarget struct {
+	kind    filter.PauseKind
+	id      int64
+	groupID int64
+}
+
+// A client can inherit a group pause, but changing its own pause only uses id.
+func (s *Server) pauseScope(w http.ResponseWriter, r *http.Request, groupID, clientID int64) (pauseTarget, bool) {
 	switch {
 	case groupID != 0 && clientID != 0:
-		return "", 0, errors.New("send group_id or client_id, not both")
+		errJSON(w, 400, "send group_id or client_id, not both")
 	case clientID != 0:
-		return filter.PauseClient, clientID, nil
+		clients, err := s.deps.Store.Clients().Clients(r.Context())
+		if err != nil {
+			storeErr(w, err)
+			return pauseTarget{}, false
+		}
+		for _, c := range clients {
+			if c.ID == clientID {
+				return pauseTarget{kind: filter.PauseClient, id: clientID, groupID: c.GroupID}, true
+			}
+		}
+		errJSON(w, 404, "client not found")
 	case groupID != 0:
-		return filter.PauseGroup, groupID, nil
+		groups, err := s.deps.Store.Clients().Groups(r.Context())
+		if err != nil {
+			storeErr(w, err)
+			return pauseTarget{}, false
+		}
+		if slices.ContainsFunc(groups, func(g store.Group) bool { return g.ID == groupID }) {
+			return pauseTarget{kind: filter.PauseGroup, id: groupID, groupID: groupID}, true
+		}
+		errJSON(w, 404, "group not found")
 	default:
-		return filter.PauseGlobal, 0, nil
+		return pauseTarget{kind: filter.PauseGlobal}, true
 	}
+	return pauseTarget{}, false
 }
 
 func (s *Server) handlePause(w http.ResponseWriter, r *http.Request) {
@@ -539,24 +564,20 @@ func (s *Server) handlePause(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, http.StatusBadRequest, "minutes must be 1-1440")
 		return
 	}
-	kind, id, err := pauseScope(body.GroupID, body.ClientID)
-	if err != nil {
-		errJSON(w, http.StatusBadRequest, err.Error())
+	target, ok := s.pauseScope(w, r, body.GroupID, body.ClientID)
+	if !ok {
 		return
 	}
-	s.deps.Engine.Pause(kind, id, time.Duration(body.Minutes)*time.Minute)
+	s.deps.Engine.Pause(target.kind, target.id, time.Duration(body.Minutes)*time.Minute)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
-	kind, id, err := pauseScope(qInt(r, "group_id"), qInt(r, "client_id"))
-	if err != nil {
-		errJSON(w, http.StatusBadRequest, err.Error())
+	target, ok := s.pauseScope(w, r, qInt(r, "group_id"), qInt(r, "client_id"))
+	if !ok {
 		return
 	}
-	// Only this scope's own pause. A client whose group is paused stays
-	// paused, which is what "the later wins" means from the other side.
-	s.deps.Engine.Pause(kind, id, 0)
+	s.deps.Engine.Pause(target.kind, target.id, 0)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -568,26 +589,11 @@ type blockingStatus struct {
 
 func (s *Server) handleBlockingGet(w http.ResponseWriter, r *http.Request) {
 	groupID, clientID := qInt(r, "group_id"), qInt(r, "client_id")
-	if _, _, err := pauseScope(groupID, clientID); err != nil {
-		errJSON(w, http.StatusBadRequest, err.Error())
+	target, ok := s.pauseScope(w, r, groupID, clientID)
+	if !ok {
 		return
 	}
-	if clientID != 0 {
-		// A client inherits its group's pause, so reporting the effective one needs
-		// the group too.
-		cs, err := s.deps.Store.Clients().Clients(r.Context())
-		if err != nil {
-			storeErr(w, err)
-			return
-		}
-		for _, c := range cs {
-			if c.ID == clientID {
-				groupID = c.GroupID
-				break
-			}
-		}
-	}
-	until, kind := s.deps.Engine.PausedUntil(groupID, clientID)
+	until, kind := s.deps.Engine.PausedUntil(target.groupID, clientID)
 	var ms int64
 	if !until.IsZero() {
 		ms = until.UnixMilli()

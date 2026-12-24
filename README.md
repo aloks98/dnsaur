@@ -87,6 +87,7 @@ For an unconfigured installation, follow these steps.
 | Local DNS | Host primary and secondary zones, create reverse records automatically, and exchange zones with other nameservers using AXFR, TSIG and NOTIFY. |
 | Forwarding | Route specific suffixes through forwarder or stub zones. Race upstreams, try them in order or prefer the fastest. Control TTLs, cache negative answers and serve stale records during outages. |
 | Encrypted DNS | Use DNS over TLS (DoT) or DNS over HTTPS (DoH) independently for upstream connections and client queries. |
+| [MCP server](docs/mcp.md) | Connect AI agents with OAuth and SSO or an MCP-only token. Inspect DNS and filtering, opt into changes, or share query logs and statistics. Disabled by default. |
 | Dashboard and API | Inspect matched rules, upstreams and latency in the query log. Track trends with hourly statistics. Sign in with [OIDC](docs/configuration.md#openid-connect), a [passkey](docs/configuration.md#passkeys) or a local password with optional TOTP. Use scoped API tokens for automation. |
 | High availability | Serve DNS from multiple nodes, sync configuration from one main and optionally run DHCPv4 in hot standby with ISC Kea. |
 

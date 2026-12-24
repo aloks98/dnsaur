@@ -98,11 +98,13 @@ func (l *Logger) Privacy() string {
 	return "full"
 }
 
-func anonymize(ip string) string {
+// Anonymize keeps only the IPv4 /24 or IPv6 /48 network.
+func Anonymize(ip string) string {
 	a, err := netip.ParseAddr(ip)
 	if err != nil {
-		return ip
+		return ""
 	}
+	a = a.Unmap()
 	if a.Is4() {
 		b := a.As4()
 		b[3] = 0
@@ -197,7 +199,7 @@ func (l *Logger) Middleware() dnssrv.Middleware {
 				DurationMs: l.o.Now().Sub(start).Milliseconds(),
 			}
 			if privacy == "anon" {
-				e.ClientIP = anonymize(e.ClientIP)
+				e.ClientIP = Anonymize(e.ClientIP)
 			}
 			if failed {
 				e.Decision = string(dnssrv.DecisionError)

@@ -9,7 +9,9 @@ lists routes, payloads and status codes. Read the running version at
 For scripts, sign in locally and create a token under
 **Account & security** and store it when shown. Choose `read` for GET and
 HEAD requests. Use `write` only when needed. Read tokens receive redacted
-TSIG secrets. Use HTTPS when sending credentials over the network.
+TSIG secrets. A local administrator session can also issue [MCP-only
+tokens](mcp.md) with scope `mcp:read` or `mcp:write`. These cannot authenticate
+REST requests. Use HTTPS when sending credentials over the network.
 
 ```sh
 API=https://dns.example.net/api/v1
@@ -48,6 +50,7 @@ database and a bound DNS listener. Both are public.
 | Read or update [settings](configuration.md#database-managed-settings) | `GET /settings` or `PUT /settings` with a map of string values |
 | [OIDC](configuration.md#openid-connect) | `GET /settings/oidc` or `PUT /settings/oidc` with changed `values` and a recent admin SSO session or local session plus `current_password` |
 | TOTP | Use a local session for `POST /auth/totp/{start,confirm,disable}`. Confirm within five minutes using the returned `secret`, `current_password` and a fresh `code`. Disable with `current_password` and a fresh `code` before replacing a factor. |
+| [MCP](mcp.md) | `GET` or `PUT /settings/mcp` requires a local admin session. Send changed booleans in `values` with `current_password` and any configured `totp_code`. Agents connect at `/mcp` with MCP tokens or [OAuth with SSO](mcp.md#oauth-with-sso). |
 | [Passkeys](configuration.md#passkeys) | `GET` or `PUT /settings/passkeys` and `GET /auth/passkeys` require a local session. Settings changes, enrollment and revocation require `current_password` and any configured `totp_code`. |
 | Create the [local fallback](configuration.md#local-fallback) | `PUT /settings/local-admin` with `username` and `password` from a recent admin SSO session |
 | Inspect filtering | `GET /groups`, `GET /clients`, `GET /filters/lists` |

@@ -27,6 +27,7 @@ var oidcClient = &http.Client{
 }
 
 type oidcAttempt struct {
+	agent                    *agentRequest
 	cfg                      oidcConfig
 	provider                 *oidc.Provider
 	oauth                    oauth2.Config
@@ -89,22 +90,25 @@ func (s *Server) oidcRequest(r *http.Request) (oidcConfig, bool) {
 }
 
 func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
+	if !s.beginOIDC(w, r, nil) {
+		http.Redirect(w, r, oidcFailure, http.StatusSeeOther)
+	}
+}
+
+func (s *Server) beginOIDC(w http.ResponseWriter, r *http.Request, agent *agentRequest) bool {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	fail := func() { http.Redirect(w, r, oidcFailure, http.StatusSeeOther) }
 	s.oidc.settingsMu.Lock()
 	generation := s.oidc.generation
 	cfg, ok := s.oidcRequest(r)
 	s.oidc.settingsMu.Unlock()
-	if _, allowed := s.oidc.limiter.allow(s.clientIP(r)); !ok || !allowed {
-		fail()
-		return
+	if _, allowed := s.oidc.limiter.allow(s.clientIP(r)); !ok || !allowed || (agent != nil && agent.Policy != cfg.policy()) {
+		return false
 	}
 	ctx := oidc.ClientContext(r.Context(), oidcClient)
 	provider, err := oidc.NewProvider(ctx, cfg["issuer"])
 	if err != nil {
-		fail()
-		return
+		return false
 	}
 	endpoint := provider.Endpoint()
 	var metadata struct {
@@ -112,17 +116,23 @@ func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
 		Scopes []string `json:"scopes_supported"`
 	}
 	if provider.Claims(&metadata) != nil {
-		fail()
-		return
+		return false
 	}
 	for _, raw := range []string{endpoint.AuthURL, endpoint.TokenURL, metadata.Keys} {
 		base, _, _ := strings.Cut(raw, "?")
 		if !oidcURL(base, false) || strings.HasPrefix(cfg["issuer"], "https:") && !strings.HasPrefix(raw, "https:") {
-			fail()
-			return
+			return false
 		}
 	}
+	// Only dashboard sessions need a display name. Keep MCP scopes identical to consent.
+	var scopes []string
+	if agent == nil {
+		scopes = cfg.scopes(metadata.Scopes)
+	} else {
+		scopes = cfg.loginScopes(false)
+	}
 	a := &oidcAttempt{
+		agent:      agent,
 		cfg:        cfg,
 		generation: generation,
 		provider:   provider,
@@ -131,7 +141,7 @@ func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
 			ClientSecret: cfg["client_secret"],
 			Endpoint:     endpoint,
 			RedirectURL:  strings.TrimSuffix(cfg["dashboard_url"], "/") + "/api/v1/auth/oidc/callback",
-			Scopes:       cfg.scopes(metadata.Scopes),
+			Scopes:       scopes,
 		},
 		browser:  rand.Text(),
 		nonce:    rand.Text(),
@@ -145,14 +155,18 @@ func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
 	}
 	state := rand.Text()
 	if !s.oidc.save(state, a) {
-		fail()
-		return
+		return false
 	}
 	cookie := s.oidcCookie(r)
 	cookie.Value, cookie.MaxAge = a.browser, int(oidcLifetime/time.Second)
 	http.SetCookie(w, cookie)
 	target := a.oauth.AuthCodeURL(state, opts...)
-	http.Redirect(w, r, target, http.StatusFound)
+	status := http.StatusFound
+	if agent != nil {
+		status = http.StatusSeeOther
+	}
+	http.Redirect(w, r, target, status)
+	return true
 }
 
 func (a *oidcAttempt) verify(ctx context.Context, code string) *oidc.IDToken {
@@ -198,6 +212,9 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		fail()
 		return
 	}
+	if a.agent != nil {
+		fail = func() { a.agent.redirect(w, r, a.cfg, "error", "access_denied") }
+	}
 	cookie.MaxAge = -1
 	http.SetCookie(w, cookie)
 	if q.Has("error") || q.Get("code") == "" || (q.Has("iss") && q.Get("iss") != a.cfg["issuer"]) {
@@ -230,8 +247,15 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	role := cfg.role(identity)
 	u, found, err := s.deps.Store.Users().OIDCUser(r.Context(), id.Issuer, id.Subject, role, cfg["auto_provision"] != "false")
+	if err == nil {
+		s.agentOAuth.checkRole(id.Subject, role)
+	}
 	if err != nil || !found || role == "" {
 		fail()
+		return
+	}
+	if a.agent != nil {
+		s.finishAgent(w, r, cfg, *a.agent, u)
 		return
 	}
 	tok, err := s.deps.Auth.NewOIDCSession(r.Context(), u, cfg.policy(), identity.displayName, cfg.ttl())

@@ -39,22 +39,6 @@ func (s *Server) passkeyRoutes() {
 	s.route("PUT /api/v1/settings/passkeys", s.localSession(s.updatePasskeySettings))
 }
 
-type passkeyProof struct {
-	Password string `json:"current_password"`
-	Code     string `json:"totp_code"`
-}
-
-func (s *Server) confirmLocal(w http.ResponseWriter, r *http.Request, p passkeyProof) bool {
-	if !s.throttle(w, r) {
-		return false
-	}
-	if s.deps.Auth.VerifyLocal(r.Context(), userFrom(r), p.Password, p.Code) != nil {
-		errJSON(w, 400, "check your current password and authenticator code")
-		return false
-	}
-	return true
-}
-
 func (s *Server) savedPasskeys(ctx context.Context) (passkeyConfig, error) {
 	raw, ok, err := s.deps.Store.Settings().Get(ctx, store.PasskeySettingsKey)
 	cfg := passkeyConfig{}
@@ -129,10 +113,10 @@ func (s *Server) passkeySettings(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) updatePasskeySettings(w http.ResponseWriter, r *http.Request) {
 	req, ok := decodeOr400[struct {
-		passkeyProof
+		localProof
 		Values passkeyConfig `json:"values"`
 	}](w, r)
-	if !ok || !s.confirmLocal(w, r, req.passkeyProof) {
+	if !ok || !s.confirmLocal(w, r, req.localProof) {
 		return
 	}
 	s.localAuth.Lock()

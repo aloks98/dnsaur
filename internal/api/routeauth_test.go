@@ -196,7 +196,7 @@ func TestEveryRouteEnforcesAuth(t *testing.T) {
 					}
 					return
 				}
-				if url == "/api/v1/auth/passkeys" || url == "/api/v1/settings/passkeys" {
+				if url == "/api/v1/auth/passkeys" || url == "/api/v1/settings/passkeys" || url == "/api/v1/settings/mcp" {
 					if bearerReq(h, method, url, writeTok).Code != 403 || doReq(t, h, method, url, "", session).Code != 200 {
 						t.Fatal("expected local session access only")
 					}

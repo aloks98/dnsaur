@@ -51,3 +51,19 @@ func (a *localAuthState) invalidateEnrollments() {
 	clear(a.totp)
 	maps.DeleteFunc(a.pending, func(_ string, c keyChallenge) bool { return c.tokenHash != "" })
 }
+
+type localProof struct {
+	Password string `json:"current_password"`
+	Code     string `json:"totp_code"`
+}
+
+func (s *Server) confirmLocal(w http.ResponseWriter, r *http.Request, p localProof) bool {
+	if !s.throttle(w, r) {
+		return false
+	}
+	if s.deps.Auth.VerifyLocal(r.Context(), userFrom(r), p.Password, p.Code) != nil {
+		errJSON(w, 400, "check your current password and authenticator code")
+		return false
+	}
+	return true
+}

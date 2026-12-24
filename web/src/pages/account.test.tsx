@@ -419,13 +419,21 @@ test("renders the tokens table with name, scope badge, and relative created/last
   mockTokens([
     sampleToken({ id: 1, name: "Home Assistant", scope: "read", last_used: Date.now() - 60_000 }),
     sampleToken({ id: 2, name: "CI script", scope: "write", last_used: 0 }),
+    sampleToken({ id: 3, name: "monitor", scope: "mcp:read" }),
+    sampleToken({ id: 4, name: "editor", scope: "mcp:write" }),
   ]);
 
   renderWithProviders(<Account />);
   await screen.findByText("Home Assistant");
 
-  expect(screen.getByText("Read-only")).toBeInTheDocument();
-  expect(screen.getByText("Read & write")).toBeInTheDocument();
+  for (const label of [
+    "REST read-only",
+    "REST read & write",
+    "MCP read-only",
+    "MCP read & write",
+  ]) {
+    expect(screen.getByText(label)).toBeInTheDocument();
+  }
   expect(screen.getByText("CI script")).toBeInTheDocument();
 
   // last_used: 0 reads as "never" (relativeTime's sentinel), not an epoch date.
@@ -528,7 +536,11 @@ test("the tokens table never renders a token_hash, even if the server response i
   expect(screen.queryByText(/token_hash/i)).not.toBeInTheDocument();
 });
 
-test("the new-token row posts the scope that was picked", async () => {
+test.each([
+  ["write", "REST read & write"],
+  ["mcp:read", "MCP read-only"],
+  ["mcp:write", "MCP read & write"],
+])("the new-token row posts the selected %s scope", async (scope, label) => {
   const user = userEvent.setup();
   let body: unknown;
   mockMe();
@@ -546,10 +558,13 @@ test("the new-token row posts the scope that was picked", async () => {
 
   const row = document.querySelector<HTMLElement>('[data-slot="new-token-row"]')!;
   await user.type(within(row).getByLabelText(/^name$/i), "grafana");
-  await user.selectOptions(within(row).getByLabelText(/^scope$/i), "write");
+  await user.selectOptions(
+    within(row).getByLabelText(/^scope$/i),
+    within(row).getByRole("option", { name: label }),
+  );
   await user.click(within(row).getByRole("button", { name: /^create$/i }));
 
-  await waitFor(() => expect(body).toEqual({ name: "grafana", scope: "write" }));
+  await waitFor(() => expect(body).toEqual({ name: "grafana", scope }));
 });
 
 test("creating a token reveals the plaintext exactly once, then it's gone", async () => {

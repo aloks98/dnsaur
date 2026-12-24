@@ -17,8 +17,15 @@ after changing these values. See the [packaged example](../contrib/dnsaur.exampl
 | `storage.dsn` | `DNSAUR_STORAGE_DSN` | `<data_dir>/dnsaur.db` for SQLite. Supply a connection string for PostgreSQL. |
 | `trusted_proxies` | `DNSAUR_TRUSTED_PROXIES` | Empty. Accepts IPs and CIDRs. |
 | `kea_socket` | `DNSAUR_KEA_SOCKET` | Empty disables DHCP. Otherwise use the Kea Unix socket path. |
+| `mcp_enabled` | `DNSAUR_MCP_ENABLED` | Enable the [MCP endpoint](mcp.md). Default `false`. |
+| `mcp_allow_writes` | `DNSAUR_MCP_ALLOW_WRITES` | Allow MCP changes with `mcp:write` tokens on a standalone or main node. Default `false`. |
+| `mcp_allow_oauth` | `DNSAUR_MCP_ALLOW_OAUTH` | Allow [OAuth with SSO](mcp.md#oauth-with-sso) for desktop clients. Requires OIDC. Default `false`. |
+| `mcp_allow_logs` | `DNSAUR_MCP_ALLOW_LOGS` | Expose query logs and statistics over MCP. Default `false`. |
 | `log_level` | `DNSAUR_LOG_LEVEL` | `info`, `debug`, `warn` or `error` |
 | `log_format` | `DNSAUR_LOG_FORMAT` | `json` or `text` |
+
+Set MCP options per node in **Settings → Configure MCP**. An explicit
+environment or YAML value locks that option, including `false`.
 
 Use comma-separated lists in environment variables. The packaged service
 reads `/etc/dnsaur/dnsaur.yaml` and stores state in `/var/lib/dnsaur`.

@@ -109,7 +109,7 @@ func validKeyName(name string) bool { return name != "" && len(name) <= 100 }
 
 func (s *Server) startRegistration(w http.ResponseWriter, r *http.Request) {
 	req, ok := decodeOr400[struct {
-		passkeyProof
+		localProof
 		Name string `json:"name"`
 	}](w, r)
 	if !ok {
@@ -120,7 +120,7 @@ func (s *Server) startRegistration(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, 400, "enter a passkey name up to 100 bytes")
 		return
 	}
-	if s.keyProvider(w, r) == nil || !s.confirmLocal(w, r, req.passkeyProof) {
+	if s.keyProvider(w, r) == nil || !s.confirmLocal(w, r, req.localProof) {
 		return
 	}
 	s.localAuth.Lock()
@@ -337,7 +337,7 @@ func (s *Server) revokePasskey(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, 400, "invalid passkey ID")
 		return
 	}
-	proof, ok := decodeOr400[passkeyProof](w, r)
+	proof, ok := decodeOr400[localProof](w, r)
 	if !ok || !s.confirmLocal(w, r, proof) {
 		return
 	}

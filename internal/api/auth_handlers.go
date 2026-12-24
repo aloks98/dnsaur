@@ -236,7 +236,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie("dnsaur_session"); err == nil {
+		s.localAuth.Lock()
 		_ = s.deps.Auth.Logout(r.Context(), c.Value)
+		s.localAuth.Unlock()
 	}
 	http.SetCookie(w, s.sessionCookie("", -1, r))
 	w.WriteHeader(http.StatusNoContent)
@@ -297,7 +299,10 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 // handleSessionsRevoke is "log out everywhere": every session on the account but
 // this one.
 func (s *Server) handleSessionsRevoke(w http.ResponseWriter, r *http.Request) {
-	if err := s.deps.Auth.RevokeOtherSessions(r.Context(), userFrom(r).ID, tokenFrom(r).ID); err != nil {
+	s.localAuth.Lock()
+	err := s.deps.Auth.RevokeOtherSessions(r.Context(), userFrom(r).ID, tokenFrom(r).ID)
+	s.localAuth.Unlock()
+	if err != nil {
 		storeErr(w, err)
 		return
 	}

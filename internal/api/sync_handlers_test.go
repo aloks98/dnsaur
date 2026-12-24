@@ -591,6 +591,7 @@ func TestResolverStatusCarriesSync(t *testing.T) {
 // syncUnguardedWrites are the registered write patterns a replica still answers,
 // mapped to the reason each one is not a write to synced configuration.
 var syncUnguardedWrites = map[string]string{
+	"PUT /api/v1/settings/mcp":                   "Node-local agent access.",
 	"PUT /api/v1/settings/passkeys":              "The dashboard origin belongs to this node.",
 	"POST /api/v1/auth/passkeys/register/start":  "Local registration challenge.",
 	"POST /api/v1/auth/passkeys/register/finish": "Local credential enrollment.",

@@ -66,7 +66,7 @@ type AuthToken struct {
 	PasskeyID   int64  `json:"-"`
 	DisplayName string `json:"-"`
 	TokenHash   string `json:"-"`
-	Scope       string `json:"scope"` // "read" or "write"
+	Scope       string `json:"scope"` // read, write, mcp:read or mcp:write
 	CreatedAt   int64  `json:"created_at"`
 	ExpiresAt   int64  `json:"expires_at"`
 	LastUsed    int64  `json:"last_used"`
@@ -198,6 +198,8 @@ type QueryLogEntry struct {
 // QueryLogFilter specifies optional filters for query log search.
 // Zero values mean no constraint. Limit 0 defaults to 100, capped at 1000.
 type QueryLogFilter struct {
+	Failed                                   bool
+	MinDurationMs                            int64
 	FromMs, ToMs                             int64
 	ClientIP, QNameContains, Decision, QType string
 	Limit, Offset                            int

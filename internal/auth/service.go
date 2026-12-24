@@ -271,14 +271,38 @@ func (s *Service) Logout(ctx context.Context, plain string) error {
 	return s.tokens.Delete(ctx, tok.ID)
 }
 
+const (
+	MCPRead  = "mcp:read"
+	MCPWrite = "mcp:write"
+)
+
+func IsMCPScope(scope string) bool {
+	return scope == MCPRead || scope == MCPWrite
+}
+
+// Keep agent token lookups separate even if a node rolls back to an older build.
+const mcpHashPrefix = "mcp:"
+
+func (s *Service) AuthenticateMCP(ctx context.Context, plain string) (store.AuthToken, error) {
+	u, tok, err := s.Revalidate(ctx, mcpHashPrefix+HashToken(plain))
+	if err != nil || tok.Kind != "api" || u.OIDCIssuer != "" || !IsMCPScope(tok.Scope) {
+		return store.AuthToken{}, ErrBadCredentials
+	}
+	_ = s.tokens.Touch(ctx, tok.ID, s.Now().UnixMilli())
+	return tok, nil
+}
+
 // CreateAPIToken mints an API token and returns its row id alongside the plaintext.
 func (s *Service) CreateAPIToken(ctx context.Context, userID int64, name, scope string, expiresAtMs int64) (int64, string, error) {
-	if scope != "read" && scope != "write" {
-		return 0, "", fmt.Errorf("scope must be read or write")
+	if scope != "read" && scope != "write" && !IsMCPScope(scope) {
+		return 0, "", fmt.Errorf("scope must be read, write, mcp:read or mcp:write")
 	}
 	plain, hash, err := NewToken()
 	if err != nil {
 		return 0, "", err
+	}
+	if IsMCPScope(scope) {
+		hash = mcpHashPrefix + hash
 	}
 	id, err := s.tokens.Create(ctx, store.AuthToken{
 		UserID: userID, Kind: "api", Name: name, TokenHash: hash, Scope: scope,

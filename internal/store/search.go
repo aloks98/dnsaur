@@ -29,6 +29,13 @@ func (q *queryLogStore) Search(ctx context.Context, f QueryLogFilter) ([]QueryLo
 		sb.WriteString(` AND qtype = ?`)
 		args = append(args, f.QType)
 	}
+	if f.Failed {
+		sb.WriteString(" AND (decision = 'error' OR rcode NOT IN ('', 'NOERROR'))")
+	}
+	if f.MinDurationMs > 0 {
+		sb.WriteString(" AND duration_ms >= ?")
+		args = append(args, f.MinDurationMs)
+	}
 	if f.QNameContains != "" {
 		// ESCAPE is spelled out rather than left to the dialect's default:
 		// sqlite has none at all (a backslash in a LIKE pattern is just a

@@ -1,20 +1,11 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fingerprint, Pencil, Trash2 } from "lucide-react";
-import {
-  Button,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  Input,
-} from "@e412/rnui-react";
+import { Button, Input } from "@e412/rnui-react";
+import { LocalAdminDialog, type Proof } from "./local-admin-dialog";
 import { toast } from "sonner";
-import { api, ApiError } from "../api/client";
-import { authKeys, isSessionData, useMe } from "../hooks/use-auth";
+import { api } from "../api/client";
+import { authKeys, isSessionData } from "../hooks/use-auth";
 import { relativeTime } from "../lib/format";
 
 const endpoint = "/auth/passkeys";
@@ -23,7 +14,6 @@ const keysQuery = ["passkeys"];
 const configQuery = ["passkey-settings"];
 type Key = { id: number; name: string; rp_id: string; created_at: number; last_used: number };
 type Config = { values: { enabled?: string; origin?: string }; locked: string[] };
-type Proof = { current_password: string; totp_code?: string };
 
 function supported() {
   return (
@@ -82,111 +72,6 @@ function useConfig() {
   return useQuery({ queryKey: configQuery, queryFn: () => api.get<Config>(settings) });
 }
 
-function KeyDialog({
-  title,
-  description,
-  action,
-  confirm = true,
-  close,
-  submit,
-  children,
-}: {
-  title: string;
-  description: string;
-  action?: string;
-  confirm?: boolean;
-  close: () => void;
-  submit: (form: FormData, proof: Proof) => Promise<void>;
-  children: ReactNode;
-}) {
-  const me = useMe().data;
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  async function save(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const data = new FormData(e.currentTarget);
-    setBusy(true);
-    setError("");
-    try {
-      await submit(data, {
-        current_password: String(data.get("password") ?? ""),
-        totp_code: data.get("code")?.toString(),
-      });
-      close();
-    } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : err instanceof DOMException && err.name === "NotAllowedError"
-            ? "Registration canceled."
-            : "Could not complete the passkey request.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !busy) close();
-      }}
-    >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        <form className="flex flex-col gap-4 text-sm" onSubmit={save}>
-          {children}
-          {action && confirm && (
-            <>
-              <label htmlFor="passkey-password" className="grid gap-1.5">
-                Current password
-                <Input
-                  id="passkey-password"
-                  name="password"
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                />
-              </label>
-              {me?.totp_enabled && (
-                <label htmlFor="passkey-code" className="grid gap-1.5">
-                  Authenticator code
-                  <Input
-                    id="passkey-code"
-                    name="code"
-                    autoComplete="one-time-code"
-                    inputMode="numeric"
-                    pattern="[0-9]{6}"
-                    required
-                  />
-                </label>
-              )}
-            </>
-          )}
-          {error && (
-            <p role="alert" className="text-destructive-foreground">
-              {error}
-            </p>
-          )}
-          <DialogFooter>
-            <DialogClose render={<Button type="button" variant="outline" disabled={busy} />}>
-              {action ? "Cancel" : "Close"}
-            </DialogClose>
-            {action && (
-              <Button type="submit" disabled={busy}>
-                {busy ? "Working…" : action}
-              </Button>
-            )}
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 export function PasskeySettings({ close }: { close: () => void }) {
   const qc = useQueryClient();
   const { data, isError } = useConfig();
@@ -203,7 +88,7 @@ export function PasskeySettings({ close }: { close: () => void }) {
     toast.success("Passkey settings saved");
   }
   return (
-    <KeyDialog
+    <LocalAdminDialog
       title="Passkeys"
       description="Use the HTTPS address of this dashboard. Disabling passkeys signs out passkey sessions and keeps registered keys."
       submit={save}
@@ -243,7 +128,7 @@ export function PasskeySettings({ close }: { close: () => void }) {
       ) : (
         <p>Loading…</p>
       )}
-    </KeyDialog>
+    </LocalAdminDialog>
   );
 }
 
@@ -336,7 +221,7 @@ export function PasskeyList() {
         </div>
       ))}
       {edit && (
-        <KeyDialog
+        <LocalAdminDialog
           title={
             removal ? "Remove passkey" : edit.mode === "add" ? "Add passkey" : "Rename passkey"
           }
@@ -364,7 +249,7 @@ export function PasskeyList() {
               />
             </label>
           )}
-        </KeyDialog>
+        </LocalAdminDialog>
       )}
     </div>
   );

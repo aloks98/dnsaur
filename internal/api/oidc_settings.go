@@ -247,6 +247,7 @@ func (s *Server) handleOIDCUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if !maps.Equal(current, cfg) {
 		s.oidc.generation++
+		s.agentOAuth.invalidate()
 		clear(s.oidc.recent)
 	}
 	w.WriteHeader(http.StatusNoContent)

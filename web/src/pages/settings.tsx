@@ -45,6 +45,7 @@ import { ApiError } from "../api/client";
 import type { Settings } from "../api/types";
 import { useBackup, useSettings, useUpdateSetting } from "../hooks/use-settings";
 import { useDHCPEnabled } from "../hooks/use-dhcp";
+import { MCPSettings } from "../components/mcp-settings";
 import { PasskeySettings } from "../components/passkeys";
 import { useMe, useReadOnly } from "../hooks/use-auth";
 import { useManagedBy } from "../hooks/use-sync";
@@ -913,6 +914,7 @@ function SaveBar({
 function SettingsForm({ settings }: { settings: Settings }) {
   const viewer = useReadOnly();
   const local = useMe().data?.auth_method !== "oidc";
+  const [mcpOpen, setMCPOpen] = useState(false);
   const [passkeysOpen, setPasskeysOpen] = useState(false);
   const [oidcOpen, setOIDCOpen] = useState(false);
   const updateSetting = useUpdateSetting();
@@ -1179,12 +1181,28 @@ function SettingsForm({ settings }: { settings: Settings }) {
                   </div>
                 </section>
               )}
+              {local && (
+                <section id="mcp" className="grid border-b border-border sm:grid-cols-[288px_1fr]">
+                  <div className="flex flex-col gap-2 border-r border-border p-5">
+                    <h2 className="font-heading text-base font-semibold">MCP server</h2>
+                    <p className="text-xs text-pretty text-muted-foreground">
+                      Connect AI agents with OAuth or an MCP token.
+                    </p>
+                  </div>
+                  <div className="flex items-center px-5 py-4">
+                    <Button type="button" variant="outline" onClick={() => setMCPOpen(true)}>
+                      Configure MCP
+                    </Button>
+                  </div>
+                </section>
+              )}
               <BackupBand />
             </>
           )}
         </div>
       </form>
 
+      {mcpOpen && local && <MCPSettings close={() => setMCPOpen(false)} />}
       {passkeysOpen && local && <PasskeySettings close={() => setPasskeysOpen(false)} />}
       {oidcOpen && <OIDCDialog close={() => setOIDCOpen(false)} />}
 

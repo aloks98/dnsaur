@@ -322,6 +322,16 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   await reloadPage.click();
   await expect(page.getByRole("heading", { name: "Password", exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/account$/);
+
+  // The password section must not cover the token picker on short screens.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole("button", { name: "New token" }).click();
+  const tokenRow = page.locator('[data-slot="new-token-row"]');
+  await tokenRow.getByLabel("Name").fill("agent");
+  await tokenRow.getByLabel("Scope").selectOption({ label: "MCP read-only" });
+  await tokenRow.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByRole("button", { name: /saved it/i }).click();
+  await expect(page.getByText("MCP read-only", { exact: true })).toBeVisible();
 });
 
 test("local passkey registration, passwordless login and revocation", async ({ page }) => {

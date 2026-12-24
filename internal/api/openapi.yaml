@@ -7,8 +7,8 @@ info:
     /api/v1. Authenticate with either the dnsaur_session cookie (set by
     POST /auth/login, POST /auth/passkeys/login/finish or GET /auth/oidc/callback)
     or an Authorization: Bearer <token> API token
-    (see /tokens). API tokens may have scope "read" (GET/HEAD only) or
-    "write". OIDC sessions have admin or read-only access. Read-only sessions
+    (see /tokens). REST tokens use "read" (GET/HEAD only) or "write".
+    The "mcp:read" and "mcp:write" scopes work only at /mcp. OIDC sessions have admin or read-only access. Read-only sessions
     may also log out. Password, TOTP and API token creation require a local account.
     Passkey settings and enrollment require a local administrator session.
     A read-scoped token used for a POST/PUT/PATCH/DELETE request is
@@ -93,6 +93,14 @@ components:
         rp_id: { type: string }
         created_at: { type: integer, description: Unix milliseconds }
         last_used: { type: integer, description: Unix milliseconds or zero if unused }
+    MCPValues:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean }
+        allow_writes: { type: boolean }
+        allow_logs: { type: boolean }
+        allow_oauth: { type: boolean, description: Enable MCP OAuth with the configured OIDC provider }
     PasskeyValues:
       type: object
       properties:
@@ -1190,6 +1198,51 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
 
+  /settings/mcp:
+    get:
+      tags: [Settings]
+      security: [{ cookieAuth: [] }]
+      summary: MCP options and available tools for this node
+      responses:
+        "200":
+          description: Effective settings, deployment locks and tool groups
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  values: { $ref: "#/components/schemas/MCPValues" }
+                  locked: { type: array, items: { type: string } }
+                  replica: { type: boolean }
+                  logging: { type: boolean }
+                  oidc_ready: { type: boolean, description: OIDC is enabled on this dashboard origin }
+                  tools:
+                    type: object
+                    additionalProperties: { type: array, items: { type: string } }
+        "401": { description: Authentication required }
+        "403": { description: Local administrator session required }
+    put:
+      tags: [Settings]
+      security: [{ cookieAuth: [] }]
+      summary: Change MCP access for this node
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/LocalProof" }
+                - type: object
+                  required: [values]
+                  properties:
+                    values: { $ref: "#/components/schemas/MCPValues" }
+      responses:
+        "204": { description: Settings saved }
+        "400": { description: Invalid credentials, options or locked fields }
+        "401": { description: Authentication required }
+        "403": { description: Local administrator session required }
+        "429": { description: Too many attempts }
+
   /settings/passkeys:
     get:
       tags: [Settings]
@@ -2145,6 +2198,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: Unknown client or group
         "401":
           description: authentication required
           content:
@@ -2184,6 +2239,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: Unknown client or group
         "401":
           description: authentication required
           content:
@@ -2193,6 +2250,8 @@ paths:
           $ref: "#/components/responses/ReadOnlyToken"
         "409":
           $ref: "#/components/responses/ManagedByMain"
+        "503":
+          description: storage unavailable
     delete:
       tags: [Blocking]
       summary: Resume blocking (cancel one scope's pause)
@@ -2221,6 +2280,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: Unknown client or group
         "401":
           description: authentication required
           content:
@@ -2230,6 +2291,8 @@ paths:
           $ref: "#/components/responses/ReadOnlyToken"
         "409":
           $ref: "#/components/responses/ManagedByMain"
+        "503":
+          description: storage unavailable
 
   /groups:
     get:
@@ -5958,7 +6021,7 @@ paths:
                     user_id: { type: integer, format: int64 }
                     kind: { type: string, enum: [session, api] }
                     name: { type: string }
-                    scope: { type: string, enum: [read, write] }
+                    scope: { type: string, enum: [read, write, "mcp:read", "mcp:write"] }
                     created_at: { type: integer, format: int64 }
                     expires_at: { type: integer, format: int64 }
                     last_used: { type: integer, format: int64 }
@@ -5975,7 +6038,9 @@ paths:
     post:
       tags: [Tokens]
       summary: Create an API token
-      description: The plaintext token is returned only in this response and cannot be retrieved again.
+      description: >
+        The plaintext token is returned once. Creating an MCP token requires
+        a local administrator session. REST tokens cannot call /mcp.
       requestBody:
         required: true
         content:
@@ -5985,7 +6050,7 @@ paths:
               required: [name]
               properties:
                 name: { type: string }
-                scope: { type: string, enum: [read, write], description: defaults to write when omitted }
+                scope: { type: string, enum: [read, write, "mcp:read", "mcp:write"], description: defaults to write when omitted }
                 expires_at:
                   type: integer
                   format: int64
@@ -6033,7 +6098,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "403":
-          $ref: "#/components/responses/ReadOnlyToken"
+          description: Read-only access or missing local administrator session for an MCP token
 
   /tokens/{id}:
     parameters:

@@ -84,10 +84,10 @@ func TestMiddlewareEmitsAndFlushes(t *testing.T) {
 }
 
 func TestAnonPrivacy(t *testing.T) {
-	if got := anonymize("10.1.2.3"); got != "10.1.2.0" {
+	if got := Anonymize("10.1.2.3"); got != "10.1.2.0" {
 		t.Fatalf("v4 anon: %s", got)
 	}
-	if got := anonymize("2001:db8:abcd:1234::1"); got != "2001:db8:abcd::" {
+	if got := Anonymize("2001:db8:abcd:1234::1"); got != "2001:db8:abcd::" {
 		t.Fatalf("v6 anon: %s", got)
 	}
 }

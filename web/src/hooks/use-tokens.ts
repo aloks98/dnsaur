@@ -8,7 +8,7 @@ export const tokenKeys = {
 
 interface CreateTokenInput {
   name: string;
-  scope: "read" | "write";
+  scope: ApiToken["scope"];
   /** Unix ms the token stops working. */
   expires_at?: number;
 }

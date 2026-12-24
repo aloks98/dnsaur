@@ -2,6 +2,7 @@ package api
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/aloks98/dnsaur/internal/qlog"
 	"github.com/aloks98/dnsaur/internal/store"
 )
 
@@ -201,6 +203,19 @@ func hoursFromSec(r *http.Request) int64 {
 	return time.Now().Add(-time.Duration(hours) * time.Hour).Unix()
 }
 
+// Merge historical addresses before counting or ranking anonymous clients.
+func (s *Server) statsCounts(ctx context.Context, from int64, metric string) (map[string]int64, error) {
+	counts, err := s.deps.Store.Stats().Counter(ctx, from, metric)
+	if err != nil || metric != "client" || s.deps.Logger == nil || s.deps.Logger.Privacy() == "full" {
+		return counts, err
+	}
+	masked := map[string]int64{}
+	for ip, n := range counts {
+		masked[qlog.Anonymize(ip)] += n
+	}
+	return masked, nil
+}
+
 func (s *Server) handleStatsOverview(w http.ResponseWriter, r *http.Request) {
 	from := hoursFromSec(r)
 	decisions, err := s.deps.Store.Stats().Counter(r.Context(), from, "decision")
@@ -208,7 +223,7 @@ func (s *Server) handleStatsOverview(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
-	clients, err := s.deps.Store.Stats().Counter(r.Context(), from, "client")
+	clients, err := s.statsCounts(r.Context(), from, "client")
 	if err != nil {
 		storeErr(w, err)
 		return
@@ -266,7 +281,7 @@ func (s *Server) handleStatsTop(w http.ResponseWriter, r *http.Request) {
 	if n > 100 {
 		n = 100
 	}
-	counts, err := s.deps.Store.Stats().Counter(r.Context(), hoursFromSec(r), metric)
+	counts, err := s.statsCounts(r.Context(), hoursFromSec(r), metric)
 	if err != nil {
 		storeErr(w, err)
 		return

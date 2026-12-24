@@ -269,10 +269,6 @@ func (s *Server) handleZoneRecordUpdate(w http.ResponseWriter, r *http.Request) 
 		errJSON(w, http.StatusConflict, msg)
 		return
 	}
-	body, ok := decodeOr400[zoneRecordWrite](w, r)
-	if !ok {
-		return
-	}
 	existing, err := s.deps.Store.Zones().Records(r.Context(), zid)
 	if err != nil {
 		storeErr(w, err)
@@ -281,6 +277,15 @@ func (s *Server) handleZoneRecordUpdate(w http.ResponseWriter, r *http.Request) 
 	old, ok := findRecord(existing, rid)
 	if !ok {
 		errJSON(w, http.StatusNotFound, "not found")
+		return
+	}
+	var body zoneRecordWrite
+	// MCP edits preserve omitted metadata. REST PUT is a full replacement.
+	if r.Method == http.MethodPatch {
+		enabled := old.Enabled
+		body.Enabled, body.Comment = &enabled, old.Comment
+	}
+	if !decodeInto(w, r, &body) {
 		return
 	}
 	rec, code, msg, ok := buildZoneRecord(zone, body, existing, rid, true)

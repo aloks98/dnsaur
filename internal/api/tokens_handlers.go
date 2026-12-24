@@ -37,7 +37,7 @@ func (s *Server) handleTokensList(w http.ResponseWriter, r *http.Request) {
 
 type tokenCreate struct {
 	Name  string `json:"name"`
-	Scope string `json:"scope"` // read | write; empty defaults to write
+	Scope string `json:"scope"` // Empty defaults to REST write.
 	// ExpiresAt is unix ms the token stops working.
 	ExpiresAt int64 `json:"expires_at"`
 }
@@ -51,6 +51,10 @@ func (s *Server) handleTokenCreate(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, http.StatusBadRequest, "name required")
 		return
 	}
+	if auth.IsMCPScope(body.Scope) && tokenFrom(r).Kind != "session" {
+		errJSON(w, 403, "creating MCP tokens requires a local administrator session")
+		return
+	}
 	if body.Scope == "" {
 		body.Scope = "write"
 	}
@@ -60,8 +64,15 @@ func (s *Server) handleTokenCreate(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, http.StatusBadRequest, "expires_at must be a unix-ms time in the future")
 		return
 	}
-	// The insert id, not a guess.
+	// Serialize the final check and issuance with logout and credential revocation.
+	s.localAuth.Lock()
+	if !s.revalidate(r) {
+		s.localAuth.Unlock()
+		errJSON(w, http.StatusUnauthorized, "sign in again")
+		return
+	}
 	id, plain, err := s.deps.Auth.CreateAPIToken(r.Context(), userFrom(r).ID, body.Name, body.Scope, body.ExpiresAt)
+	s.localAuth.Unlock()
 	if err != nil {
 		errJSON(w, http.StatusBadRequest, err.Error())
 		return
@@ -79,7 +90,10 @@ func (s *Server) handleTokenRevoke(w http.ResponseWriter, r *http.Request) {
 	}
 	// storeErr, so only "no such token of yours" is a 404 — RevokeToken wraps
 	// store.ErrNotFound for exactly that case.
-	if err := s.deps.Auth.RevokeToken(r.Context(), userFrom(r).ID, id); err != nil {
+	s.localAuth.Lock()
+	err := s.deps.Auth.RevokeToken(r.Context(), userFrom(r).ID, id)
+	s.localAuth.Unlock()
+	if err != nil {
 		storeErr(w, err)
 		return
 	}

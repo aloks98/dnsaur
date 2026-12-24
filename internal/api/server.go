@@ -82,6 +82,7 @@ type ProtocolStatus struct {
 }
 
 type Deps struct {
+	MCPEnv     map[string]bool
 	PasskeyEnv map[string]string
 	OIDCEnv    map[string]string
 	Store      store.Store
@@ -123,12 +124,14 @@ type routeReg struct {
 }
 
 type Server struct {
-	localAuth localAuthState
-	oidc      oidcLogins
-	deps      Deps
+	localAuth  localAuthState
+	oidc       oidcLogins
+	agentOAuth oauthState
+	deps       Deps
 	// routes records registrations for route coverage and authentication tests.
 	routes      []routeReg
 	mux         *http.ServeMux
+	toolMux     *http.ServeMux
 	buildMuxOne sync.Once
 	pathMux     *http.ServeMux
 	allow       map[string]string
@@ -146,6 +149,7 @@ type Server struct {
 func New(d Deps) *Server {
 	s := &Server{
 		deps:          d,
+		agentOAuth:    newOAuthState(),
 		localAuth:     localAuthState{totp: make(map[string]totpSetup), limiter: newAttemptLimiter(), pending: make(map[string]keyChallenge)},
 		oidc:          oidcLogins{limiter: newAttemptLimiter(), pending: make(map[string]*oidcAttempt)},
 		attempts:      newAttemptLimiter(),
@@ -172,6 +176,8 @@ func (s *Server) registerRoutes() {
 	})
 	s.authRoutes()
 	s.passkeyRoutes()
+	s.route("GET /api/v1/settings/mcp", s.localSession(s.mcpSettings))
+	s.route("PUT /api/v1/settings/mcp", s.localSession(s.updateMCPSettings))
 	s.settingsRoutes()
 	s.clientsRoutes()
 	s.filtersRoutes()
@@ -240,6 +246,9 @@ func (s *Server) buildMux() {
 			s.allow[path] = strings.Join(ms, ", ")
 		}
 		s.pathMux = pathMux
+		s.toolMux = s.mcpRoutes()
+		s.registerMCPOAuth(mux)
+		mux.Handle("/mcp", s.mcpHandler())
 		// The SPA owns everything else.
 		if s.deps.Static != nil {
 			mux.Handle("/", StaticHandler(s.deps.Static))
@@ -506,7 +515,7 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		u, at, err := s.deps.Auth.Authenticate(r.Context(), token)
-		if err != nil {
+		if err != nil || (at.Scope != "read" && at.Scope != "write") {
 			errJSON(w, http.StatusUnauthorized, "authentication required")
 			return
 		}

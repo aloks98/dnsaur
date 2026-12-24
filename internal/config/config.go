@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/knadh/koanf/parsers/yaml"
@@ -24,7 +25,10 @@ const DefaultPath = "dnsaur.yaml"
 var OIDCFields = []string{"enabled", "issuer", "client_id", "client_secret", "dashboard_url", "auto_provision", "allowed_groups", "allowed_emails", "allowed_subjects",
 	"admin_groups", "admin_emails", "admin_subjects", "groups_claim", "scopes", "session_hours"}
 
+var mcpFields = []string{"enabled", "allow_writes", "allow_logs", "allow_oauth"}
+
 type Config struct {
+	MCPEnv             map[string]bool   `yaml:"-"`
 	LocalAdminUsername string            `yaml:"-"`
 	LocalAdminPassword string            `yaml:"-"`
 	PasskeyEnv         map[string]string `yaml:"-"`
@@ -72,6 +76,11 @@ func (c *Config) Effective() []Entry {
 		{Key: "trusted_proxies", Value: strings.Join(proxies, ",")},
 		{Key: "storage.driver", Value: c.Storage.Driver},
 		{Key: "storage.dsn", Value: redactDSN(c.Storage.DSN)},
+	}
+	for _, field := range mcpFields {
+		if v, ok := c.MCPEnv[field]; ok {
+			out = append(out, Entry{Key: "mcp_" + field, Value: strconv.FormatBool(v)})
+		}
 	}
 	for i := range out {
 		if src := c.Sources[out[i].Key]; src != "" {
@@ -188,6 +197,9 @@ func Load(path string) (*Config, error) {
 		"DNSAUR_STORAGE_DSN":    "storage.dsn",
 		"DNSAUR_KEA_SOCKET":     "kea_socket",
 	}
+	for _, field := range mcpFields {
+		envMap["DNSAUR_MCP_"+strings.ToUpper(field)] = "mcp_" + field
+	}
 	for envKey, koanfKey := range envMap {
 		if v := os.Getenv(envKey); v != "" {
 			if err := k.Set(koanfKey, v); err != nil {
@@ -218,6 +230,18 @@ func Load(path string) (*Config, error) {
 	c := &Config{Sources: sources}
 	if err := k.UnmarshalWithConf("", c, koanf.UnmarshalConf{Tag: "yaml"}); err != nil {
 		return nil, fmt.Errorf("decode config: %w", err)
+	}
+	c.MCPEnv = make(map[string]bool)
+	for _, field := range mcpFields {
+		key := "mcp_" + field
+		if !k.Exists(key) {
+			continue
+		}
+		v, err := strconv.ParseBool(k.String(key))
+		if err != nil {
+			return nil, fmt.Errorf("%s must be true or false", key)
+		}
+		c.MCPEnv[field] = v
 	}
 	c.LocalAdminUsername = os.Getenv("DNSAUR_LOCAL_ADMIN_USERNAME")
 	c.LocalAdminPassword = os.Getenv("DNSAUR_LOCAL_ADMIN_PASSWORD")

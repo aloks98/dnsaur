@@ -662,6 +662,7 @@ func (a *App) Start(ctx context.Context) error {
 	}
 
 	deps := api.Deps{
+		MCPEnv:     a.cfg.MCPEnv,
 		PasskeyEnv: a.cfg.PasskeyEnv,
 		OIDCEnv:    a.cfg.OIDCEnv,
 		Store:      a.st, Auth: auth.New(a.st.Users(), a.st.Tokens()),

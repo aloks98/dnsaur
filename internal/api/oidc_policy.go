@@ -16,8 +16,12 @@ func (c oidcConfig) policy() string {
 }
 
 func (c oidcConfig) scopes(supported []string) []string {
+	return c.loginScopes(supported == nil || slices.Contains(supported, "profile"))
+}
+
+func (c oidcConfig) loginScopes(includeProfile bool) []string {
 	out := []string{oidc.ScopeOpenID}
-	if supported == nil || slices.Contains(supported, "profile") {
+	if includeProfile {
 		out = append(out, "profile")
 	}
 	if c["allowed_emails"] != "" || c["admin_emails"] != "" {

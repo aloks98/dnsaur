@@ -1182,3 +1182,97 @@ test("passkey settings preserve pinned environment fields and require local conf
     }),
   );
 });
+
+test("MCP settings respect deployment overrides and confirm local changes with both factors", async () => {
+  const user = userEvent.setup();
+  mockSettings(fullSettings());
+  const save = vi.fn<(values: unknown) => void>();
+  server.use(
+    http.get("/api/v1/auth/me", () =>
+      HttpResponse.json({
+        id: 1,
+        username: "admin",
+        auth_method: "local",
+        role: "admin",
+        totp_enabled: true,
+      }),
+    ),
+    http.get("/api/v1/settings/mcp", () =>
+      HttpResponse.json({
+        values: { enabled: true, allow_writes: false, allow_logs: false, allow_oauth: false },
+        oidc_ready: true,
+        locked: ["enabled"],
+        replica: false,
+        logging: true,
+        tools: { read: ["get_status"], write: ["create_record"], logs: ["get_recent_queries"] },
+      }),
+    ),
+    http.put("/api/v1/settings/mcp", async ({ request }) => {
+      save(await request.json());
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderWithProviders(<SettingsPage />);
+  await user.click(await screen.findByRole("button", { name: "Configure MCP" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(await dialog.findByLabelText("Enable MCP")).toBeDisabled();
+  expect(dialog.getByText("Available tools (1)")).toBeInTheDocument();
+  await user.click(dialog.getByLabelText("Allow query logs and analytics"));
+  await user.click(dialog.getByText("Available tools (2)"));
+  expect(dialog.getByText("get_recent_queries")).toBeVisible();
+  expect(dialog.queryByText("create_record")).not.toBeInTheDocument();
+  await user.click(dialog.getByText("Connect an agent"));
+  expect(dialog.getByRole("link", { name: /account/i })).toHaveAttribute("href", "/account");
+  expect(dialog.getByText(/bearer_token_env_var/)).toBeVisible();
+  await user.selectOptions(dialog.getByLabelText("MCP client"), "Claude Code");
+  expect(dialog.getByText(/Bearer \$\{DNSAUR_API_TOKEN\}/)).toBeVisible();
+  await user.selectOptions(dialog.getByLabelText("MCP client"), "Cursor");
+  expect(dialog.getByText(/Bearer \$\{env:DNSAUR_API_TOKEN\}/)).toBeVisible();
+  await user.click(dialog.getByLabelText("Allow OAuth sign-in"));
+  await user.selectOptions(dialog.getByLabelText("MCP authentication"), "OAuth with SSO");
+  expect(dialog.getByText(/one hour/i)).toBeVisible();
+  for (const client of ["Cursor", "Claude Code", "Codex"]) {
+    await user.selectOptions(dialog.getByLabelText("MCP client"), client);
+    const config = dialog.getByText(/mcp_servers|mcpServers/);
+    expect(config).toHaveTextContent("/mcp");
+    expect(config).not.toHaveTextContent(/DNSAUR_API_TOKEN|Bearer|headers|bearer_token_env_var/);
+  }
+  await user.selectOptions(dialog.getByLabelText("MCP authentication"), "MCP token");
+  expect(dialog.getByText(/bearer_token_env_var/)).toBeVisible();
+  await user.type(dialog.getByLabelText("Current password"), "password123");
+  await user.type(dialog.getByLabelText("Authenticator code"), "123456");
+  await user.click(dialog.getByRole("button", { name: "Save MCP settings" }));
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith({
+      values: { allow_logs: true, allow_oauth: true },
+      current_password: "password123",
+      totp_code: "123456",
+    }),
+  );
+});
+
+test("MCP settings explain missing replica writes and disabled query logging", async () => {
+  const user = userEvent.setup();
+  mockSettings(fullSettings());
+  server.use(
+    http.get("/api/v1/settings/mcp", () =>
+      HttpResponse.json({
+        values: { enabled: true, allow_writes: true, allow_logs: true, allow_oauth: true },
+        oidc_ready: false,
+        locked: ["enabled", "allow_writes", "allow_logs"],
+        replica: true,
+        logging: false,
+        tools: { read: ["get_status"], write: ["create_record"], logs: ["get_recent_queries"] },
+      }),
+    ),
+  );
+  renderWithProviders(<SettingsPage />);
+  await user.click(await screen.findByRole("button", { name: "Configure MCP" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(await dialog.findByText("Available tools (1)")).toBeVisible();
+  expect(dialog.getByText(/configure OIDC/i)).toBeVisible();
+  expect(dialog.queryByLabelText("MCP authentication")).not.toBeInTheDocument();
+  expect(dialog.getByText(/replicas always/i)).toBeVisible();
+  expect(dialog.getByText(/query logging is off/i)).toBeVisible();
+  expect(dialog.queryByLabelText("Current password")).not.toBeInTheDocument();
+});

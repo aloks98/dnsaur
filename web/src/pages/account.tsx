@@ -50,7 +50,7 @@ import {
 } from "@e412/rnui-react";
 import { PasskeyList } from "../components/passkeys";
 import { ApiError } from "../api/client";
-import type { ApiToken } from "../api/types";
+import { API_TOKEN_SCOPES, type ApiToken } from "../api/types";
 import { useChangePassword, useMe, useRevokeSessions } from "../hooks/use-auth";
 import { useCreateToken, useRevokeToken, useTokens } from "../hooks/use-tokens";
 import {
@@ -328,16 +328,12 @@ function Section({
   icon: LucideIcon;
   badge?: ReactNode;
   description?: string;
-  /** Lets the tokens list take the leftover height and scroll inside it. */
   grow?: boolean;
   children: ReactNode;
 }) {
   return (
     <section
-      className={cn(
-        "grid grid-cols-[288px_1fr] border-b border-border",
-        grow ? "min-h-0 flex-1" : "shrink-0",
-      )}
+      className={cn("grid shrink-0 grid-cols-[288px_1fr] border-b border-border", grow && "grow")}
     >
       <div className="flex flex-col items-start gap-2 border-r border-border p-5">
         <h2 className="flex items-center gap-2 font-heading text-base font-semibold">
@@ -451,14 +447,11 @@ const SCOPE_META: Record<
   ApiToken["scope"],
   { label: string; icon: LucideIcon; badge: "secondary" | "warning-light" }
 > = {
-  read: { label: "Read-only", icon: Eye, badge: "secondary" },
-  write: { label: "Read & write", icon: Pencil, badge: "warning-light" },
+  read: { label: "REST read-only", icon: Eye, badge: "secondary" },
+  write: { label: "REST read & write", icon: Pencil, badge: "warning-light" },
+  "mcp:read": { label: "MCP read-only", icon: Eye, badge: "secondary" },
+  "mcp:write": { label: "MCP read & write", icon: Pencil, badge: "warning-light" },
 };
-
-const SCOPE_OPTIONS: { value: ApiToken["scope"]; label: string }[] = [
-  { value: "read", label: "Read-only" },
-  { value: "write", label: "Read & write" },
-];
 
 function TokenScopeBadge({ scope }: { scope: ApiToken["scope"] }) {
   const meta = SCOPE_META[scope];
@@ -498,7 +491,7 @@ function expiresLabel(expiresAt: number): string {
 
 const tokenFormSchema = z.object({
   name: requiredText("Name is required"),
-  scope: z.enum(["read", "write"]),
+  scope: z.enum(API_TOKEN_SCOPES),
   expiresIn: z.string(),
 });
 
@@ -511,7 +504,8 @@ function tokenFormDefaults(): TokenFormValues {
 
 /** One declaration of the column geometry, shared by the header, the
  * create row and every token row. */
-const TOKEN_GRID = "grid grid-cols-[1fr_104px_108px_116px_112px_84px] items-center gap-3.5 px-5";
+const TOKEN_GRID =
+  "grid grid-cols-[minmax(144px,1fr)_164px_108px_116px_112px_84px] items-center gap-3.5 px-5";
 
 /**
  * The create row: a band under the header rather than a dialog, so a token is
@@ -582,9 +576,9 @@ function NewTokenRow({
               <FormItem>
                 <FormControl>
                   <NativeSelect {...field} aria-label="Scope">
-                    {SCOPE_OPTIONS.map((option) => (
-                      <NativeSelectOption key={option.value} value={option.value}>
-                        {option.value}
+                    {API_TOKEN_SCOPES.map((scope) => (
+                      <NativeSelectOption key={scope} value={scope}>
+                        {SCOPE_META[scope].label}
                       </NativeSelectOption>
                     ))}
                   </NativeSelect>
@@ -849,7 +843,7 @@ function TokensCard() {
         />
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="grow">
         {tokens.isError && tokens.data !== undefined && (
           <div className="p-3">
             <StaleDataAlert

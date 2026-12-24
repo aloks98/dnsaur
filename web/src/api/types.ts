@@ -284,6 +284,8 @@ export interface TopEntry {
   count: number;
 }
 
+export const API_TOKEN_SCOPES = ["read", "write", "mcp:read", "mcp:write"] as const;
+
 export interface ApiToken {
   id: number;
   user_id: number;
@@ -292,7 +294,7 @@ export interface ApiToken {
    * store.AuthToken sends it and this file is that struct's counterpart. */
   kind: string;
   name: string;
-  scope: "read" | "write";
+  scope: (typeof API_TOKEN_SCOPES)[number];
   created_at: number;
   /** Unix ms, `0` for never — the default, and what every token created
    * before `POST /tokens` took an `expires_at` carries. Unlike a session's,

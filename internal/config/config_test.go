@@ -339,3 +339,28 @@ func TestPasskeyEnvironment(t *testing.T) {
 		t.Fatal("missing passkey overrides")
 	}
 }
+
+func TestMCPOptIn(t *testing.T) {
+	path := noConfigFile(t)
+	t.Setenv("DNSAUR_MCP_ENABLED", "")
+	if c, err := Load(path); err != nil || c.MCPEnv["enabled"] {
+		t.Fatalf("expected disabled by default: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("mcp_enabled: true\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := Load(path); err != nil || !c.MCPEnv["enabled"] {
+		t.Fatalf("file did not enable MCP: %v", err)
+	}
+	t.Setenv("DNSAUR_MCP_ENABLED", "false")
+	t.Setenv("DNSAUR_MCP_ALLOW_WRITES", "true")
+	t.Setenv("DNSAUR_MCP_ALLOW_LOGS", "true")
+	t.Setenv("DNSAUR_MCP_ALLOW_OAUTH", "true")
+	if c, err := Load(path); err != nil || c.MCPEnv["enabled"] || !c.MCPEnv["allow_logs"] || !c.MCPEnv["allow_writes"] || !c.MCPEnv["allow_oauth"] || len(c.MCPEnv) != 4 {
+		t.Fatalf("environment override failed: %v", err)
+	}
+	t.Setenv("DNSAUR_MCP_ENABLED", "invalid")
+	if _, err := Load(path); err == nil {
+		t.Error("invalid boolean accepted")
+	}
+}
