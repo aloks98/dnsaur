@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fingerprint, Pencil, Trash2 } from "lucide-react";
 import { Button, Input } from "@e412/rnui-react";
+import { alternativeAction, AuthError } from "./auth-layout";
 import { LocalAdminDialog, type Proof } from "./local-admin-dialog";
 import { toast } from "sonner";
 import { api } from "../api/client";
@@ -15,7 +16,7 @@ const configQuery = ["passkey-settings"];
 type Key = { id: number; name: string; rp_id: string; created_at: number; last_used: number };
 type Config = { values: { enabled?: string; origin?: string }; locked: string[] };
 
-function supported() {
+export function supportsPasskeys() {
   return (
     window.isSecureContext &&
     typeof PublicKeyCredential !== "undefined" &&
@@ -45,12 +46,12 @@ export function PasskeyLogin() {
       return qc.invalidateQueries({ queryKey: authKeys.me });
     },
   });
-  if (!supported()) return null;
   return (
     <>
       <Button
         type="button"
         variant="outline"
+        className={alternativeAction}
         disabled={login.isPending}
         onClick={() => login.mutate()}
       >
@@ -58,11 +59,11 @@ export function PasskeyLogin() {
         {login.isPending ? "Waiting for passkey…" : "Sign in with a passkey"}
       </Button>
       {login.error && (
-        <p role="alert" className="text-sm text-destructive-foreground">
+        <AuthError>
           {login.error.name === "NotAllowedError"
             ? "Passkey sign-in canceled. Try again or use your password."
             : "Passkey sign-in failed. Try again or use your password."}
-        </p>
+        </AuthError>
       )}
     </>
   );
@@ -142,7 +143,7 @@ export function PasskeyList() {
   const cfg = config.data?.values;
   const ready =
     cfg?.enabled === "true" &&
-    supported() &&
+    supportsPasskeys() &&
     cfg.origin &&
     URL.canParse(cfg.origin) &&
     new URL(cfg.origin).origin === window.location.origin;

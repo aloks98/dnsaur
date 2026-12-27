@@ -1,8 +1,8 @@
 import { lazy, Suspense, type ComponentType } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Spinner, Toaster, TooltipProvider } from "@e412/rnui-react";
-import { ApiUnreachableBanner } from "./components/api-unreachable-banner";
+import { Button, Spinner, Toaster, TooltipProvider } from "@e412/rnui-react";
+import { AuthLayout, primaryAction } from "./components/auth-layout";
 import { ErrorBoundary, PageLoadError } from "./components/error-boundary";
 import { authKeys, isUnauthorized, useMe, useSetupState } from "./hooks/use-auth";
 import { useTheme } from "./lib/theme";
@@ -62,11 +62,14 @@ function UnauthenticatedGate({ apiUnreachable }: { apiUnreachable: boolean }) {
 
   if (apiUnreachable || setupState.isError) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-background p-6">
-        <div className="w-full max-w-md">
-          <ApiUnreachableBanner onRetry={retry} />
-        </div>
-      </main>
+      <AuthLayout
+        title="Can’t reach dnsaur"
+        description="Check that the dnsaur server is running, then try again."
+      >
+        <Button className={primaryAction} onClick={retry} disabled={setupState.isFetching}>
+          Try again
+        </Button>
+      </AuthLayout>
     );
   }
 

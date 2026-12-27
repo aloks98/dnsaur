@@ -1,30 +1,21 @@
 import { useState } from "react";
-import { Check, CircleAlert, TriangleAlert } from "lucide-react";
-import { toast } from "sonner";
+import { useNavigate } from "react-router";
+import { CircleCheck, Router, TriangleAlert } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-  Button,
-  Card,
-  Checkbox,
-  cn,
-  Form,
-  FormControl,
-  FormDescription,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-  Input,
-} from "@e412/rnui-react";
+import { Button, Checkbox } from "@e412/rnui-react";
 import { api, ApiError } from "../api/client";
 import type { List } from "../api/types";
-import { AuthLayout } from "../components/auth-layout";
+import {
+  AuthError,
+  AuthField,
+  AuthLayout,
+  authLink,
+  primaryAction,
+  secondaryAction,
+} from "../components/auth-layout";
 import { authKeys, useSetup, useSetupSignIn } from "../hooks/use-auth";
 import { useAddList, useAssignGroupLists } from "../hooks/use-filters";
 import { DEFAULT_GROUP_ID } from "../lib/query-rows";
@@ -42,32 +33,28 @@ const STARTER_LISTS = [
     key: "stevenblack",
     name: "StevenBlack hosts",
     url: "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
-    description: "Ads and malware",
-    size: "~99k",
+    description: "Blocks ads and malware.",
     default: true,
   },
   {
     key: "hagezi",
-    name: "hagezi pro",
+    name: "HaGeZi Pro",
     url: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro.txt",
-    description: "Aggressive filtering. May cause false positives.",
-    size: "~218k",
+    description: "Stricter filtering. May block sites you use.",
     default: true,
   },
   {
     key: "oisd",
-    name: "OISD small",
+    name: "OISD Small",
     url: "https://small.oisd.nl/",
-    description: "Conservative filtering",
-    size: "~48k",
+    description: "Blocks common ads with fewer disruptions.",
     default: true,
   },
   {
     key: "tracking",
     name: "Kids: tracking",
     url: "https://raw.githubusercontent.com/blocklistproject/Lists/master/tracking.txt",
-    description: "Additional tracking protection",
-    size: "~34k",
+    description: "Adds protection against trackers.",
     default: false,
   },
 ] as const;
@@ -78,194 +65,165 @@ const STARTER_LISTS = [
  */
 const accountFormSchema = z
   .object({
-    username: z.string().min(1, "Username is required"),
+    username: z.string().min(1, "Enter a username."),
     password: z
       .string()
-      .min(1, "Password is required")
-      .min(8, "Password must be at least 8 characters"),
-    confirmPassword: z.string().min(1, "Confirm your password"),
+      .min(1, "Enter a password.")
+      .min(8, "Password must be at least 8 characters."),
+    confirmPassword: z.string().min(1, "Re-enter your password."),
   })
   .superRefine((values, ctx) => {
     if (values.confirmPassword !== values.password) {
-      ctx.addIssue({ code: "custom", message: "Passwords don't match", path: ["confirmPassword"] });
+      ctx.addIssue({
+        code: "custom",
+        message: "Passwords don't match.",
+        path: ["confirmPassword"],
+      });
     }
   });
 
 type AccountFormValues = z.infer<typeof accountFormSchema>;
 
-type Stage = "welcome" | "admin" | "lists" | "done";
+type ListOutcome =
+  | { status: "skipped" }
+  | { status: "failed"; saved: number; failed: string[] }
+  | { status: "assigned"; count: number; entries?: number; failed: string[] };
 
-/** What the wizard actually managed to do, so the last screen can report it
- * rather than claiming everything worked. */
-interface Outcome {
-  /** Lists created *and* attached to the default group. */
-  applied: number;
-  /** How many were selected — `applied < chosen` is the partial case. */
-  chosen: number;
-  /** Named so the last screen can say which one to look at. */
-  failed: string[];
-  /** Domains actually compiled and enforcing, read back after the assign. */
-  entries: number;
-  /** False when the silent post-setup sign-in didn't work. */
-  signedIn: boolean;
+type Stage =
+  | { name: "welcome" | "admin" | "sign-in" }
+  | { name: "lists"; username: string }
+  | { name: "done"; username: string; outcome: ListOutcome };
+
+function focusHeading(heading: HTMLHeadingElement | null) {
+  heading?.focus();
 }
 
-const STEPS = [
-  { num: 1, label: "Admin", stage: "admin" },
-  { num: 2, label: "Blocklists", stage: "lists" },
-  { num: 3, label: "Done", stage: "done" },
-] as const;
-
-/** The wizard's position, as three cells across the top of the card. Absent
- * on the welcome screen, which is before step 1 rather than part of it. */
-function StepStrip({ stage }: { stage: Stage }) {
-  const current = STEPS.findIndex((s) => s.stage === stage);
-
-  return (
-    <div className="flex items-stretch border-b border-border">
-      {STEPS.map((step, i) => {
-        const state = i < current ? "done" : i === current ? "current" : "todo";
-        return (
-          <span
-            key={step.num}
-            aria-current={state === "current" ? "step" : undefined}
-            className={cn(
-              "flex flex-1 items-center gap-2 border-r border-border px-3 py-2.5 last:border-r-0",
-              state === "current" && "bg-background shadow-[inset_0_-2px_0_var(--primary)]",
-            )}
-          >
-            <span
-              aria-hidden
-              className={cn(
-                "grid size-4 shrink-0 place-items-center font-mono text-xs font-semibold",
-                state === "todo"
-                  ? "bg-muted text-muted-foreground"
-                  : "bg-primary text-primary-foreground",
-              )}
-            >
-              {state === "done" ? <Check className="size-3" /> : step.num}
-            </span>
-            <span
-              className={cn(
-                "font-mono text-xs tracking-wider uppercase",
-                state === "current" && "font-semibold",
-                state === "todo" && "text-muted-foreground",
-              )}
-            >
-              {step.label}
-            </span>
-          </span>
-        );
-      })}
-    </div>
-  );
-}
-
-/** One line of the final report: what happened, and what it means. */
-function DoneCheck({ ok, label, detail }: { ok: boolean; label: string; detail?: string }) {
-  const Icon = ok ? Check : TriangleAlert;
-  return (
-    <div className="flex items-start gap-2.5">
-      <Icon
-        aria-hidden
-        className={cn("mt-0.5 size-4 shrink-0", ok ? "text-success" : "text-warning")}
-      />
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-sm font-medium">{label}</span>
-        {detail && <span className="text-xs text-pretty text-muted-foreground">{detail}</span>}
-      </span>
-    </div>
-  );
-}
-
-export function Setup() {
-  const qc = useQueryClient();
-  const [stage, setStage] = useState<Stage>("welcome");
-  const [formError, setFormError] = useState<{ conflict: boolean; message: string } | null>(null);
-  const [outcome, setOutcome] = useState<Outcome>({
-    applied: 0,
-    chosen: 0,
-    failed: [],
-    entries: 0,
-    signedIn: false,
-  });
-  const [username, setUsername] = useState("");
-  const [selected, setSelected] = useState<Record<string, boolean>>(
-    Object.fromEntries(STARTER_LISTS.map((l) => [l.key, l.default])),
-  );
-
+function AdminForm({
+  onCreated,
+  onSignIn,
+}: {
+  onCreated: (username: string | null) => void;
+  onSignIn: () => void;
+}) {
   const setup = useSetup();
   const signIn = useSetupSignIn();
-  const addList = useAddList();
-  const assignGroupLists = useAssignGroupLists();
-
-  const accountForm = useForm<AccountFormValues>({
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<AccountFormValues>({
     resolver: zodResolver(accountFormSchema),
     defaultValues: { username: "", password: "", confirmPassword: "" },
   });
 
-  const creatingAccount = setup.isPending || signIn.isPending;
-  const applyingStarters = addList.isPending || assignGroupLists.isPending;
-  const chosenCount = STARTER_LISTS.filter((l) => selected[l.key]).length;
-
-  function onCreateAccount(values: AccountFormValues) {
-    setFormError(null);
-    setup.mutate(
-      { username: values.username, password: values.password },
-      {
-        onSuccess: () => {
-          setUsername(values.username);
-          toast.success("Admin account created");
-          signIn.mutate(
-            { username: values.username, password: values.password },
-            {
-              onSuccess: () => {
-                setOutcome((o) => ({ ...o, signedIn: true }));
-                setStage("lists");
-              },
-              onError: () => {
-                setOutcome((o) => ({ ...o, signedIn: false }));
-                setStage("done");
-              },
-            },
-          );
-        },
-        onError: (err) => {
-          if (err instanceof ApiError && err.status === 409) {
-            setFormError({
-              conflict: true,
-              message: "An admin account has already been created for this instance.",
-            });
-            toast.error("An admin account already exists");
-            return;
-          }
-          const message =
-            err instanceof ApiError ? err.message : "Couldn't create the account — try again";
-          setFormError({ conflict: false, message });
-          toast.error(message);
-        },
-      },
-    );
+  async function createAccount({ username, password }: AccountFormValues) {
+    try {
+      await setup.mutateAsync({ username, password });
+    } catch {
+      // The mutation error is displayed alongside the submit button.
+      return;
+    }
+    try {
+      await signIn.mutateAsync({ username, password });
+      onCreated(username);
+    } catch {
+      onCreated(null);
+    }
   }
 
-  function goToLogin() {
-    void qc.invalidateQueries({ queryKey: authKeys.setup });
-  }
+  const conflict = setup.error instanceof ApiError && setup.error.status === 409;
+  return (
+    <AuthLayout
+      title="Create an admin account"
+      headingRef={focusHeading}
+      step={1}
+      description="Next, you can choose blocklists or skip them."
+    >
+      <form
+        className="flex flex-col gap-6 sm:gap-5"
+        onSubmit={handleSubmit(createAccount)}
+        noValidate
+      >
+        <div className="flex flex-col gap-[18px]">
+          <AuthField
+            {...register("username")}
+            label="Username"
+            autoComplete="username"
+            error={errors.username?.message}
+          />
+          <AuthField
+            {...register("password")}
+            type="password"
+            label="Password"
+            hint="At least 8 characters"
+            autoComplete="new-password"
+            error={errors.password?.message}
+          />
+          <AuthField
+            {...register("confirmPassword")}
+            type="password"
+            label="Confirm password"
+            autoComplete="new-password"
+            error={errors.confirmPassword?.message}
+          />
+        </div>
+        {setup.error && (
+          <AuthError>
+            {conflict
+              ? "An admin account already exists."
+              : setup.error instanceof ApiError
+                ? setup.error.message
+                : "Couldn’t create the account. Try again."}
+          </AuthError>
+        )}
+        {conflict ? (
+          <Button type="button" className={primaryAction} onClick={onSignIn}>
+            Go to sign in
+          </Button>
+        ) : (
+          <Button type="submit" className={primaryAction} disabled={isSubmitting}>
+            {isSubmitting ? "Creating account…" : "Create account"}
+          </Button>
+        )}
+      </form>
+    </AuthLayout>
+  );
+}
 
-  function goToDashboard() {
-    void qc.invalidateQueries({ queryKey: authKeys.me });
+// Group assignment refreshes the filters synchronously. An unavailable count
+// must not undo the successful assignment in the completion report.
+async function readEntryCount(ids: number[]) {
+  const lists = await api.get<List[]>("/filters/lists");
+  let total = 0;
+  for (const id of ids) {
+    const list = lists.find((item) => item.id === id);
+    if (!list || list.last_status !== "ok") return undefined;
+    total += list.entry_count;
   }
+  return total;
+}
 
-  /** Best-effort, and honest about how far it got. */
+function listCount(n: number) {
+  return n === 1 ? "1 blocklist" : n + " blocklists";
+}
+
+function Blocklists({ onDone }: { onDone: (outcome: ListOutcome) => void }) {
+  const addList = useAddList();
+  const assignGroupLists = useAssignGroupLists();
+  const [applying, setApplying] = useState(false);
+  const [selected, setSelected] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(STARTER_LISTS.map((l) => [l.key, l.default])),
+  );
+  const chosen = STARTER_LISTS.filter((list) => selected[list.key]);
+
   async function applyStarterLists() {
-    const chosen = STARTER_LISTS.filter((l) => selected[l.key]);
+    if (applying) return;
+    if (!chosen.length) return onDone({ status: "skipped" });
+    setApplying(true);
     const created: number[] = [];
     const failed: string[] = [];
-
     for (const list of chosen) {
       try {
-        // The wizard already has human labels for these; pass them through
-        // as the list's name rather than letting the server re-derive one.
         const res = await addList.mutateAsync({ url: list.url, kind: "block", name: list.name });
         created.push(res.id);
       } catch {
@@ -273,286 +231,220 @@ export function Setup() {
       }
     }
 
-    let applied = created.length;
-    let entries = 0;
-    if (created.length > 0) {
-      try {
-        await assignGroupLists.mutateAsync({ groupId: STARTER_GROUP_ID, listIds: created });
-        // PUT /groups/{id}/lists refreshes filters *synchronously* — unlike POST
-        // /filters/lists, which backgrounds it (see
-        // internal/api/filters_handlers.go).
-        const lists = await api.get<List[]>("/filters/lists");
-        entries = lists.reduce((sum, l) => sum + l.entry_count, 0);
-      } catch {
-        // Created but unattached filters nothing, so this counts as zero applied —
-        // and the last screen has to say so.
-        applied = 0;
-      }
+    if (!created.length) return onDone({ status: "failed", saved: 0, failed });
+    try {
+      await assignGroupLists.mutateAsync({ groupId: STARTER_GROUP_ID, listIds: created });
+    } catch {
+      return onDone({ status: "failed", saved: created.length, failed });
     }
-
-    setOutcome((o) => ({ ...o, applied, chosen: chosen.length, failed, entries }));
-    setStage("done");
+    const entries = await readEntryCount(created).catch(() => undefined);
+    onDone({ status: "assigned", count: created.length, entries, failed });
   }
 
-  const partial = outcome.applied < outcome.chosen;
-
-  // The address the admin reached this page on is the best guess at what
-  // their router should point at — dnsaur has no endpoint that reports its
-  // own LAN address, and the browser already resolved one that works.
-  const resolverHost = typeof window === "undefined" ? "dnsaur" : window.location.hostname;
-
-  const COPY: Record<Stage, { title: string; width: string }> = {
-    welcome: {
-      title: "Set up dnsaur",
-      width: "max-w-md",
-    },
-    admin: {
-      title: "Create your admin",
-      width: "max-w-md",
-    },
-    lists: {
-      title: "Pick starter blocklists",
-      width: "max-w-lg",
-    },
-    done: {
-      title: "dnsaur is ready",
-      width: "max-w-md",
-    },
-  };
-  const copy = COPY[stage];
-
   return (
-    <AuthLayout title={copy.title} maxWidthClassName={copy.width}>
-      <Card className="gap-0 p-0">
-        {/* Absent on welcome: that screen is before step 1, not part of it. */}
-        {stage !== "welcome" && <StepStrip stage={stage} />}
-
-        <div className="flex flex-col gap-4 p-5">
-          {stage === "welcome" && (
-            <>
-              <p className="text-sm text-pretty text-muted-foreground">
-                Create an admin account, pick some blocklists, then point your router at dnsaur.
-              </p>
-              <Button type="button" onClick={() => setStage("admin")}>
-                Get started
-              </Button>
-            </>
-          )}
-
-          {stage === "admin" && (
-            <>
-              {formError && (
-                <Alert variant={formError.conflict ? "info" : "destructive"}>
-                  <CircleAlert />
-                  <AlertTitle>
-                    {formError.conflict ? "Account already exists" : "Couldn't create account"}
-                  </AlertTitle>
-                  <AlertDescription>
-                    <p>{formError.message}</p>
-                    {formError.conflict && (
-                      <Button type="button" variant="outline" size="sm" onClick={goToLogin}>
-                        Go to login
-                      </Button>
-                    )}
-                  </AlertDescription>
-                </Alert>
-              )}
-
-              <Form {...accountForm}>
-                <form
-                  className="flex flex-col gap-4"
-                  onSubmit={(e) => void accountForm.handleSubmit(onCreateAccount)(e)}
-                  noValidate
-                >
-                  <FormField
-                    control={accountForm.control}
-                    name="username"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Username</FormLabel>
-                        <FormControl>
-                          <Input {...field} autoComplete="username" />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={accountForm.control}
-                    name="password"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Password</FormLabel>
-                        <FormControl>
-                          <Input {...field} type="password" autoComplete="new-password" />
-                        </FormControl>
-                        <FormDescription>At least 8 characters.</FormDescription>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  {/* Confirm the password because setup has no recovery flow. */}
-                  <FormField
-                    control={accountForm.control}
-                    name="confirmPassword"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Confirm password</FormLabel>
-                        <FormControl>
-                          <Input {...field} type="password" autoComplete="new-password" />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <div className="flex flex-col gap-2">
-                    <Button type="submit" disabled={creatingAccount}>
-                      {creatingAccount ? "Creating account…" : "Create account"}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => setStage("welcome")}
-                      disabled={creatingAccount}
-                    >
-                      Back
-                    </Button>
-                  </div>
-                </form>
-              </Form>
-            </>
-          )}
-
-          {stage === "lists" && (
-            // A real form, like the account step.
-            <form
-              className="flex flex-col gap-4"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void applyStarterLists();
-              }}
-              noValidate
+    <AuthLayout
+      title="Choose blocklists"
+      step={2}
+      wide
+      headingRef={focusHeading}
+      description="Select what to block for devices in the default group. You can change this later."
+    >
+      <form
+        className="flex flex-col gap-6 sm:gap-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void applyStarterLists();
+        }}
+      >
+        <fieldset
+          disabled={applying}
+          className="divide-y divide-border border-y border-border disabled:opacity-60"
+        >
+          <legend className="sr-only">Starter blocklists</legend>
+          {STARTER_LISTS.map((list) => (
+            <label
+              htmlFor={"starter-" + list.key}
+              key={list.key}
+              className="flex cursor-pointer items-center gap-3.5 py-[13px]"
             >
-              <fieldset
-                disabled={applyingStarters}
-                className="flex flex-col border border-border bg-background disabled:opacity-60"
-              >
-                <legend className="sr-only">Starter blocklists</legend>
-                {STARTER_LISTS.map((list) => {
-                  const checked = selected[list.key] ?? false;
-                  return (
-                    <label
-                      key={list.key}
-                      className={cn(
-                        "flex cursor-pointer items-center gap-3 border-b border-border-muted p-3 last:border-b-0",
-                        checked && "bg-primary/5",
-                      )}
-                    >
-                      <Checkbox
-                        checked={checked}
-                        onCheckedChange={(next) =>
-                          setSelected((prev) => ({ ...prev, [list.key]: next === true }))
-                        }
-                      />
-                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <span className="text-sm font-medium">{list.name}</span>
-                        <span className="text-xs text-pretty text-muted-foreground">
-                          {list.description}
-                        </span>
-                      </span>
-                      <span className="shrink-0 font-mono text-xs text-muted-foreground">
-                        {list.size}
-                      </span>
-                    </label>
-                  );
-                })}
-              </fieldset>
-
-              <p className="text-xs text-pretty text-muted-foreground">
-                Lists can be changed later.
-              </p>
-
-              <div className="flex flex-col gap-2">
-                <Button type="submit" disabled={applyingStarters || chosenCount === 0}>
-                  {applyingStarters
-                    ? "Adding…"
-                    : `Add ${chosenCount} ${chosenCount === 1 ? "list" : "lists"} and finish`}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => {
-                    setOutcome((o) => ({ ...o, applied: 0, chosen: 0, failed: [] }));
-                    setStage("done");
-                  }}
-                  disabled={applyingStarters}
-                >
-                  Skip for now
-                </Button>
-              </div>
-            </form>
-          )}
-
-          {stage === "done" && (
-            <>
-              {partial && (
-                <Alert variant="warning">
-                  <TriangleAlert />
-                  <AlertTitle>
-                    {outcome.applied} of {outcome.chosen} lists added
-                  </AlertTitle>
-                  <AlertDescription>
-                    {outcome.failed.length > 0
-                      ? `${outcome.failed.join(", ")} couldn't be added.`
-                      : "The lists were created but couldn't be applied to the default group, so they are filtering nothing."}{" "}
-                    Everything else is in place. Fix them in Filtering → Lists.
-                  </AlertDescription>
-                </Alert>
-              )}
-
-              <div className="flex flex-col gap-3">
-                <DoneCheck
-                  ok
-                  label="Admin account created"
-                  detail={`${username} · ${outcome.signedIn ? "signed in now" : "sign in to continue"}. 2FA can be added from Account & security.`}
-                />
-                {outcome.chosen > 0 && (
-                  <DoneCheck
-                    ok={!partial}
-                    label={
-                      partial
-                        ? `${outcome.applied} of ${outcome.chosen} blocklists added`
-                        : `${outcome.applied} blocklists added`
-                    }
-                    detail={
-                      partial
-                        ? "The rest were skipped — add them from Filtering → Lists."
-                        : outcome.entries > 0
-                          ? `${outcome.entries.toLocaleString()} domains compiled and enforcing.`
-                          : "Downloading now — counts appear once the first fetch lands."
-                    }
-                  />
-                )}
-                <DoneCheck ok label="Resolver is answering" />
-              </div>
-
-              <div className="flex flex-col gap-1 border border-border bg-background p-3">
-                <span className="font-mono text-xs tracking-widest text-muted-foreground uppercase">
-                  Point your router here
-                </span>
-                <span className="font-mono text-sm">
-                  {resolverHost}
-                  <span className="text-muted-foreground">:53</span>
-                </span>
-              </div>
-
-              <Button type="button" onClick={outcome.signedIn ? goToDashboard : goToLogin}>
-                {outcome.signedIn ? "Open the dashboard" : "Go to login"}
-              </Button>
-            </>
+              <Checkbox
+                id={"starter-" + list.key}
+                className="size-5 rounded-[3px] border-muted-foreground bg-white shadow-none dark:bg-card"
+                checked={selected[list.key]}
+                onCheckedChange={(next) =>
+                  setSelected((prev) => ({ ...prev, [list.key]: next === true }))
+                }
+              />
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-[15px]/[22px] font-medium">{list.name}</span>
+                <span className="text-sm text-muted-foreground">{list.description}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        <div className="flex flex-col gap-1.5">
+          <Button type="submit" className={primaryAction} disabled={applying}>
+            {applying
+              ? "Adding…"
+              : chosen.length
+                ? "Add " + listCount(chosen.length)
+                : "Continue without blocklists"}
+          </Button>
+          {chosen.length > 0 && (
+            <Button
+              type="button"
+              variant="ghost"
+              className={secondaryAction}
+              disabled={applying}
+              onClick={() => onDone({ status: "skipped" })}
+            >
+              Skip for now
+            </Button>
           )}
         </div>
-      </Card>
+      </form>
     </AuthLayout>
   );
+}
+
+function BlocklistStatus({ outcome }: { outcome: ListOutcome }) {
+  const manageGroups = outcome.status === "failed" && outcome.saved > 0;
+  return (
+    <div className="flex flex-col items-start gap-[7px] text-sm text-muted-foreground">
+      <h2 className="flex items-center gap-2 text-[15px]/[22px] font-medium text-foreground">
+        {outcome.status === "skipped" ? (
+          "No blocklists selected"
+        ) : outcome.status === "assigned" ? (
+          <>
+            <CircleCheck aria-hidden className="size-[18px] text-success" />
+            {listCount(outcome.count)} assigned
+          </>
+        ) : (
+          <>
+            <TriangleAlert aria-hidden className="h-6 w-[19px] shrink-0 text-warning" />
+            Blocklists weren’t applied
+          </>
+        )}
+      </h2>
+      {outcome.status === "assigned" && (
+        <p>
+          {outcome.entries === undefined ? (
+            "The domain count is unavailable."
+          ) : (
+            <>
+              {outcome.entries.toLocaleString()} {outcome.entries === 1 ? "domain" : "domains"} in{" "}
+              {outcome.count === 1 ? "this list" : "these lists"}.
+            </>
+          )}
+        </p>
+      )}
+      {manageGroups && (
+        <p>
+          {outcome.saved === 1
+            ? "Your list was saved. Assign it to the default group to start filtering."
+            : `Your ${outcome.saved} lists were saved. Assign them to the default group to start filtering.`}
+        </p>
+      )}
+      {outcome.status !== "skipped" && outcome.failed.length > 0 && (
+        <p className="text-warning-foreground">Couldn’t add {outcome.failed.join(", ")}.</p>
+      )}
+      <a className={authLink} href={manageGroups ? "/filtering/clients" : "/filtering/lists"}>
+        {manageGroups
+          ? "Manage group assignments"
+          : outcome.status === "skipped"
+            ? "Choose blocklists"
+            : "View blocklists"}
+      </a>
+    </div>
+  );
+}
+
+export function Setup() {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [stage, setStage] = useState<Stage>({ name: "welcome" });
+
+  function goToSignIn() {
+    void qc.invalidateQueries({ queryKey: authKeys.setup });
+  }
+
+  switch (stage.name) {
+    case "welcome":
+      return (
+        <AuthLayout
+          title="Set up dnsaur"
+          description="Create an admin account, then choose whether to block ads and trackers."
+        >
+          <section className="space-y-2.5 text-[15px]/[22px]">
+            <h2 className="flex min-h-6 items-center gap-[9px] font-medium">
+              <Router aria-hidden className="size-5" />
+              Connecting your network
+            </h2>
+            <p className="text-muted-foreground">
+              You’ll need access to your router’s DNS settings. You can do this after setup.
+            </p>
+          </section>
+          <Button className={primaryAction} onClick={() => setStage({ name: "admin" })}>
+            Set up admin account
+          </Button>
+        </AuthLayout>
+      );
+    case "admin":
+      return (
+        <AdminForm
+          onSignIn={goToSignIn}
+          onCreated={(username) =>
+            setStage(username === null ? { name: "sign-in" } : { name: "lists", username })
+          }
+        />
+      );
+    case "sign-in":
+      return (
+        <AuthLayout
+          title="Admin account created"
+          headingRef={focusHeading}
+          description="Automatic sign-in failed. Sign in to finish setting up dnsaur."
+        >
+          <Button className={primaryAction} onClick={goToSignIn}>
+            Go to sign in
+          </Button>
+        </AuthLayout>
+      );
+    case "lists":
+      return (
+        <Blocklists
+          onDone={(outcome) => setStage({ name: "done", username: stage.username, outcome })}
+        />
+      );
+    case "done":
+      return (
+        <AuthLayout
+          title="Account ready"
+          headingRef={focusHeading}
+          description={"You’re signed in as " + stage.username + "."}
+        >
+          <BlocklistStatus outcome={stage.outcome} />
+          <hr className="border-border" />
+          <section className="space-y-2">
+            <h2 className="text-xl/[26px] font-bold tracking-tight">Connect your network</h2>
+            <p className="text-[15px]/[22px]">
+              In your router’s DNS settings, enter the local IP address of the server running
+              dnsaur.
+            </p>
+            <p className="text-sm text-muted-foreground">
+              If you changed the DNS port, check that your router supports it.
+            </p>
+          </section>
+          <Button
+            className={primaryAction}
+            onClick={() => {
+              void navigate("/");
+              void qc.invalidateQueries({ queryKey: authKeys.me });
+            }}
+          >
+            Open dashboard
+          </Button>
+        </AuthLayout>
+      );
+  }
 }

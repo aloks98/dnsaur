@@ -15,7 +15,7 @@ async function fillCredentials(
 ) {
   await user.type(screen.getByLabelText(/^username$/i), username);
   await user.type(screen.getByLabelText(/^password$/i), password);
-  await user.click(screen.getByRole("button", { name: /^log in$/i }));
+  await user.click(screen.getByRole("button", { name: /^sign in$/i }));
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -32,7 +32,7 @@ test("bad credentials show one inline error and keep the user on the credentials
   renderWithProviders(<Login />);
   await fillCredentials(user, "admin", "wrongpassword");
 
-  expect(await screen.findByText(/username or password is wrong/i)).toBeInTheDocument();
+  expect(await screen.findByText(/incorrect username or password/i)).toBeInTheDocument();
   // Still on the credentials step.
   expect(screen.getByLabelText(/^username$/i)).toBeInTheDocument();
   // Password is cleared after a bad-credentials failure.
@@ -61,7 +61,7 @@ test("successful login resolves the mutation and the auth gate swaps from login 
   await screen.findByLabelText(/^username$/i);
   await fillCredentials(user);
 
-  await waitFor(() => expect(successSpy).toHaveBeenCalledWith("Logged in"));
+  await waitFor(() => expect(successSpy).toHaveBeenCalledWith("Signed in"));
   await waitFor(() => expect(screen.getByRole("link", { name: "Query Log" })).toBeInTheDocument());
 });
 
@@ -92,7 +92,7 @@ test("TOTP: a 428 on the first submit reveals a verification-code step, and resu
   await user.type(otpInput, "123456");
   await user.click(screen.getByRole("button", { name: /verify/i }));
 
-  await waitFor(() => expect(successSpy).toHaveBeenCalledWith("Logged in"));
+  await waitFor(() => expect(successSpy).toHaveBeenCalledWith("Signed in"));
   expect(bodies).toEqual([
     { username: "admin", password: "supersecret1" },
     { username: "admin", password: "supersecret1", totp_code: "123456" },
@@ -121,7 +121,7 @@ test("TOTP: a rejected code (401) keeps the user on the code step with the passw
   await user.type(otpInput, "000000");
   await user.click(screen.getByRole("button", { name: /verify/i }));
 
-  expect(await screen.findByText(/that code didn't match/i)).toBeInTheDocument();
+  expect(await screen.findByText(/that code didn’t match/i)).toBeInTheDocument();
   // Still on the code step, not bounced back to credentials.
   expect(screen.getByLabelText(/6-digit code/i)).toBeInTheDocument();
   expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument();
@@ -184,7 +184,7 @@ test("OIDC-only deployment skips setup until the admin adds a local fallback", a
   renderWithProviders(<App />);
   expect(await screen.findByRole("link", { name: "Sign in with SSO" })).toBeVisible();
   expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument();
-  expect(screen.queryByText(/get started/i)).not.toBeInTheDocument();
+  expect(screen.queryByText(/set up admin account/i)).not.toBeInTheDocument();
 });
 
 test("passkey cancellation keeps the local fallback available", async () => {
@@ -226,4 +226,31 @@ test("passkey cancellation keeps the local fallback available", async () => {
     if (original) Object.defineProperty(navigator, "credentials", original);
     else Reflect.deleteProperty(navigator, "credentials");
   }
+});
+
+test("returning from verification restores the account and hides the password", async () => {
+  const user = userEvent.setup();
+  server.use(http.post("/api/v1/auth/login", () => HttpResponse.json({}, { status: 428 })));
+  renderWithProviders(<Login />);
+  await user.click(screen.getByRole("button", { name: "Show password" }));
+  expect(screen.getByLabelText("Password")).toHaveAttribute("type", "text");
+  await fillCredentials(user);
+  const code = await screen.findByLabelText(/6-digit code/i);
+  expect(code).toHaveFocus();
+  expect(screen.getByText("Signing in as admin")).toBeVisible();
+  await user.click(screen.getByText("Lost your authenticator?"));
+  expect(screen.getByText(/reset your authenticator/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Back to password" }));
+  expect(screen.getByLabelText("Username")).toHaveFocus();
+  expect(screen.getByLabelText("Username")).toHaveValue("admin");
+  expect(screen.getByLabelText("Password")).toHaveAttribute("type", "password");
+});
+
+test("a server without a sign-in method offers administrator instructions", async () => {
+  const user = userEvent.setup();
+  renderWithProviders(<Login localEnabled={false} />);
+  expect(screen.getByRole("heading", { name: "Sign-in unavailable" })).toBeVisible();
+  await user.click(screen.getByText("Administrator instructions"));
+  expect(screen.getByText(/check the single sign-on settings/i)).toBeVisible();
+  expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
 });

@@ -118,7 +118,9 @@ test("unauthenticated + setup-required shows setup", async () => {
     http.get("/api/v1/setup", () => HttpResponse.json({ setup_required: true })),
   );
   renderWithProviders(<App />);
-  await waitFor(() => expect(screen.getByText(/set up/i)).toBeInTheDocument());
+  await waitFor(() =>
+    expect(screen.getByRole("heading", { name: "Set up dnsaur" })).toBeInTheDocument(),
+  );
 });
 
 test("unauthenticated + setup-done shows login", async () => {
@@ -127,7 +129,7 @@ test("unauthenticated + setup-done shows login", async () => {
     http.get("/api/v1/setup", () => HttpResponse.json({ setup_required: false })),
   );
   renderWithProviders(<App />);
-  await waitFor(() => expect(screen.getByLabelText(/password/i)).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByLabelText(/^password$/i)).toBeInTheDocument());
 });
 
 test("a session that dies mid-session returns to login instead of stranding a shell of 401s", async () => {
@@ -197,7 +199,7 @@ test("a crash on an unauthenticated screen is caught, not left as a blank page",
   expect(await screen.findByText(/something went wrong/i)).toBeInTheDocument();
 });
 
-test("a 503 on auth/me shows the unreachable banner, never the login form", async () => {
+test("a 503 on auth/me shows the unreachable screen, never the login form", async () => {
   server.use(
     http.get("/api/v1/auth/me", () =>
       HttpResponse.json({ error: "storage unavailable" }, { status: 503 }),
@@ -208,13 +210,13 @@ test("a 503 on auth/me shows the unreachable banner, never the login form", asyn
   );
   renderWithProviders(<App />);
 
-  await waitFor(() => expect(screen.getByText(/can't reach/i)).toBeInTheDocument(), {
+  await waitFor(() => expect(screen.getByText(/can’t reach/i)).toBeInTheDocument(), {
     timeout: 3000,
   });
-  expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument();
 });
 
-test("Retry on the unreachable banner re-asks auth/me, not just setup", async () => {
+test("Retry on the unreachable screen re-asks auth/me, not just setup", async () => {
   const user = userEvent.setup();
   let meCalls = 0;
   let down = true;
@@ -233,13 +235,13 @@ test("Retry on the unreachable banner re-asks auth/me, not just setup", async ()
   );
   renderWithProviders(<App />);
 
-  await waitFor(() => expect(screen.getByText(/can't reach/i)).toBeInTheDocument(), {
+  await waitFor(() => expect(screen.getByText(/can’t reach/i)).toBeInTheDocument(), {
     timeout: 3000,
   });
   const callsWhileDown = meCalls;
 
   down = false;
-  await user.click(screen.getByRole("button", { name: /retry/i }));
+  await user.click(screen.getByRole("button", { name: /try again/i }));
 
   // The session was valid all along, so re-asking `me` is what puts the
   // operator back in the shell. Retrying `setup` alone left them at Login.
@@ -247,26 +249,26 @@ test("Retry on the unreachable banner re-asks auth/me, not just setup", async ()
   expect(meCalls).toBeGreaterThan(callsWhileDown);
 });
 
-test("a 401 on auth/me still goes to login, not the unreachable banner", async () => {
+test("a 401 on auth/me still goes to login, not the unreachable screen", async () => {
   server.use(
     http.get("/api/v1/auth/me", () => unauthorized()),
     http.get("/api/v1/setup", () => HttpResponse.json({ setup_required: false })),
   );
   renderWithProviders(<App />);
 
-  expect(await screen.findByLabelText(/password/i)).toBeInTheDocument();
-  expect(screen.queryByText(/can't reach/i)).not.toBeInTheDocument();
+  expect(await screen.findByLabelText(/^password$/i)).toBeInTheDocument();
+  expect(screen.queryByText(/can’t reach/i)).not.toBeInTheDocument();
 });
 
-test("api unreachable (both auth/me and setup fail) shows the unreachable banner, not the shell or login", async () => {
+test("api unreachable (both auth/me and setup fail) shows the unreachable screen, not the shell or login", async () => {
   server.use(
     http.get("/api/v1/auth/me", () => HttpResponse.json({ error: "unreachable" }, { status: 500 })),
     http.get("/api/v1/setup", () => HttpResponse.json({ error: "unreachable" }, { status: 500 })),
   );
   renderWithProviders(<App />);
-  await waitFor(() => expect(screen.getByText(/can't reach/i)).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText(/can’t reach/i)).toBeInTheDocument());
   expect(screen.queryByRole("link", { name: "Query Log" })).not.toBeInTheDocument();
-  expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument();
 });
 
 test("refocusing the tab on the login screen keeps the form (no gate flicker)", async () => {
@@ -283,7 +285,7 @@ test("refocusing the tab on the login screen keeps the form (no gate flicker)", 
   );
   renderWithProviders(<App />);
 
-  const password = await screen.findByLabelText(/password/i);
+  const password = await screen.findByLabelText(/^password$/i);
   await userEvent.type(password, "hunter2");
 
   focusManager.setFocused(false);
@@ -293,5 +295,5 @@ test("refocusing the tab on the login screen keeps the form (no gate flicker)", 
   // to its full-page spinner, unmount Login, and discard everything typed.
   await new Promise((resolve) => setTimeout(resolve, 120));
   expect(meCalls).toBe(1);
-  expect(screen.getByLabelText(/password/i)).toHaveValue("hunter2");
+  expect(screen.getByLabelText(/^password$/i)).toHaveValue("hunter2");
 });

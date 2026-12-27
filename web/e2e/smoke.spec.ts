@@ -11,17 +11,17 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   await expect(page.getByRole("heading", { name: "Set up dnsaur" })).toBeVisible();
 
   // The wizard opens on a welcome screen; the account form is behind it.
-  await page.getByRole("button", { name: "Get started" }).click();
-  await expect(page.getByRole("heading", { name: "Create your admin" })).toBeVisible();
+  await page.getByRole("button", { name: "Set up admin account" }).click();
+  await expect(page.getByRole("heading", { name: "Create an admin account" })).toBeVisible();
 
   await page.getByLabel("Username").fill(USERNAME);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
-  await page.getByLabel("Confirm password").fill(PASSWORD);
+  await page.getByLabel("Confirm password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Create account" }).click();
 
   await page.getByRole("button", { name: "Skip for now" }).click();
-  await expect(page.getByRole("heading", { name: "dnsaur is ready" })).toBeVisible();
-  await page.getByRole("button", { name: /open the dashboard/i }).click();
+  await expect(page.getByRole("heading", { name: "Account ready" })).toBeVisible();
+  await page.getByRole("button", { name: /open dashboard/i }).click();
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
 
   const statStrip = page.getByRole("region", { name: /^Query stats/ });
@@ -41,11 +41,11 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   // The signed-in account is named in the menu, not in the (avatar-less) bar.
   await expect(page.getByRole("menu").getByText(USERNAME)).toBeVisible();
   await page.getByRole("menuitem", { name: "Log out" }).click();
-  await expect(page.getByRole("heading", { name: "Log in to dnsaur" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 
   await page.getByLabel("Username").fill(USERNAME);
-  await page.getByLabel("Password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Log in" }).click();
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
 
   const search = topNav.getByRole("button", { name: /search/i });
@@ -385,7 +385,7 @@ test("local passkey registration, passwordless login and revocation", async ({ p
   await page.getByLabel("Enable passkeys").uncheck();
   await dialog.getByLabel("Current password", { exact: true }).fill(PASSWORD);
   await dialog.getByRole("button", { name: "Save passkeys" }).click();
-  await expect(page.getByRole("heading", { name: "Log in to dnsaur" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign in with a passkey" })).toHaveCount(0);
 
   await page.context().addCookies(passwordSession);
@@ -400,7 +400,7 @@ test("local passkey registration, passwordless login and revocation", async ({ p
   await page.getByRole("button", { name: "Remove Home key" }).click();
   await dialog.getByLabel("Current password", { exact: true }).fill(PASSWORD);
   await dialog.getByRole("button", { name: "Remove passkey" }).click();
-  await expect(page.getByRole("heading", { name: "Log in to dnsaur" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign in with a passkey" })).toHaveCount(0);
   expect(
     (

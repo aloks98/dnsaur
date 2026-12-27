@@ -19,11 +19,11 @@ async function fillAccountForm(
 ) {
   const { username = "admin", password = "supersecret1", confirm = password } = opts;
   // The wizard opens on a welcome screen; the account form is behind it.
-  const start = screen.queryByRole("button", { name: /get started/i });
+  const start = screen.queryByRole("button", { name: /set up admin account/i });
   if (start) await user.click(start);
   await user.type(screen.getByLabelText(/^username$/i), username);
   await user.type(screen.getByLabelText(/^password$/i), password);
-  await user.type(screen.getByLabelText(/confirm password/i), confirm);
+  await user.type(screen.getByLabelText(/^confirm password$/i), confirm);
   await user.click(screen.getByRole("button", { name: /create account/i }));
 }
 
@@ -31,11 +31,11 @@ async function fillAccountForm(
 const DEFAULT_CHOSEN = 3;
 
 function onListsStep() {
-  return screen.findByRole("heading", { name: "Pick starter blocklists" });
+  return screen.findByRole("heading", { name: "Choose blocklists" });
 }
 
 function finishButton() {
-  return screen.getByRole("button", { name: /and finish/i });
+  return screen.getByRole("button", { name: /^add 3 blocklists$/i });
 }
 
 /** Mocks a fresh instance through account creation and silent sign-in. */
@@ -53,10 +53,10 @@ test("opens on a welcome screen, with the account form behind it", async () => {
   const user = userEvent.setup();
   renderWithProviders(<Setup />);
 
-  expect(await screen.findByText(/point your router at dnsaur/i)).toBeInTheDocument();
+  expect(await screen.findByText(/connecting your network/i)).toBeInTheDocument();
   expect(screen.queryByLabelText(/^username$/i)).not.toBeInTheDocument();
 
-  await user.click(screen.getByRole("button", { name: /get started/i }));
+  await user.click(screen.getByRole("button", { name: /set up admin account/i }));
   expect(screen.getByLabelText(/^username$/i)).toBeInTheDocument();
 });
 
@@ -90,7 +90,7 @@ test("happy path: successful setup signs in and advances to the starter-lists st
 
   expect(await onListsStep()).toBeInTheDocument();
   expect(finishButton()).toBeInTheDocument();
-  expect(successSpy).toHaveBeenCalledWith("Admin account created");
+  expect(successSpy).not.toHaveBeenCalled();
 });
 
 test("409 (already set up) surfaces an error and offers a way to login, staying on the account step", async () => {
@@ -106,9 +106,9 @@ test("409 (already set up) surfaces an error and offers a way to login, staying 
   await fillAccountForm(user);
 
   expect(await screen.findByText(/account already exists/i)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /go to login/i })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /go to sign in/i })).toBeInTheDocument();
   expect(screen.getByLabelText(/^username$/i)).toBeInTheDocument();
-  expect(errorSpy).toHaveBeenCalledWith("An admin account already exists");
+  expect(errorSpy).not.toHaveBeenCalled();
 });
 
 test("if the silent sign-in after setup fails, the wizard skips to done pointing at login", async () => {
@@ -124,11 +124,9 @@ test("if the silent sign-in after setup fails, the wizard skips to done pointing
   await fillAccountForm(user);
 
   expect(await screen.findByText(/admin account created/i)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /go to login/i })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /go to sign in/i })).toBeInTheDocument();
   // The list step needs a session, so it is skipped entirely.
-  expect(
-    screen.queryByRole("heading", { name: "Pick starter blocklists" }),
-  ).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Choose blocklists" })).not.toBeInTheDocument();
 });
 
 test("skipping the starter-lists step advances to done without creating anything", async () => {
@@ -148,11 +146,11 @@ test("skipping the starter-lists step advances to done without creating anything
 
   await user.click(screen.getByRole("button", { name: /skip for now/i }));
 
-  expect(await screen.findByRole("heading", { name: /dnsaur is ready/i })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /open the dashboard/i })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: /account ready/i })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /open dashboard/i })).toBeInTheDocument();
   expect(creates).toBe(0);
   // Nothing was chosen, so the wizard must not claim any list result.
-  expect(screen.queryByText(/blocklists added/i)).not.toBeInTheDocument();
+  expect(screen.queryByText(/blocklists assigned/i)).not.toBeInTheDocument();
 });
 
 test("Enter submits the blocklist step", async () => {
@@ -177,7 +175,7 @@ test("Enter submits the blocklist step", async () => {
   await user.keyboard("{Enter}");
 
   await waitFor(() => expect(assigned).toBe(true));
-  expect(await screen.findByRole("heading", { name: /dnsaur is ready/i })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: /account ready/i })).toBeInTheDocument();
 });
 
 test("finishing creates the checked lists and assigns them to the default group", async () => {
@@ -206,24 +204,26 @@ test("finishing creates the checked lists and assigns them to the default group"
 
   await user.click(finishButton());
 
-  expect(await screen.findByRole("heading", { name: /dnsaur is ready/i })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: /account ready/i })).toBeInTheDocument();
   expect(createdUrls).toHaveLength(DEFAULT_CHOSEN);
   expect(assignedGroupId).toBe(1);
   expect(assignedListIds).toEqual([1, 2, 3]);
-  expect(screen.getByText(`${DEFAULT_CHOSEN} blocklists added`)).toBeInTheDocument();
+  expect(screen.getByText(`${DEFAULT_CHOSEN} blocklists assigned`)).toBeInTheDocument();
 });
 
 test("the done screen reports the compiled entry count, not a pending download", async () => {
   const user = userEvent.setup();
   mockAccountCreation();
+  let id = 0;
   server.use(
-    http.post("/api/v1/filters/lists", () => HttpResponse.json({ id: 1 }, { status: 201 })),
+    http.post("/api/v1/filters/lists", () => HttpResponse.json({ id: ++id }, { status: 201 })),
     http.put("/api/v1/groups/:id/lists", () => new HttpResponse(null, { status: 204 })),
     http.get("/api/v1/filters/lists", () =>
       HttpResponse.json([
-        { id: 1, entry_count: 99559 },
-        { id: 2, entry_count: 218349 },
-        { id: 3, entry_count: 48000 },
+        { id: 1, last_status: "ok", entry_count: 99559 },
+        { id: 2, last_status: "ok", entry_count: 218349 },
+        { id: 3, last_status: "ok", entry_count: 48000 },
+        { id: 4, last_status: "ok", entry_count: 8827 },
       ]),
     ),
   );
@@ -233,13 +233,13 @@ test("the done screen reports the compiled entry count, not a pending download",
   await onListsStep();
   await user.click(finishButton());
 
-  expect(await screen.findByText(/365,908 domains compiled and enforcing/i)).toBeInTheDocument();
+  expect(await screen.findByText(/365,908 domains in these lists/i)).toBeInTheDocument();
   expect(screen.queryByText(/counts appear once the first fetch lands/i)).not.toBeInTheDocument();
 });
 
 // If that read fails the wizard must not print a confident zero — it does
 // not know the count, which is a different thing from knowing it is none.
-test("an unreadable count falls back to describing the fetch, not to zero", async () => {
+test("an unreadable count preserves the successful assignment", async () => {
   const user = userEvent.setup();
   mockAccountCreation();
   server.use(
@@ -253,8 +253,13 @@ test("an unreadable count falls back to describing the fetch, not to zero", asyn
   await onListsStep();
   await user.click(finishButton());
 
-  expect(await screen.findByRole("heading", { name: /dnsaur is ready/i })).toBeInTheDocument();
-  expect(screen.queryByText(/0 domains compiled/i)).not.toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: /account ready/i })).toBeInTheDocument();
+  expect(screen.getByText("3 blocklists assigned")).toBeVisible();
+  expect(screen.getByText("The domain count is unavailable.")).toBeVisible();
+  expect(screen.getByRole("link", { name: "View blocklists" })).toHaveAttribute(
+    "href",
+    "/filtering/lists",
+  );
 });
 
 // Regression: hagezi's list lives under `wildcard/`, not `hosts/`.
@@ -312,8 +317,8 @@ test("a partway failure still attaches what was created, and the done screen say
   await waitFor(() => expect(assignedListIds).toEqual([1]));
   // Reported on the screen, not in a toast that vanishes: this is the state
   // the instance is now in, and it needs following up in Filtering.
-  expect(await screen.findByText(`1 of ${DEFAULT_CHOSEN} lists added`)).toBeInTheDocument();
-  expect(screen.getByText(/couldn't be added/i)).toBeInTheDocument();
+  expect(await screen.findByText(`1 blocklist assigned`)).toBeInTheDocument();
+  expect(screen.getByText(/couldn’t add HaGeZi Pro, OISD Small/i)).toBeInTheDocument();
 });
 
 test("lists created but not attached are reported as applied to nothing", async () => {
@@ -337,8 +342,12 @@ test("lists created but not attached are reported as applied to nothing", async 
 
   await user.click(finishButton());
 
-  expect(await screen.findByText(`0 of ${DEFAULT_CHOSEN} lists added`)).toBeInTheDocument();
-  expect(screen.getByText(/couldn't be applied to the default group/i)).toBeInTheDocument();
+  expect(await screen.findByText(`Blocklists weren’t applied`)).toBeInTheDocument();
+  expect(screen.getByText(/your 3 lists were saved/i)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Manage group assignments" })).toHaveAttribute(
+    "href",
+    "/filtering/clients",
+  );
   expect(creates).toBe(DEFAULT_CHOSEN);
 });
 
@@ -351,22 +360,46 @@ test("the done screen doesn't invent the upstreams it was never told", async () 
   await onListsStep();
   await user.click(screen.getByRole("button", { name: /skip for now/i }));
 
-  expect(await screen.findByText(/resolver is answering/i)).toBeInTheDocument();
-  expect(screen.queryByText(/1\.1\.1\.1/)).not.toBeInTheDocument();
-  expect(screen.queryByText(/9\.9\.9\.9/)).not.toBeInTheDocument();
+  expect(await screen.findByText(/enter the local IP address/i)).toBeVisible();
+  expect(screen.getByText(/changed the DNS port/i)).toBeVisible();
+  expect(
+    screen.queryByText(/resolver is answering|:53|1\.1\.1\.1|9\.9\.9\.9/),
+  ).not.toBeInTheDocument();
 });
 
-test("the done screen names the address to point a router at", async () => {
+test("deselecting all lists leaves a single action and skips creation", async () => {
   const user = userEvent.setup();
   mockAccountCreation();
-
   renderWithProviders(<Setup />);
   await fillAccountForm(user);
   await onListsStep();
-  await user.click(screen.getByRole("button", { name: /skip for now/i }));
+  await user.click(screen.getByText("HaGeZi Pro"));
+  await user.click(screen.getByText("OISD Small"));
+  expect(screen.getByRole("button", { name: "Add 1 blocklist" })).toBeVisible();
+  await user.click(screen.getByText("StevenBlack hosts"));
+  expect(screen.queryByRole("button", { name: "Skip for now" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Continue without blocklists" }));
+  expect(await screen.findByText("No blocklists selected")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Choose blocklists" })).toHaveAttribute(
+    "href",
+    "/filtering/lists",
+  );
+});
 
-  expect(await screen.findByText(/point your router here/i)).toBeInTheDocument();
-  // The host the admin actually reached this page on — dnsaur has no
-  // endpoint that reports its own LAN address.
-  expect(screen.getByText(":53")).toBeInTheDocument();
+test("account validation identifies each required field and keeps the password hint", async () => {
+  const user = userEvent.setup();
+  renderWithProviders(<Setup />);
+  await user.click(screen.getByRole("button", { name: "Set up admin account" }));
+  await user.click(screen.getByRole("button", { name: "Create account" }));
+  expect(await screen.findByText("Enter a username.")).toBeVisible();
+  expect(screen.getByLabelText("Username")).toHaveFocus();
+  expect(screen.getByLabelText("Password")).toHaveAccessibleDescription(
+    "At least 8 characters Enter a password.",
+  );
+  expect(screen.getByLabelText("Confirm password")).toHaveAccessibleDescription(
+    "Re-enter your password.",
+  );
+  await user.click(screen.getByRole("button", { name: "Show confirm password" }));
+  expect(screen.getByLabelText("Confirm password")).toHaveAttribute("type", "text");
+  expect(screen.getByLabelText("Password")).toHaveAttribute("type", "password");
 });
