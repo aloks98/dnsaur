@@ -13,6 +13,7 @@ interface TailStatus {
   filtered: boolean;
   streamState: SseState;
   reconnect: () => void;
+  clearFilters?: () => void;
 }
 
 const listeners = new Set<Listener>();
@@ -60,7 +61,8 @@ export function setLiveTailReport(next: Omit<TailStatus, "paused">): void {
   if (
     next.filtered === status.filtered &&
     next.streamState === status.streamState &&
-    next.reconnect === status.reconnect
+    next.reconnect === status.reconnect &&
+    next.clearFilters === status.clearFilters
   ) {
     return;
   }
@@ -89,10 +91,10 @@ export function useLiveTailStatus(): TailStatus & { setPaused: (next: boolean) =
  * mounted, and clear it on the way out.
  */
 export function usePublishLiveTailStatus(report: Omit<TailStatus, "paused">): void {
-  const { filtered, streamState, reconnect } = report;
+  const { filtered, streamState, reconnect, clearFilters } = report;
   useEffect(() => {
-    setLiveTailReport({ filtered, streamState, reconnect });
-  }, [filtered, streamState, reconnect]);
+    setLiveTailReport({ filtered, streamState, reconnect, clearFilters });
+  }, [filtered, streamState, reconnect, clearFilters]);
   useEffect(() => resetLiveTailReport, []);
 }
 

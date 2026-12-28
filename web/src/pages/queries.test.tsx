@@ -104,7 +104,7 @@ async function firstSource() {
 
 /** The rail on the right — the inspector that replaced the "why?" drawer. */
 function inspector(): HTMLElement {
-  return screen.getByRole("complementary", { name: /why this decision/i });
+  return screen.getByRole("complementary", { name: /query details/i });
 }
 
 /** Selecting a row is what opens the inspector on it. */
@@ -116,7 +116,7 @@ async function selectRow(user: ReturnType<typeof userEvent.setup>, domain: strin
 
 /** Type a domain substring and let the 300ms debounce land. */
 async function searchDomains(text: string) {
-  fireEvent.change(screen.getByRole("textbox", { name: /search domains/i }), {
+  fireEvent.change(screen.getByRole("searchbox", { name: /search domains/i }), {
     target: { value: text },
   });
 }
@@ -300,7 +300,7 @@ test("opening in live mode shows the recent history instead of an empty tail", a
   expect(await screen.findByText("history-newest.example.com")).toBeInTheDocument();
   expect(screen.getByText("history-older.example.com")).toBeInTheDocument();
   expect(urls.at(-1)).toContain("limit=100");
-  expect(screen.getByText("2 rows")).toBeInTheDocument();
+  expect(screen.getByText("2 recent queries")).toBeInTheDocument();
   await waitFor(() => expect(getLiveTailStatus().filtered).toBe(false));
 
   // And the stream still prepends on top of the seeded history.
@@ -705,7 +705,7 @@ test("the search box says what the server actually does with % and _", async () 
   renderQueryLog();
   await firstSource();
 
-  const box = screen.getByRole("textbox", { name: /search domains/i });
+  const box = screen.getByRole("searchbox", { name: /search domains/i });
   expect(box).toHaveAttribute("placeholder", "Search by domain");
   expect(box).toHaveAccessibleDescription("Search ignores % and _.");
 });
@@ -718,8 +718,8 @@ test("the decision filter offers the six decisions the resolver writes, and neve
   expect(
     within(select)
       .getAllByRole("option")
-      .map((o) => o.textContent),
-  ).toEqual(["All decisions", "blocked", "forwarded", "cached", "stale", "authoritative", "error"]);
+      .map((o) => o.getAttribute("value")),
+  ).toEqual(["", "blocked", "forwarded", "cached", "stale", "authoritative", "error"]);
 });
 
 test("picking a decision calls GET /queries?decision=… and renders the results", async () => {
@@ -805,7 +805,7 @@ test("the client filter lists exact-IP clients as '<ip> <name>' and filters on t
       within(select)
         .getAllByRole("option")
         .map((o) => o.textContent),
-    ).toEqual(["Any client IP", "192.168.1.42 kids-ipad"]),
+    ).toEqual(["All client IPs", "192.168.1.42 kids-ipad"]),
   );
 
   selectFilter(/client/i, "192.168.1.42");
@@ -850,7 +850,7 @@ test("the client filter stays open on the default privacy setting", async () => 
       within(select)
         .getAllByRole("option")
         .map((o) => o.textContent),
-    ).toEqual(["Any client IP", "192.168.1.42 kids-ipad"]),
+    ).toEqual(["All client IPs", "192.168.1.42 kids-ipad"]),
   );
   expect(select).toBeEnabled();
 });
@@ -1188,13 +1188,13 @@ test("Older fetches the next page and updates the loaded row count", async () =>
   filterByType();
 
   expect(await screen.findByText("hit-0.example.com")).toBeInTheDocument();
-  expect(screen.getByText("100 rows")).toBeInTheDocument();
+  expect(screen.getByText("100 results")).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: /older/i }));
 
   await waitFor(() => expect(urls.some((u) => u.includes("offset=100"))).toBe(true));
-  expect(await screen.findByText("112 rows")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /older/i })).toBeDisabled();
+  expect(await screen.findByText("112 results")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /older/i })).not.toBeInTheDocument();
 });
 
 test("the live row count uses the singular for one query", async () => {
@@ -1204,7 +1204,7 @@ test("the live row count uses the singular for one query", async () => {
   act(() => source.emit(entry({ q_name: "one.example.com" })));
 
   await screen.findByText("one.example.com");
-  expect(screen.getByText("1 row")).toBeInTheDocument();
+  expect(screen.getByText("1 recent query")).toBeInTheDocument();
 });
 
 test("rows re-returned by an offset shift render once, not twice", async () => {
@@ -1304,15 +1304,13 @@ test("selecting a row explains the decision and shows the raw record", async () 
   await selectRow(user, "ads.example");
 
   const rail = inspector();
-  // The decision is a chip beside the one-line summary, not a word in a tint
-  // — the rail shows one row at a time, so it can afford the weight.
-  const chip = rail.querySelector('[data-slot="badge"]');
-  expect(chip).toHaveTextContent("blocked");
+  expect(within(rail).getByText("blocked", { selector: "span" })).toBeVisible();
+  await user.click(within(rail).getByText("Raw fields"));
   expect(within(rail).getByText(/A · NOERROR · <1 ms/)).toBeInTheDocument();
 
   // The alert names *which* rule, in which group — "rule #5" alone says
   // nothing, because rules are per-group (see groupForEntry).
-  const alert = within(rail).getByRole("alert");
+  const alert = within(rail).getByRole("region", { name: "Decision explanation" });
   expect(alert).toHaveTextContent("Matched rule #5 in group default");
   await waitFor(() => expect(within(alert).getByText(/matched a block rule for/i)).toBeVisible());
   expect(within(alert).getByText("ads.example", { selector: "code" })).toBeInTheDocument();
@@ -1368,7 +1366,7 @@ test("a rule that no longer exists is reported as such, not silently omitted", a
   await screen.findByText("orphaned.example");
   await selectRow(user, "orphaned.example");
 
-  const alert = within(inspector()).getByRole("alert");
+  const alert = within(inspector()).getByRole("region", { name: "Decision explanation" });
   await waitFor(() =>
     expect(alert).toHaveTextContent(
       /Matched rule #42, which isn't available right now \(it may have been deleted\)\./i,
@@ -1413,7 +1411,7 @@ test("the inspector resolves rules from the row's own group, not group 1", async
 
   // Resolved out of group 3 — group 1's rules would have rendered the
   // "isn't available right now" fallback for every non-default group.
-  const alert = within(inspector()).getByRole("alert");
+  const alert = within(inspector()).getByRole("region", { name: "Decision explanation" });
   await waitFor(() =>
     expect(within(alert).getByText(/matched a block rule for/i)).toBeInTheDocument(),
   );
@@ -1432,12 +1430,16 @@ test("picking another row replaces what the inspector shows", async () => {
   await screen.findByText("second.example.com");
   await selectRow(user, "first.example.com");
   await waitFor(() =>
-    expect(within(inspector()).getByText("first.example.com")).toBeInTheDocument(),
+    expect(
+      within(inspector()).getByRole("heading", { name: "first.example.com" }),
+    ).toBeInTheDocument(),
   );
 
   await selectRow(user, "second.example.com");
   await waitFor(() =>
-    expect(within(inspector()).getByText("second.example.com")).toBeInTheDocument(),
+    expect(
+      within(inspector()).getByRole("heading", { name: "second.example.com" }),
+    ).toBeInTheDocument(),
   );
   expect(within(inspector()).queryByText("first.example.com")).not.toBeInTheDocument();
 });
@@ -1552,14 +1554,12 @@ test("a row whose client can't be resolved refuses the action instead of faking 
   await selectRow(user, "orphan.example");
 
   const block = await within(inspector()).findByRole("button", { name: /block domain/i });
-  await waitFor(() => expect(block).toBeEnabled());
-  await user.click(block);
-
   await waitFor(() =>
-    expect(errorSpy).toHaveBeenCalledWith(
-      "Couldn't block orphan.example — this client's group is unknown",
-    ),
+    expect(block).toHaveAttribute("title", expect.stringContaining("group is unknown")),
   );
+  expect(block).toBeDisabled();
+  await user.click(block);
+  expect(errorSpy).not.toHaveBeenCalled();
   expect(posted).toHaveLength(0);
   expect(successSpy).not.toHaveBeenCalled();
 });
@@ -1606,7 +1606,7 @@ test("the quick rule is held closed while the client list is unavailable", async
   );
 });
 
-test("copy row json puts the whole record on the clipboard", async () => {
+test("copy JSON puts the whole record on the clipboard", async () => {
   const user = userEvent.setup();
   const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve());
   vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
@@ -1619,7 +1619,7 @@ test("copy row json puts the whole record on the clipboard", async () => {
 
   await screen.findByText("copy.example.com");
   await selectRow(user, "copy.example.com");
-  await user.click(within(inspector()).getByRole("button", { name: /copy row json/i }));
+  await user.click(within(inspector()).getByRole("button", { name: /copy JSON/i }));
 
   await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
   expect(JSON.parse(writeText.mock.calls[0]![0]) as QueryEntry).toMatchObject({
@@ -1644,7 +1644,9 @@ test("live tail traffic re-renders neither the filter bar nor the inspector", as
   // rather than its one-paragraph empty state.
   await selectRow(user, "watched.example.com");
   await waitFor(() =>
-    expect(within(inspector()).getByText("watched.example.com")).toBeInTheDocument(),
+    expect(
+      within(inspector()).getByRole("heading", { name: "watched.example.com" }),
+    ).toBeInTheDocument(),
   );
   // Let anything else still settling (clients, groups, rules, lists) land
   // first — including the date picker's own on-mount value emission.
@@ -1679,19 +1681,19 @@ test("the inspector rail closes, and picking a row brings it back", async () => 
 
   // Nothing is selected on arrival, so the rail isn't there: the table is
   // the page's subject and an inspector with no row is 384px of nothing.
-  expect(screen.queryByRole("heading", { name: /why this decision/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: /query details/i })).not.toBeInTheDocument();
 
   const user = userEvent.setup();
   await user.click(await screen.findByText("closable.example.com"));
-  expect(await screen.findByRole("heading", { name: /why this decision/i })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: /query details/i })).toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: /close the inspector/i }));
   await waitFor(() =>
-    expect(screen.queryByRole("heading", { name: /why this decision/i })).not.toBeInTheDocument(),
+    expect(screen.queryByRole("heading", { name: /query details/i })).not.toBeInTheDocument(),
   );
 
   await user.click(await screen.findByText("closable.example.com"));
-  expect(await screen.findByRole("heading", { name: /why this decision/i })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: /query details/i })).toBeInTheDocument();
 });
 
 // Response.Upstream is the canonical entry, which for DoT is `tls://<addr>#<name>` —
@@ -1718,7 +1720,7 @@ test("the Upstream column shows the address and keeps the canonical entry on hov
   expect(two).toHaveAttribute("title", "tls://1.0.0.1:853#cloudflare-dns.com");
 });
 
-// A blocklist is a hundred thousand names; "Matched example.com hosts" says which
+// A blocklist is a hundred thousand names; "Blocked by example.com hosts" says which
 // file, not which line of it.
 test("the rail names the list entry that matched, not just the list", async () => {
   const user = userEvent.setup();
@@ -1739,8 +1741,8 @@ test("the rail names the list entry that matched, not just the list", async () =
   await screen.findByText("tracker.ads.example");
   await selectRow(user, "tracker.ads.example");
 
-  const alert = within(inspector()).getByRole("alert");
-  await waitFor(() => expect(alert).toHaveTextContent("Matched example.com hosts"));
+  const alert = within(inspector()).getByRole("region", { name: "Decision explanation" });
+  await waitFor(() => expect(alert).toHaveTextContent("Blocked by example.com hosts"));
   expect(within(alert).getByText("ads.example", { selector: "code" })).toBeInTheDocument();
 });
 
@@ -1774,7 +1776,7 @@ test("allowing the matched entry writes a rule for the entry, not the domain", a
   await screen.findByText("tracker.ads.example");
   await selectRow(user, "tracker.ads.example");
 
-  const allowEntry = await within(inspector()).findByRole("button", { name: /allow this entry/i });
+  const allowEntry = await within(inspector()).findByRole("button", { name: /allow entry/i });
   await waitFor(() => expect(allowEntry).toBeEnabled());
   await user.click(allowEntry);
 
@@ -1798,7 +1800,7 @@ test("no entry action when the matched entry is the queried name itself", async 
 
   expect(await within(inspector()).findByRole("button", { name: /allow domain/i })).toBeVisible();
   expect(
-    within(inspector()).queryByRole("button", { name: /allow this entry/i }),
+    within(inspector()).queryByRole("button", { name: /allow entry/i }),
   ).not.toBeInTheDocument();
 });
 

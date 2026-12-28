@@ -75,7 +75,7 @@ describe("namesByKey", () => {
 
 describe("decisionTone", () => {
   test("tones every decision the resolver writes, and falls back for the rest", () => {
-    expect(decisionTone("blocked")).toBe("text-destructive");
+    expect(decisionTone("blocked")).toBe("font-bold text-primary");
     expect(decisionTone("error")).toBe("text-destructive");
     expect(decisionTone("stale")).toBe("text-warn");
     expect(decisionTone("cached")).toBe("text-muted-foreground");

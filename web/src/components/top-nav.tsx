@@ -1,5 +1,19 @@
-import { useMemo, useState, useSyncExternalStore } from "react";
-import { LogOut } from "lucide-react";
+import { useMemo, useState } from "react";
+import { PHONE, useMediaQuery } from "../hooks/use-media-query";
+import { useTheme } from "../lib/theme";
+import {
+  Menu,
+  Search,
+  ChevronDown,
+  ChevronRight,
+  X,
+  Check,
+  Sun,
+  Pause,
+  Play,
+  RefreshCw,
+  LogOut,
+} from "lucide-react";
 import { Link, NavLink, useLocation, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import {
@@ -20,6 +34,7 @@ import {
   Sheet,
   SheetContent,
   SheetTrigger,
+  SheetTitle,
 } from "@e412/rnui-react";
 import type { SseState } from "../api/sse";
 import { isAlreadyLoggedOut, useLogout, useMe, useMeInitials } from "../hooks/use-auth";
@@ -87,6 +102,16 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
   const onQueryLog = pathname === QUERY_LOG_PATH;
   const onFilterLists = pathname === `${FILTERING_BASE}/lists`;
   const groups = navGroups(useDHCPEnabled());
+  const monitor = onDashboard || onQueryLog;
+  const phone = useMediaQuery(PHONE);
+  if (monitor && phone)
+    return (
+      <MonitorPhoneNav
+        groups={groups}
+        dashboard={onDashboard}
+        onOpenCommandPalette={onOpenCommandPalette}
+      />
+    );
 
   return (
     <header
@@ -94,13 +119,31 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
       className="sticky top-0 z-20 shrink-0 bg-background text-foreground"
     >
       {/* ---- Row 1: identity, groups, global readouts ------------------- */}
-      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-stretch border-b border-border sm:flex sm:h-11">
-        <div className={cn(CELL, "gap-2 border-r border-r-border")}>
-          <DnsaurLogo size={22} />
+      <div
+        className={
+          monitor
+            ? "flex h-14 items-stretch border-b px-3 lg:px-6"
+            : "grid grid-cols-[auto_minmax(0,1fr)] items-stretch border-b border-border sm:flex sm:h-11"
+        }
+      >
+        <div
+          className={
+            monitor
+              ? "mr-3 flex items-center gap-2 lg:mr-6"
+              : cn(CELL, "gap-2 border-r border-r-border")
+          }
+        >
+          <DnsaurLogo size={monitor ? 28 : 22} />
           {/* Below `sm` the tile carries the identity on its own and the
               wordmark's ~55px go to the nav strip instead — `sr-only`, not
               `hidden`, so it stays in the accessible name and the DOM. */}
-          <span className="font-heading text-sm font-bold tracking-tight normal-case max-sm:sr-only">
+          <span
+            className={
+              monitor
+                ? "text-xl font-bold tracking-tight max-md:hidden"
+                : "font-heading text-sm font-bold tracking-tight normal-case max-sm:sr-only"
+            }
+          >
             dnsaur
           </span>
         </div>
@@ -110,7 +153,12 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
           className="dnsaur-scroll-x flex min-w-0 flex-1 items-stretch max-sm:order-last max-sm:col-span-2 max-sm:h-10 max-sm:border-t max-sm:border-border"
         >
           {groups.map((group) => (
-            <NavGroupMenu key={group.id} group={group} active={group.id === activeGroup?.id} />
+            <NavGroupMenu
+              monitor={monitor}
+              key={group.id}
+              group={group}
+              active={group.id === activeGroup?.id}
+            />
           ))}
         </nav>
 
@@ -118,15 +166,30 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
           <button
             type="button"
             onClick={onOpenCommandPalette}
-            className={cn(CELL, "gap-2 border-l border-l-border", CELL_QUIET)}
+            aria-label={monitor ? "Search " + paletteShortcut() : undefined}
+            className={
+              monitor
+                ? "my-auto flex h-[34px] shrink-0 items-center gap-2 px-3 text-sm text-muted-foreground hover:text-foreground lg:w-[194px] lg:border lg:bg-white dark:lg:bg-card"
+                : cn(CELL, "gap-2 border-l border-l-border", CELL_QUIET)
+            }
           >
-            <span className="max-lg:sr-only">search</span> <Kbd>{paletteShortcut()}</Kbd>
+            {monitor ? (
+              <>
+                <Search size={16} />
+                <span className="max-lg:sr-only">Search</span>
+                <kbd className="ml-auto text-xs max-lg:hidden">{paletteShortcut()}</kbd>
+              </>
+            ) : (
+              <>
+                <span className="max-lg:sr-only">search</span> <Kbd>{paletteShortcut()}</Kbd>
+              </>
+            )}
           </button>
           {/* Global blocking (group 0). */}
-          <PauseControl variant="chrome" />
+          <PauseControl variant={monitor ? "monitor" : "chrome"} />
           {/* Resolver liveness sits next to blocking rather than in row 2: they are
               the shell's two "is this thing working" readouts and read as a pair. */}
-          <StatusCell />
+          <StatusCell monitor={monitor} />
           <RoleChip />
         </div>
       </div>
@@ -137,7 +200,12 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
           does not belong to, and an empty strip would just be a stray
           hairline under the bar. */}
       {activeGroup && (
-        <div className="flex h-10 items-stretch border-b border-border bg-card">
+        <div
+          className={cn(
+            "flex items-stretch border-b border-border bg-card",
+            monitor ? "h-11 pl-3 pr-6" : "h-10",
+          )}
+        >
           <nav
             aria-label={activeGroup.label}
             className="dnsaur-scroll-x flex min-w-0 items-stretch"
@@ -147,32 +215,18 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
                 key={item.to}
                 to={item.to}
                 end={item.end}
-                className={cn(CELL, CELL_QUIET, isNavItemActive(pathname, item) && CELL_ACTIVE)}
+                className={cn(
+                  monitor ? MONITOR_TAB : CELL,
+                  CELL_QUIET,
+                  isNavItemActive(pathname, item) && CELL_ACTIVE,
+                )}
               >
                 {item.label}
               </NavLink>
             ))}
           </nav>
 
-          {onDashboard && (
-            <div className="ml-auto flex shrink-0 items-stretch">
-              <WindowCells />
-              {/* Row 2's filled cell, and the dashboard's one call to action:
-                the numbers above are a summary, the log is where you
-                actually go to look. */}
-              <NavLink
-                to="/queries"
-                className={cn(
-                  CELL,
-                  "border-l border-l-border bg-primary font-semibold text-primary-foreground",
-                  "hover:bg-primary/90",
-                )}
-              >
-                View query log <span aria-hidden="true">→</span>
-              </NavLink>
-            </div>
-          )}
-
+          {onDashboard && <WindowCells />}
           {onQueryLog && <QueryLogCells />}
 
           {onFilterLists && <FilterListsCell />}
@@ -225,27 +279,42 @@ function peerHost(peer: string): string {
 }
 
 /**
- * The query log's row-2 cells: one readout of what the table is doing, and the
- * filled cell that changes it.
+ * Share the live state and action between phone and desktop.
  */
-function QueryLogCells() {
-  const { paused, setPaused, filtered, streamState, reconnect } = useLiveTailStatus();
+function QueryLogCells({ phone = false }: { phone?: boolean }) {
+  const { paused, setPaused, filtered, streamState, reconnect, clearFilters } = useLiveTailStatus();
   const failed = !filtered && !paused && streamState === "failed";
-
+  const { tone, label } = tailMode(filtered, paused, streamState);
+  const action = filtered ? "Go live" : failed ? "Reconnect" : paused ? "Resume" : "Pause";
+  const Icon = failed ? RefreshCw : filtered || paused ? Play : Pause;
+  function toggle() {
+    if (failed) return reconnect();
+    if (filtered) clearFilters?.();
+    setPaused(!filtered && !paused);
+  }
   return (
-    <div className="ml-auto flex shrink-0 items-stretch">
-      <TailModeCell filtered={filtered} paused={paused} streamState={streamState} />
-      {/* Only offered when there is something to retry. */}
-      {failed && (
-        <button
-          type="button"
-          onClick={reconnect}
-          className={cn(CELL, "border-l border-l-border", CELL_QUIET)}
-        >
-          Reconnect
-        </button>
+    <div className="ml-auto flex items-center gap-4 text-sm font-medium">
+      {!phone && (
+        <output aria-label="Query log" className="flex items-center gap-2">
+          <span aria-hidden className={cn("size-2", tone)} />
+          {label}
+        </output>
       )}
-      <TailToggleCell paused={paused} onToggle={setPaused} />
+      <button
+        type="button"
+        aria-label={phone ? label + ", " + action : action}
+        onClick={toggle}
+        className="flex h-11 items-center gap-2 px-3 text-primary hover:bg-accent sm:h-8 sm:border sm:bg-background"
+      >
+        {phone && (
+          <>
+            {!filtered && !paused && !failed && <span aria-hidden className={cn("size-2", tone)} />}
+            {filtered || failed || paused ? action : label}
+          </>
+        )}
+        <Icon size={16} />
+        {!phone && action}
+      </button>
     </div>
   );
 }
@@ -336,99 +405,58 @@ function ClassesCell() {
   );
 }
 
-function TailModeCell({
-  filtered,
-  paused,
-  streamState,
-}: {
-  filtered: boolean;
-  paused: boolean;
-  streamState: SseState;
-}) {
-  const { tone, label } = tailMode(filtered, paused, streamState);
-
-  return (
-    <output
-      aria-label="Query log"
-      className={cn(CELL, "gap-2 border-l border-l-border text-muted-foreground")}
-    >
-      <span aria-hidden="true" className={cn("size-1.5 shrink-0", tone)} />
-      {label}
-    </output>
-  );
-}
-
 function tailMode(
   filtered: boolean,
   paused: boolean,
   streamState: SseState,
 ): { tone: string; label: string } {
-  if (filtered) return { tone: "bg-muted-foreground", label: "Filtered · paged" };
+  if (filtered) return { tone: "bg-muted-foreground", label: "History" };
   if (paused) return { tone: "bg-muted-foreground", label: "Paused" };
   if (streamState === "failed") return { tone: "bg-destructive", label: "Disconnected" };
-  if (streamState === "open") return { tone: "bg-primary", label: "Live tail" };
+  if (streamState === "open") return { tone: "bg-success", label: "Live" };
   return { tone: "bg-warn", label: "Reconnecting…" };
 }
 
-/**
- * Row 2's filled cell on this screen, and the one control the query log is actually
- * about.
- */
-function TailToggleCell({
-  paused,
-  onToggle,
-}: {
-  paused: boolean;
-  onToggle: (next: boolean) => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={() => onToggle(!paused)}
-      className={cn(
-        CELL,
-        "border-l border-l-border font-semibold",
-        paused
-          ? // Not `text-primary-foreground`: white on solid --warning is
-            // 4.10:1 in light and 2.18:1 in dark, both under AA.
-            // --warning-solid-foreground is the near-black that clears it
-            // in both (see styles/dnsaur-theme.css).
-            "bg-warn text-warning-solid-foreground hover:bg-warn/90"
-          : "bg-primary text-primary-foreground hover:bg-primary/90",
-      )}
-    >
-      {paused ? "Resume tail" : "Pause tail"}
-    </button>
-  );
-}
-
-function WindowCells() {
+function WindowCells({ phone = false }: { phone?: boolean }) {
   const [params, setParams] = useSearchParams();
   const active = parseWindow(params.get(WINDOW_PARAM));
-
+  function change(value: string) {
+    const next = new URLSearchParams(params);
+    next.set(WINDOW_PARAM, value);
+    setParams(next, { replace: true });
+  }
+  if (phone)
+    return (
+      <label className="relative ml-auto flex h-11 items-center gap-2 pr-3 text-sm font-medium text-primary focus-within:outline">
+        {WINDOWS.find((w) => w.value === active)?.label}
+        <ChevronDown size={14} />
+        <select
+          aria-label="Time window"
+          className="absolute inset-0 w-full opacity-0"
+          value={active}
+          onChange={(e) => change(e.target.value)}
+        >
+          {WINDOWS.map((w) => (
+            <option key={w.value} value={w.value}>
+              {w.label}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
   return (
-    // A real <fieldset> rather than role="group": same grouping semantics, one fewer
-    // ARIA attribute.
-    <fieldset aria-label="Time window" className="flex min-w-0 items-stretch">
+    <fieldset
+      aria-label="Time window"
+      className="my-auto ml-auto flex h-8 border bg-background text-sm font-medium"
+    >
       {WINDOWS.map((w) => (
         <button
           key={w.value}
           type="button"
-          // The cell shows "24h"; the accessible name says "Last 24 hours",
-          // because "24h" read aloud on its own says nothing about what it
-          // does to the page.
           aria-label={w.label}
           aria-pressed={w.value === active}
-          onClick={() => {
-            const next = new URLSearchParams(params);
-            next.set(WINDOW_PARAM, w.value);
-            setParams(next, { replace: true });
-          }}
-          className={cn(
-            CELL,
-            "border-l border-l-border",
-            w.value === active ? CELL_ACTIVE : CELL_QUIET,
-          )}
+          onClick={() => change(w.value)}
+          className="w-14 hover:bg-accent aria-pressed:bg-primary aria-pressed:text-primary-foreground"
         >
           {w.short}
         </button>
@@ -437,7 +465,163 @@ function WindowCells() {
   );
 }
 
-function NavGroupMenu({ group, active }: { group: NavGroup; active: boolean }) {
+function MonitorPhoneNav({
+  dashboard,
+  groups,
+  onOpenCommandPalette,
+}: TopNavProps & { dashboard: boolean; groups: NavGroup[] }) {
+  const [open, setOpen] = useState(false);
+  const { theme, toggleTheme } = useTheme();
+  const logout = useLogout();
+  const me = useMe();
+  const row = "flex min-h-13 w-full items-center gap-3 px-3 font-medium hover:bg-accent";
+  return (
+    <header data-slot="top-nav" className="shrink-0 bg-background">
+      <div className="flex h-16 items-center gap-1 px-1">
+        <Sheet open={open} onOpenChange={setOpen}>
+          <SheetTrigger
+            aria-label="Open navigation"
+            className="grid size-11 place-items-center text-primary"
+          >
+            <Menu size={21} />
+          </SheetTrigger>
+          <SheetContent
+            side="left"
+            showCloseButton={false}
+            className="gap-0 overflow-y-auto bg-background data-[side=left]:w-full"
+          >
+            <div className="flex min-h-16 items-center gap-2 border-b px-4">
+              <DnsaurLogo size={28} />
+              <SheetTitle className="text-xl font-bold">dnsaur</SheetTitle>
+              <button
+                className="ml-auto flex h-11 items-center gap-2 text-sm"
+                onClick={() => setOpen(false)}
+              >
+                Close <X size={16} />
+              </button>
+            </div>
+            <nav aria-label="Primary" className="flex-1 p-4">
+              <button
+                className="mb-6 flex h-11 w-full items-center gap-2 border bg-white px-3 text-sm text-muted-foreground dark:bg-card"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenCommandPalette();
+                }}
+              >
+                <Search size={16} />
+                Search pages and actions
+              </button>
+              {groups.map((group) => {
+                const links = group.items.map(({ to, label, end, icon: Icon }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    end={end}
+                    onClick={() => setOpen(false)}
+                    className={cn(
+                      row,
+                      "aria-[current=page]:bg-accent aria-[current=page]:font-bold",
+                    )}
+                  >
+                    {({ isActive }) => (
+                      <>
+                        <Icon size={18} />
+                        {label}
+                        {isActive && <Check className="ml-auto" size={16} />}
+                      </>
+                    )}
+                  </NavLink>
+                ));
+                if (group.id === "monitor")
+                  return (
+                    <div key={group.id}>
+                      <p className="mb-2 text-sm text-muted-foreground">{group.label}</p>
+                      {links}
+                    </div>
+                  );
+                if (group.items.length === 1)
+                  return (
+                    <Link
+                      key={group.id}
+                      className={row}
+                      onClick={() => setOpen(false)}
+                      to={group.items[0].to}
+                    >
+                      {group.label}
+                      <ChevronRight className="ml-auto" size={16} />
+                    </Link>
+                  );
+                return (
+                  <details key={group.id} className="group">
+                    <summary className={row}>
+                      {group.label}
+                      <ChevronRight className="ml-auto group-open:rotate-90" size={16} />
+                    </summary>
+                    {links}
+                  </details>
+                );
+              })}
+            </nav>
+            <div className="flex flex-col items-start border-y p-4">
+              <p className="mb-2 text-sm text-muted-foreground">Server</p>
+              <PauseControl variant="monitor" />
+              <StatusCell monitor />
+              <RoleChip />
+            </div>
+            <div className="p-4">
+              <button className={row} onClick={toggleTheme}>
+                <Sun size={18} />
+                Appearance
+                <span className="ml-auto text-sm text-muted-foreground capitalize">{theme}</span>
+              </button>
+              <Link className={row} to="/account" onClick={() => setOpen(false)}>
+                Account{" "}
+                <span className="ml-auto truncate text-sm text-muted-foreground">
+                  {me.data?.displayName} {me.data?.role === "read" && "(Read-only)"}
+                </span>
+                <ChevronRight size={16} />
+              </Link>
+              <button
+                className={row}
+                disabled={logout.isPending}
+                onClick={() =>
+                  logout.mutate(undefined, {
+                    onError: (error) => {
+                      if (!isAlreadyLoggedOut(error)) toast.error("Couldn't sign out — try again");
+                    },
+                  })
+                }
+              >
+                <LogOut size={18} />
+                Log out
+              </button>
+            </div>
+          </SheetContent>
+        </Sheet>
+        <h1 className="text-[22px] font-bold tracking-tight">
+          {dashboard ? "Dashboard" : "Query Log"}
+        </h1>
+        {dashboard ? <WindowCells phone /> : <QueryLogCells phone />}
+      </div>
+      <div className="flex flex-wrap justify-center empty:hidden [&>*]:min-h-11">
+        <PauseControl variant="warning" />
+        <StatusCell monitor warningsOnly />
+      </div>
+    </header>
+  );
+}
+
+const MONITOR_TAB =
+  "flex shrink-0 items-center border-b-2 border-b-transparent px-1.5 text-[15px] md:px-2 font-medium lg:px-4";
+function NavGroupMenu({
+  group,
+  active,
+  monitor,
+}: {
+  group: NavGroup;
+  active: boolean;
+  monitor: boolean;
+}) {
   const { pathname } = useLocation();
   const isSystem = group.id === "system";
 
@@ -451,8 +635,9 @@ function NavGroupMenu({ group, active }: { group: NavGroup; active: boolean }) {
       <DropdownMenuTrigger
         data-active={active}
         className={cn(
-          CELL,
-          "border-r border-r-border max-sm:flex-1 max-sm:justify-center max-sm:px-2",
+          monitor
+            ? MONITOR_TAB
+            : cn(CELL, "border-r border-r-border max-sm:flex-1 max-sm:justify-center max-sm:px-2"),
           CELL_QUIET,
           active && CELL_ACTIVE,
         )}
@@ -544,11 +729,17 @@ function LogOutItem() {
 }
 
 /** Group active server warnings behind a single status indicator. */
-function StatusCell() {
+function StatusCell({
+  monitor = false,
+  warningsOnly = false,
+}: {
+  monitor?: boolean;
+  warningsOnly?: boolean;
+}) {
   const health = useHealth();
   const { facts, markSeen } = useStatusFacts();
   const [open, setOpen] = useState(false);
-  const phone = useIsPhone();
+  const phone = useMediaQuery(PHONE);
 
   function onOpenChange(next: boolean) {
     setOpen(next);
@@ -559,7 +750,7 @@ function StatusCell() {
   if (facts.length === 0) {
     // Close the panel when its last warning clears.
     if (open) onOpenChange(false);
-    return <ResolverReadout />;
+    return warningsOnly && !health.isError ? null : <ResolverReadout monitor={monitor} />;
   }
 
   const issues = `${facts.length} ${facts.length === 1 ? "issue" : "issues"}`;
@@ -760,25 +951,8 @@ function reorder(
   return new Map([...kept, ...arrived.map((fact) => [fact.id, next++] as const)]);
 }
 
-/** The boards' phone breakpoint, which is also Tailwind's `sm`. */
-const PHONE = "(max-width: 640px)";
-
-function subscribePhone(onChange: () => void): () => void {
-  const query = window.matchMedia(PHONE);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-}
-
-function isPhone(): boolean {
-  return window.matchMedia(PHONE).matches;
-}
-
-function useIsPhone(): boolean {
-  return useSyncExternalStore(subscribePhone, isPhone);
-}
-
 /** Is the *resolver* answering (GET /health)? */
-function ResolverReadout() {
+function ResolverReadout({ monitor = false }: { monitor?: boolean }) {
   const health = useHealth();
   const label = health.isPending ? "Checking DNS…" : health.isError ? "DNS down" : "DNS OK";
 
@@ -790,8 +964,9 @@ function ResolverReadout() {
       // and no second fact in a label the eye skims for one word.
       title={health.data ? `dnsaur ${health.data.version}` : undefined}
       className={cn(
-        CELL,
-        "gap-2 border-l border-l-border text-xs font-medium tracking-wider",
+        monitor
+          ? "flex shrink-0 items-center gap-2 px-3 text-sm font-medium max-sm:min-h-11 max-sm:text-base"
+          : cn(CELL, "gap-2 border-l border-l-border text-xs font-medium tracking-wider"),
         health.isError
           ? "text-destructive"
           : health.isPending
@@ -800,7 +975,13 @@ function ResolverReadout() {
       )}
     >
       {/* The boards' 7px square. */}
-      <span aria-hidden className="size-[7px] shrink-0 bg-current" />
+      <span
+        aria-hidden
+        className={cn(
+          "size-[7px] shrink-0",
+          monitor && health.data && !health.isError ? "bg-success" : "bg-current",
+        )}
+      />
       <span className="sr-only">Resolver: </span>
       {label}
     </output>

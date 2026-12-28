@@ -15,7 +15,7 @@ export function AppShell() {
   const { pathname } = useLocation();
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-background">
+    <div className="flex h-dvh flex-col overflow-hidden bg-background">
       <TopNav onOpenCommandPalette={() => setPaletteOpen(true)} />
       {/* Present server-wide status in the shell. */}
       <StatusAnnouncer />

@@ -150,12 +150,9 @@ function liveRow(domain: string): HTMLElement {
 
 // --- 1. stat strip -----------------------------------------------------------
 
-/** The StatCard whose title reads `title`, as its outermost Card element. */
-function statCard(title: string): HTMLElement {
+function metric(title: string) {
   const strip = screen.getByRole("region", { name: /^query stats/i });
-  const card = within(strip).getByText(title).closest('[data-slot="card"]');
-  if (!card) throw new Error(`no stat card titled ${title}`);
-  return card as HTMLElement;
+  return within(strip).getByText(title, { selector: "dt" }).nextElementSibling!;
 }
 
 test("the stat strip shows total, blocked %, cache hit rate and client IPs", async () => {
@@ -168,33 +165,26 @@ test("the stat strip shows total, blocked %, cache hit rate and client IPs", asy
 
   // Each number is inside the card that names it, not merely somewhere on
   // the page — the four are otherwise indistinguishable.
-  expect(statCard("Queries")).toHaveTextContent("1,000");
-  expect(statCard("Blocked")).toHaveTextContent("25%");
-  expect(statCard("Cached")).toHaveTextContent("40%");
-  expect(statCard("Client IPs seen")).toHaveTextContent("12");
+  expect(metric("Queries")).toHaveTextContent("1,000");
+  expect(metric("Blocked")).toHaveTextContent("25%");
+  expect(metric("Cached + stale")).toHaveTextContent("40%");
+  expect(metric("Client IPs")).toHaveTextContent("12");
 });
 
 test("the percentages include the blocked and cached query counts", async () => {
   renderWithProviders(<Dashboard />);
 
   await screen.findByText("1,000");
-  expect(statCard("Blocked")).toHaveTextContent("250 blocked");
-  expect(statCard("Cached")).toHaveTextContent("400 cached + stale");
+  expect(metric("Blocked")).toHaveTextContent("(250)");
+  expect(metric("Cached + stale")).toHaveTextContent("(400)");
 });
 
 // rnui's StatCard is built on Card, and Card brings a card's chrome.
-test("the stat cells keep the grid's hairlines and none of Card's own chrome", async () => {
+test("the strip groups each metric with its label", async () => {
   renderWithProviders(<Dashboard />);
   await screen.findByText("1,000");
-
-  for (const title of ["Queries", "Blocked", "Cached", "Client IPs seen"]) {
-    const cell = statCard(title);
-    expect(cell.className).toContain("ring-0");
-    expect(cell.className).toContain("bg-transparent");
-    // The divider between cells is the thing the strip actually is.
-    expect(cell.className).toContain("border-r");
-    expect(cell.className).toContain("last:border-r-0");
-  }
+  for (const title of ["Queries", "Blocked", "Cached + stale", "Client IPs"])
+    expect(metric(title).tagName).toBe("DD");
 });
 
 test("percentages divide by the reported total, never by a derived remainder", async () => {
@@ -220,11 +210,14 @@ test("an all-zero window renders em dashes, never NaN", async () => {
 
   renderWithProviders(<Dashboard />);
 
-  await screen.findByText(/no query activity yet/i);
+  await screen.findByText(/no queries in the last 24 hours/i);
   expect(screen.getAllByText("—")).toHaveLength(2); // blocked % and cache hit rate
   expect(document.body.textContent).not.toMatch(/NaN/);
-  expect(screen.getByText(/nothing blocked in this window yet/i)).toBeInTheDocument();
-  expect(screen.getByText(/no clients have queried in this window yet/i)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Show last 7 days" })).toHaveAttribute(
+    "href",
+    "/?window=7d",
+  );
+  expect(screen.queryByText("Top client IPs")).not.toBeInTheDocument();
 });
 
 // --- 2. the window, which now lives in the URL -------------------------------
@@ -398,11 +391,11 @@ test("a same-day window keeps the clock-only label", async () => {
   for (const label of categories()) expect(label).not.toContain(month);
 });
 
-test("the timeline shows its update interval and all three legend entries", async () => {
+test("the timeline shows all three legend entries", async () => {
   renderWithProviders(<Dashboard />);
   await screen.findByTestId("timeline-chart");
 
-  expect(screen.getByText("Statistics update every minute.")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Query volume" })).toBeVisible();
   expect(screen.queryByText(/15-min/i)).not.toBeInTheDocument();
 
   const header = screen.getByText("Query volume").closest("div");
@@ -513,7 +506,10 @@ test("live rows render from the shared tail, newest first, capped at twelve", as
     Array.from({ length: 20 }, (_, i) => entry({ id: i + 1, q_name: `host${i + 1}.example` })),
   );
 
-  const rows = screen.getAllByRole("row").filter((r) => r.className.includes("group/row"));
+  const live = within(screen.getByRole("region", { name: "Live queries" }));
+  expect(live.getAllByRole("row").slice(1)).toHaveLength(6);
+  await userEvent.setup().click(live.getByRole("button", { name: "Show more" }));
+  const rows = live.getAllByRole("row").slice(1);
   expect(rows).toHaveLength(12);
   // Newest first: host20 is on screen, host1 (13 arrivals older) is not.
   expect(screen.getByText("host20.example")).toBeInTheDocument();
@@ -535,7 +531,7 @@ test("the live queries header shows the active stream", async () => {
   expect(dot).toHaveAttribute("data-state", "active");
 });
 
-test("the table carries all eight columns, in the design's order", async () => {
+test("the table combines client identity and keeps row actions visible", async () => {
   renderWithProviders(<Dashboard />);
   await emitAll(await firstSource(), [entry({ id: 1, q_name: "one.example" })]);
 
@@ -543,11 +539,10 @@ test("the table carries all eight columns, in the design's order", async () => {
     "Time",
     "Domain",
     "Type",
-    "Client IP",
-    "Hostname",
+    "Client",
     "Decision",
-    "Upstream",
     "ms",
+    "Actions",
   ]);
 });
 
@@ -568,9 +563,9 @@ test("each row shows time, domain, type, client, decision, upstream and duration
 
   const row = liveRow("one.example");
   expect(within(row).getByText("AAAA")).toBeInTheDocument();
-  expect(within(row).getByText("10.0.0.4")).toBeInTheDocument();
+  expect(within(row).getByTitle("10.0.0.4")).toBeInTheDocument();
   expect(within(row).getByText("cached")).toBeInTheDocument();
-  expect(within(row).getByText("9.9.9.9")).toBeInTheDocument();
+  expect(within(row).getByTitle("9.9.9.9")).toBeInTheDocument();
   // The column is headed MS, so the unit is in the header and not repeated
   // on every one of twelve rows.
   expect(within(row).getByText("3")).toBeInTheDocument();
@@ -587,7 +582,7 @@ test("a sub-millisecond answer reads <1, never 0", async () => {
   expect(within(row).queryByText("0")).not.toBeInTheDocument();
 });
 
-test("HOSTNAME resolves through the client registry, and shows an em dash when it can't", async () => {
+test("Client prefers a hostname and falls back to the logged IP", async () => {
   server.use(
     http.get("/api/v1/clients", () =>
       HttpResponse.json([{ id: 7, name: "Laptop", matcher: "192.168.1.10", group_id: 1 }]),
@@ -605,13 +600,13 @@ test("HOSTNAME resolves through the client registry, and shows an em dash when i
   ]);
 
   expect(within(liveRow("known.example")).getByText("Laptop")).toBeInTheDocument();
-  expect(within(liveRow("unknown.example")).getByText("—")).toBeInTheDocument();
-  expect(within(liveRow("stale-id.example")).getByText("—")).toBeInTheDocument();
+  expect(within(liveRow("unknown.example")).getByText("192.168.11.63")).toBeInTheDocument();
+  expect(within(liveRow("stale-id.example")).getByText("192.168.1.99")).toBeInTheDocument();
   // Never the address as a stand-in for a name.
   expect(within(liveRow("unknown.example")).getAllByText("192.168.11.63")).toHaveLength(1);
 });
 
-test("a client with no name still renders an em dash, not an empty cell", async () => {
+test("a client with no name renders its IP", async () => {
   server.use(
     http.get("/api/v1/clients", () =>
       HttpResponse.json([{ id: 7, name: "", matcher: "192.168.1.10", group_id: 1 }]),
@@ -624,7 +619,7 @@ test("a client with no name still renders an em dash, not an empty cell", async 
     entry({ id: 0, q_name: "nameless.example", client_ip: "192.168.1.10", client_id: 7 }),
   ]);
 
-  expect(within(liveRow("nameless.example")).getByText("—")).toBeInTheDocument();
+  expect(within(liveRow("nameless.example")).getByText("192.168.1.10")).toBeInTheDocument();
 });
 
 // The rail labels a top client by its registry name where one exists; an
@@ -656,8 +651,8 @@ test("each decision gets its own tone, and blocked/error are the loud ones", asy
   ]);
 
   const toneOf = (decision: string) =>
-    screen.getByText(decision, { selector: "td" }).className ?? "";
-  expect(toneOf("blocked")).toContain("text-destructive");
+    screen.getByText(decision, { selector: "td span" }).className ?? "";
+  expect(toneOf("blocked")).toContain("font-bold text-primary");
   expect(toneOf("error")).toContain("text-destructive");
   expect(toneOf("stale")).toContain("text-warn");
   expect(toneOf("cached")).toContain("text-muted-foreground");
@@ -785,14 +780,11 @@ test("the rail asks for six blocked domains and five clients, and bars them prop
   // The bar is a share of the panel's own largest value, not of any total.
   const top = screen.getByText("ads.example").closest("li")!;
   const second = screen.getByText("telemetry.example").closest("li")!;
-  expect(top.querySelector("[aria-hidden]")).toHaveStyle({ width: "100%" });
-  expect(second.querySelector("[aria-hidden]")).toHaveStyle({ width: "25%" });
+  expect(top.querySelector("[aria-hidden] > span")).toHaveStyle({ width: "100%" });
+  expect(second.querySelector("[aria-hidden] > span")).toHaveStyle({ width: "25%" });
 
-  // Blocked counts carry the design's blocked tint; client counts don't.
-  expect(within(top).getByText("200").className).toContain("text-chart-blocked");
-  expect(
-    within(screen.getByText("192.168.1.24").closest("li")!).getByText("10").className,
-  ).not.toContain("text-chart-blocked");
+  expect(within(top).getByText("200")).toBeVisible();
+  expect(screen.getByText("192.168.1.24").closest("li")).toHaveTextContent("10");
 });
 
 test("a top client resolves to its name only on an exact-IP matcher", async () => {
@@ -832,25 +824,18 @@ test("only the blocked panel has a decision filter", async () => {
   renderWithProviders(<Dashboard />);
   await screen.findByText("ads.tracker.example");
 
-  const blocked = screen.getByRole("region", { name: "Top blocked" });
-  expect(within(blocked).getByText("blocked only")).toBeInTheDocument();
-
-  // "Client IPs", not "Clients": the metric groups by address, so one
-  // registered device with two addresses is two rows.
+  const blocked = screen.getByRole("region", { name: "Top blocked domains" });
+  expect(within(blocked).getByRole("link")).toHaveAttribute("href", "/queries?decision=blocked");
   const clients = screen.getByRole("region", { name: "Top client IPs" });
-  expect(within(clients).queryByText("blocked only")).not.toBeInTheDocument();
+  expect(within(clients).getByRole("link")).toHaveAttribute("href", "/filtering/clients");
 });
 
-test("the magnitude fills are the accent wash, not a solid bar", async () => {
-  renderWithProviders(<Dashboard />);
-  const top = (await screen.findByText("ads.tracker.example")).closest("li")!;
+async function openActions(row: HTMLElement) {
+  await userEvent.setup().click(within(row).getByRole("button", { name: /Actions for/ }));
+  return within(await screen.findByRole("dialog"));
+}
 
-  expect(top.querySelector("[aria-hidden]")!.className).toContain("bg-accent/50");
-});
-
-// --- 6. quick block / allow --------------------------------------------------
-
-test("a live row reveals Block on hover and posts the rule", async () => {
+test("a live row opens the group and domain controls and posts the rule", async () => {
   const user = userEvent.setup();
   let body: unknown;
   server.use(
@@ -866,10 +851,11 @@ test("a live row reveals Block on hover and posts the rule", async () => {
   await emitAll(source, [entry({ id: 1, q_name: "tracker.example" })]);
 
   const row = liveRow("tracker.example");
-  await user.click(within(row).getByRole("button", { name: "Block" }));
+  const actions = await openActions(row);
+  await user.click(actions.getByRole("button", { name: "Block domain" }));
 
   await waitFor(() => expect(body).toEqual({ action: "block", pattern: "tracker.example" }));
-  expect(await within(row).findByText("Blocked")).toBeInTheDocument();
+  expect(await actions.findByText("Blocked")).toBeInTheDocument();
   expect(successSpy).toHaveBeenCalledWith("Blocked tracker.example");
 });
 
@@ -881,8 +867,9 @@ test("an already-blocked live row offers Allow instead", async () => {
   await emitAll(source, [entry({ id: 1, q_name: "ads.example", decision: "blocked" })]);
 
   const row = liveRow("ads.example");
-  expect(within(row).getByRole("button", { name: "Allow" })).toBeInTheDocument();
-  expect(within(row).queryByRole("button", { name: "Block" })).not.toBeInTheDocument();
+  const actions = await openActions(row);
+  expect(actions.getByRole("button", { name: "Allow domain" })).toBeInTheDocument();
+  expect(actions.queryByRole("button", { name: "Block domain" })).not.toBeInTheDocument();
 });
 
 test("a top-blocked row reveals Allow and posts the rule", async () => {
@@ -898,10 +885,11 @@ test("a top-blocked row reveals Allow and posts the rule", async () => {
 
   renderWithProviders(<Dashboard />);
   const row = (await screen.findByText("ads.tracker.example")).closest("li")!;
-  await user.click(within(row).getByRole("button", { name: "Allow" }));
+  const actions = await openActions(row);
+  await user.click(actions.getByRole("button", { name: "Allow domain" }));
 
   await waitFor(() => expect(body).toEqual({ action: "allow", pattern: "ads.tracker.example" }));
-  expect(await within(row).findByText("Allowed")).toBeInTheDocument();
+  expect(await actions.findByText("Allowed")).toBeInTheDocument();
   expect(successSpy).toHaveBeenCalledWith("Allowed ads.tracker.example");
 });
 
@@ -918,12 +906,15 @@ test("the confirmation names the action that was taken, wherever the domain appe
 
   const live = screen.getByRole("region", { name: "Live queries" });
   const row = (await within(live).findByText("ads.tracker.example")).closest("tr")!;
-  await user.click(within(row).getByRole("button", { name: "Block" }));
+  const actions = await openActions(row);
+  await user.click(actions.getByRole("button", { name: "Block domain" }));
 
-  expect(await within(row).findByText("Blocked")).toBeInTheDocument();
-  const rail = screen.getByRole("region", { name: "Top blocked" });
-  expect(within(rail).getByText("Blocked")).toBeInTheDocument();
-  expect(within(rail).queryByText("Allowed")).not.toBeInTheDocument();
+  expect(await actions.findByText("Blocked")).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  const rail = screen.getByRole("region", { name: "Top blocked domains" });
+  const other = await openActions(within(rail).getByText("ads.tracker.example").closest("li")!);
+  expect(other.getByText("Blocked")).toBeVisible();
+  expect(other.queryByText("Allowed")).not.toBeInTheDocument();
 });
 
 test("a failed quick action says so and leaves the action available", async () => {
@@ -937,11 +928,12 @@ test("a failed quick action says so and leaves the action available", async () =
 
   renderWithProviders(<Dashboard />);
   const row = (await screen.findByText("ads.tracker.example")).closest("li")!;
-  await user.click(within(row).getByRole("button", { name: "Allow" }));
+  const actions = await openActions(row);
+  await user.click(actions.getByRole("button", { name: "Allow domain" }));
 
   await waitFor(() => expect(errorSpy).toHaveBeenCalledWith("Couldn't allow ads.tracker.example"));
   // Not stuck showing a false "Allowed".
-  expect(within(row).getByRole("button", { name: "Allow" })).toBeInTheDocument();
+  expect(actions.getByRole("button", { name: "Allow domain" })).toBeInTheDocument();
 });
 
 // The rail aggregates across every client, so there is nothing to resolve a group
@@ -969,7 +961,8 @@ test("with several groups the quick rule targets the chosen one, not always grou
   await user.click(await screen.findByRole("option", { name: "kids" }));
 
   const row = (await screen.findByText("ads.tracker.example")).closest("li")!;
-  await user.click(within(row).getByRole("button", { name: "Allow" }));
+  const actions = await openActions(row);
+  await user.click(actions.getByRole("button", { name: "Allow domain" }));
 
   await waitFor(() => expect(posted).toHaveLength(1));
   expect(posted[0]).toEqual({
@@ -979,11 +972,13 @@ test("with several groups the quick rule targets the chosen one, not always grou
   expect(successSpy).toHaveBeenCalledWith("Allowed ads.tracker.example in kids");
 });
 
-test("a single-group instance shows no group picker", async () => {
+test("a single-group instance still identifies the rule scope", async () => {
   renderWithProviders(<Dashboard />);
 
   await screen.findByText("ads.tracker.example");
-  expect(screen.queryByRole("combobox", { name: /rule group/i })).not.toBeInTheDocument();
+  expect(await screen.findByRole("combobox", { name: /rule group/i })).toHaveTextContent(
+    /default/i,
+  );
 });
 
 // Without the group list there is no picker and the target collapses to
@@ -1002,10 +997,11 @@ test("quick actions are disabled while the group list is unavailable", async () 
 
   renderWithProviders(<Dashboard />);
   const row = (await screen.findByText("ads.tracker.example")).closest("li")!;
-  const allow = within(row).getByRole("button", { name: "Allow" });
+  const actions = await openActions(row);
+  const allow = actions.getByRole("button", { name: "Allow domain" });
 
   await waitFor(() => expect(allow).toBeDisabled());
-  expect(allow).toHaveAttribute("title", expect.stringContaining("groups"));
+  expect(actions.getByText(/groups/i)).toBeVisible();
 
   await user.click(allow);
   expect(posted).toEqual([]);
@@ -1088,14 +1084,8 @@ test("a first load that fails shows the destructive states, not the empty ones",
   const { queryClient } = renderWithProviders(<Dashboard />);
 
   const settle = { timeout: 10_000 };
-  expect(await screen.findByText(/couldn't load stats/i, undefined, settle)).toBeInTheDocument();
-  expect(
-    await screen.findByText(/couldn't load the timeline/i, undefined, settle),
-  ).toBeInTheDocument();
-  await waitFor(
-    () => expect(screen.getAllByText(/couldn't load this list/i)).toHaveLength(2),
-    settle,
-  );
+  expect(await screen.findByText("Statistics unavailable", undefined, settle)).toBeVisible();
+  expect(screen.getByRole("button", { name: /try again/i })).toBeEnabled();
 
   // With nothing left in flight, "the empty state is absent" is a fact about
   // the settled page rather than about a render that hadn't caught up yet.
@@ -1134,8 +1124,9 @@ test("live rows arriving never re-render the chart", async () => {
   // ...and neither does a page-level state change with nothing to do with the chart.
   const user = userEvent.setup();
   const railRow = screen.getByText("ads.tracker.example").closest("li")!;
-  await user.click(within(railRow).getByRole("button", { name: "Allow" }));
-  expect(await within(railRow).findByText("Allowed")).toBeInTheDocument();
+  const actions = await openActions(railRow);
+  await user.click(actions.getByRole("button", { name: "Allow domain" }));
+  expect(await actions.findByText("Allowed")).toBeInTheDocument();
 
   expect(chartRenders.count).toBe(before);
 });
@@ -1188,11 +1179,11 @@ test("the query volume section reserves its height while loading, when empty, an
   );
 
   // 1. loading — the skeleton is inside the box, not instead of it.
-  expect(plotFrame().className).toContain("h-52");
+  expect(plotFrame().className).toContain("h-[136px]");
 
   // 2. empty — the message is inside the same box.
   await screen.findByText(/no query activity yet/i);
-  expect(plotFrame().className).toContain("h-52");
+  expect(plotFrame().className).toContain("h-[136px]");
   expect(plotFrame()).toContainElement(screen.getByText(/no query activity yet/i));
 
   // 3. populated — so is the chart.
@@ -1201,7 +1192,7 @@ test("the query volume section reserves its height while loading, when empty, an
     await client.invalidateQueries({ queryKey: ["stats", "timeline"] });
   });
   await screen.findByTestId("timeline-chart");
-  expect(plotFrame().className).toContain("h-52");
+  expect(plotFrame().className).toContain("h-[136px]");
   expect(plotFrame()).toContainElement(screen.getByTestId("timeline-chart"));
 });
 
@@ -1214,5 +1205,5 @@ test("an empty rail panel keeps the height its rows would have taken", async () 
   const bodies = [...document.querySelectorAll('[data-slot="rail-body"]')];
   // TOP BLOCKED holds 6 rows, TOP CLIENTS 5 — 32px each, so 48 and 40
   // spacing units. Empty must not collapse either of them.
-  expect(bodies.map((b) => b.className)).toEqual(["min-h-48", "min-h-40"]);
+  expect(bodies.map((b) => b.className)).toEqual(["min-h-36", "min-h-36"]);
 });

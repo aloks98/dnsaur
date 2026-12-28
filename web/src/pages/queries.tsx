@@ -11,10 +11,10 @@ import {
 import { getCoreRowModel, useReactTable, type ColumnDef, type Table } from "@tanstack/react-table";
 import { toast } from "sonner";
 import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-  Badge,
+  Sheet,
+  SheetContent,
+  SheetTitle,
+  SheetTrigger,
   Button,
   cn,
   DataGrid,
@@ -23,18 +23,29 @@ import {
   DataGridTableVirtual,
   DateSelector,
   formatDateValue,
-  Input,
   NativeSelect,
   NativeSelectOption,
   Popover,
   PopoverContent,
   PopoverTrigger,
   Skeleton,
-  type BadgeProps,
   type DateSelectorPeriodType,
   type DateSelectorValue,
 } from "@e412/rnui-react";
-import { useSearchParams } from "react-router";
+import {
+  ArrowLeft,
+  CircleAlert,
+  ArrowUp,
+  Calendar,
+  ChevronRight,
+  Copy,
+  Search,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
+import { PHONE, useMediaQuery } from "../hooks/use-media-query";
+import { CompactQuery, Decision } from "../components/query-row";
+import { Link, useSearchParams } from "react-router";
 import type { Client, List, QueryEntry, Rule } from "../api/types";
 import { StaleDataAlert } from "../components/stale-data-alert";
 import { useClients } from "../hooks/use-clients";
@@ -44,22 +55,9 @@ import { useSharedReadOnly } from "../hooks/use-sync";
 import { useAddRule, useRules, useLists } from "../hooks/use-filters";
 import { useLiveTail, useQuerySearch, type QuerySearchFilter } from "../hooks/use-queries";
 import { useLiveTailPaused, usePublishLiveTailStatus } from "../lib/live-tail";
-import {
-  clockTime,
-  DEFAULT_GROUP_ID,
-  decisionTone,
-  durationLabel,
-  namesByKey,
-  rowKey,
-} from "../lib/query-rows";
+import { clockTime, DEFAULT_GROUP_ID, durationLabel, namesByKey, rowKey } from "../lib/query-rows";
 import { parseUpstreams } from "../lib/upstreams";
 
-/** Dense row: `py-1.5` twice plus a `text-xs` line box plus the hairline. Only
- * an estimate — the virtualizer measures for real once a row is mounted. */
-const ROW_HEIGHT_ESTIMATE = 29;
-
-/** What the log renders where a value genuinely isn't knowable. Never a
- * guess, and never a blank cell that reads as a rendering bug. */
 const UNKNOWN = "—";
 
 /** Show the actual upstream address when the query used one. */
@@ -100,54 +98,19 @@ function clientNameMap(clients: Client[] | undefined): Map<number, string> {
 
 // --- decisions ---------------------------------------------------------------
 
-/** The inspector chip's tone, as an rnui Badge variant. */
-const DECISION_BADGE: Record<string, NonNullable<BadgeProps["variant"]>> = {
-  blocked: "destructive-light",
-  error: "destructive-light",
-  stale: "warning-light",
-  authoritative: "primary-light",
-  cached: "secondary",
-  forwarded: "outline",
-};
-
 /** The decisions the resolver actually writes — the filter's whole vocabulary. */
 const DECISIONS = ["blocked", "forwarded", "cached", "stale", "authoritative", "error"];
 
 /** The record types worth offering as a fixed list. */
 const QUERY_TYPES = ["A", "AAAA", "HTTPS", "PTR", "TXT"];
 
-function decisionBadge(decision: string): NonNullable<BadgeProps["variant"]> {
-  return DECISION_BADGE[decision] ?? "outline";
-}
-
-// --- shared chrome -----------------------------------------------------------
-// The same vocabulary the dashboard uses: hairline-bordered bands, never
-// cards. One rule between bands, one between cells, nothing else.
-
-function SectionTitle({ id, children }: { id?: string; children: ReactNode }) {
-  return (
-    <h2 id={id} className="text-xs tracking-widest uppercase">
-      {children}
-    </h2>
-  );
-}
-
 function Note({ className, children }: { className?: string; children: ReactNode }) {
-  return (
-    <span className={cn("text-xs tracking-widest text-muted-foreground uppercase", className)}>
-      {children}
-    </span>
-  );
+  return <span className={cn("text-[13px] text-muted-foreground", className)}>{children}</span>;
 }
 
-/** Prose (alerts, empty sentences, explanations) is the one thing on this
- * page that isn't mono. */
 function Prose({ className, children }: { className?: string; children: ReactNode }) {
   return <div className={cn("px-4 py-3 font-sans", className)}>{children}</div>;
 }
-
-/** The label beside each filter control. */
-const FILTER_LABEL = "shrink-0 text-xs tracking-widest text-muted-foreground uppercase";
 
 // --- filter state ------------------------------------------------------------
 
@@ -295,14 +258,18 @@ function FilterSelect({
   children: ReactNode;
 }) {
   return (
-    <label className="flex shrink-0 items-center gap-2">
-      <span className={FILTER_LABEL}>{label}</span>
+    <label className="flex min-w-0 flex-col gap-2 text-sm font-medium [&>div]:w-full">
+      <span className="lg:sr-only">{label}</span>
       <NativeSelect
-        size="sm"
+        aria-label={label}
         value={value}
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
-        className={cn("text-xs", className)}
+        className={cn(
+          "h-11 w-full bg-white [&>select]:h-full max-lg:[&>select]:text-base lg:h-9 dark:bg-card",
+          value && "[&>select]:border-success bg-accent dark:bg-accent",
+          className,
+        )}
       >
         {children}
       </NativeSelect>
@@ -322,6 +289,8 @@ const FilterBar = memo(function FilterBar({
   clients,
   clientIpsMasked,
   resetToken,
+  range,
+  clear,
   onChange,
   onTimeRange,
 }: {
@@ -334,52 +303,36 @@ const FilterBar = memo(function FilterBar({
    * its own selection internally — is remounted empty rather than left
    * showing a range the page is no longer filtering on. */
   resetToken: number;
+  range: DateSelectorValue | null;
+  clear: () => void;
   onChange: (patch: Partial<FilterState>) => void;
   onTimeRange: (value: DateSelectorValue) => void;
 }) {
   useRenderCount("filterBar");
 
-  // The picked value, kept here purely to label the trigger.
-  const [range, setRange] = useState<DateSelectorValue | null>(null);
-  const handleRange = useCallback(
-    (next: DateSelectorValue) => {
-      setRange(next);
-      onTimeRange(next);
-    },
-    [onTimeRange],
-  );
-
   const summary = rangeSummary(range);
 
-  return (
-    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
-      <Input
-        aria-label="Search domains"
-        aria-describedby="query-search-hint"
-        value={value.q}
-        placeholder="Search by domain"
-        onChange={(event) => onChange({ q: event.target.value })}
-        className="h-7 min-w-48 flex-1 text-xs md:text-xs"
-      />
-      <span id="query-search-hint" className="sr-only">
-        Search ignores % and _.
-      </span>
-
-      {/* A fixed list, so a fixed control: the vocabulary is the resolver's six, and
-          "allowed" is not one of them (see DECISION_TONE). */}
-      <FilterSelect
-        label="Decision"
-        value={value.decision}
-        onChange={(decision) => onChange({ decision })}
-      >
-        <NativeSelectOption value="">All decisions</NativeSelectOption>
-        {DECISIONS.map((decision) => (
-          <NativeSelectOption key={decision} value={decision}>
-            {decision}
-          </NativeSelectOption>
-        ))}
-      </FilterSelect>
-
+  const phone = useMediaQuery(PHONE);
+  const narrow = useMediaQuery("(max-width: 369px)");
+  const compact = useMediaQuery("(max-width: 1023px)");
+  const [open, setOpen] = useState(false);
+  const count = [value.decision, value.type, value.client, summary].filter(Boolean).length;
+  const decision = (
+    <FilterSelect
+      label="Decision"
+      value={value.decision}
+      onChange={(decision) => onChange({ decision })}
+    >
+      <NativeSelectOption value="">All decisions</NativeSelectOption>
+      {DECISIONS.map((decision) => (
+        <NativeSelectOption key={decision} value={decision}>
+          {decision.charAt(0).toUpperCase() + decision.slice(1)}
+        </NativeSelectOption>
+      ))}
+    </FilterSelect>
+  );
+  const options = (
+    <>
       <FilterSelect label="Type" value={value.type} onChange={(type) => onChange({ type })}>
         <NativeSelectOption value="">All types</NativeSelectOption>
         {QUERY_TYPES.map((type) => (
@@ -394,14 +347,14 @@ const FilterBar = memo(function FilterBar({
         label="Client"
         value={value.client}
         onChange={(client) => onChange({ client })}
-        className="max-w-56"
+        className="lg:max-w-40 xl:max-w-56"
         disabled={clientIpsMasked}
       >
         {clientIpsMasked ? (
           <NativeSelectOption value="">Client IPs masked</NativeSelectOption>
         ) : (
           <>
-            <NativeSelectOption value="">Any client IP</NativeSelectOption>
+            <NativeSelectOption value="">All client IPs</NativeSelectOption>
             {clients.map((client) => (
               <NativeSelectOption key={client.ip} value={client.ip}>
                 {client.ip} {client.name}
@@ -410,31 +363,116 @@ const FilterBar = memo(function FilterBar({
           </>
         )}
       </FilterSelect>
-
-      {/* The two `datetime-local` boxes this replaced were ~170px each and still
-          couldn't express "everything before Tuesday". */}
-      <Popover>
-        <PopoverTrigger render={<Button type="button" size="sm" variant="outline" />}>
-          Time range
-          {summary !== "" && <span className="text-muted-foreground">· {summary}</span>}
-        </PopoverTrigger>
-        <PopoverContent align="end" className="w-auto">
-          <DateSelector
-            key={resetToken}
-            label="Time range"
-            periodTypes={RANGE_PERIODS}
-            defaultPeriodType="day"
-            defaultFilterType="is"
-            minYear={THIS_YEAR - 1}
-            maxYear={THIS_YEAR}
-            showTwoMonths={false}
-            dayDateFormat={DAY_FORMAT}
-            inputHint={DAY_HINT}
-            onChange={handleRange}
-            className="sm:w-80"
-          />
-        </PopoverContent>
-      </Popover>
+    </>
+  );
+  const dates = (
+    <DateSelector
+      key={resetToken}
+      label={compact ? "" : "Time range"}
+      value={range ?? undefined}
+      periodTypes={RANGE_PERIODS}
+      defaultPeriodType="day"
+      defaultFilterType="is"
+      minYear={THIS_YEAR - 1}
+      maxYear={THIS_YEAR}
+      showTwoMonths={false}
+      dayDateFormat={DAY_FORMAT}
+      inputHint={DAY_HINT}
+      onChange={onTimeRange}
+      className="w-full lg:w-80"
+    />
+  );
+  return (
+    <div className="flex min-w-0 items-center px-4 pb-3.5 sm:min-h-16 sm:gap-3 sm:border-b sm:px-6 sm:py-3">
+      <div className="flex h-11 min-w-0 flex-1 items-center gap-2 border bg-white px-3 focus-within:border-primary sm:h-9 dark:bg-card">
+        <Search size={16} className="shrink-0 text-muted-foreground" />
+        <input
+          type="search"
+          aria-label="Search domains"
+          aria-describedby="query-search-hint"
+          value={value.q}
+          placeholder={narrow ? "Domain" : "Search by domain"}
+          onChange={(event) => onChange({ q: event.target.value })}
+          className="h-full min-w-0 flex-1 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
+        />
+        <span id="query-search-hint" className="sr-only">
+          Search ignores % and _.
+        </span>
+      </div>
+      {!phone && <div className="w-36 lg:w-40 [&_span:first-child]:sr-only">{decision}</div>}
+      {compact ? (
+        <Sheet open={open} onOpenChange={setOpen}>
+          <SheetTrigger
+            data-active={count > 0}
+            className="data-[active=true]:text-primary relative flex h-11 shrink-0 items-center justify-center gap-2 border bg-white px-4 text-sm font-medium max-sm:-ml-px max-sm:w-[36%] max-sm:border-l-0 max-sm:px-1 sm:h-9 dark:bg-card"
+          >
+            <span aria-hidden className="absolute left-0 h-5 border-l sm:hidden" />
+            <SlidersHorizontal size={16} />
+            Filters{count > 0 && " (" + count + ")"}
+          </SheetTrigger>
+          <SheetContent
+            side="right"
+            showCloseButton={false}
+            className="gap-0 bg-background data-[side=right]:w-full"
+          >
+            <div className="flex min-h-16 items-center justify-between px-4">
+              <SheetTitle className="text-[22px] font-bold tracking-tight">
+                Filter queries
+              </SheetTitle>
+              <button
+                className="flex h-11 items-center gap-2 text-sm"
+                onClick={() => setOpen(false)}
+              >
+                Close <X size={16} />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5 max-[360px]:px-3">
+              {decision}
+              {options}
+              <div className="space-y-2">
+                <p className="text-sm font-medium">Time range</p>
+                {dates}
+                <Note>Dates use your device’s time zone.</Note>
+              </div>
+            </div>
+            <div className="grid grid-cols-[2fr_3fr] gap-3 border-t p-5">
+              <Button variant="outline" className="h-11" onClick={clear}>
+                Clear filters
+              </Button>
+              <Button className="h-11" onClick={() => setOpen(false)}>
+                Show results
+              </Button>
+            </div>
+          </SheetContent>
+        </Sheet>
+      ) : (
+        <>
+          {options}
+          <Popover>
+            <PopoverTrigger
+              render={
+                <Button
+                  className="h-9 w-44 justify-start bg-white dark:bg-card"
+                  variant="outline"
+                />
+              }
+            >
+              <Calendar size={16} />
+              <span className="truncate" title={summary || undefined}>
+                {summary || "Time range"}
+              </span>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-auto">
+              {dates}
+            </PopoverContent>
+          </Popover>
+          {(count > 0 || value.q) && (
+            <Button variant="ghost" onClick={clear}>
+              Clear filters
+            </Button>
+          )}
+        </>
+      )}
     </div>
   );
 });
@@ -459,12 +497,13 @@ const QUERY_COLUMNS: ColumnDef<QueryEntry>[] = [
   {
     accessorKey: "at",
     header: "Time",
-    size: 104,
+    size: 96,
     meta: {
-      headerClassName: "px-4",
+      headerClassName: "pl-4",
       // `relative` so the selection marker can hang off the row's leading
       // edge without a spacer column to live in.
-      cellClassName: "relative px-4 whitespace-nowrap text-muted-foreground tabular-nums",
+      cellClassName:
+        "relative pl-4 pr-1 font-mono whitespace-nowrap text-muted-foreground tabular-nums",
     },
     cell: ({ row, table }) => {
       const selected = rowKey(row.original) === tableMeta(table).selectedKey;
@@ -488,8 +527,8 @@ const QUERY_COLUMNS: ColumnDef<QueryEntry>[] = [
   {
     accessorKey: "q_name",
     header: "Domain",
-    size: 208,
-    meta: { headerClassName: "px-4", cellClassName: "px-4" },
+    size: 184,
+    meta: { headerClassName: "px-2", cellClassName: "px-2" },
     cell: ({ row, table }) => {
       const entry = row.original;
       // A request without a question has no q_name.
@@ -507,7 +546,7 @@ const QUERY_COLUMNS: ColumnDef<QueryEntry>[] = [
           title={entry.q_name}
           onClick={() => tableMeta(table).onSelect(entry)}
           className={cn(
-            "block w-full truncate text-left transition-colors hover:text-primary",
+            "block w-full truncate font-mono text-left transition-colors hover:text-primary",
             "outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
           )}
         >
@@ -519,39 +558,40 @@ const QUERY_COLUMNS: ColumnDef<QueryEntry>[] = [
   {
     accessorKey: "q_type",
     header: "Type",
-    size: 56,
-    meta: { headerClassName: "px-4", cellClassName: "px-4 text-muted-foreground" },
+    size: 64,
+    meta: { headerClassName: "px-2", cellClassName: "px-2 font-mono text-muted-foreground" },
     cell: ({ row }) => row.original.q_type,
   },
   {
     accessorKey: "client_ip",
     header: "Client IP",
-    size: 120,
-    meta: { headerClassName: "px-4", cellClassName: "truncate px-4 text-muted-foreground" },
+    size: 136,
+    meta: {
+      headerClassName: "px-2",
+      cellClassName: "truncate px-2 font-mono text-muted-foreground",
+    },
     cell: ({ row }) => row.original.client_ip,
   },
   {
     id: "hostname",
     header: "Hostname",
     size: 128,
-    meta: { headerClassName: "px-4", cellClassName: "truncate px-4 text-muted-foreground" },
+    meta: { headerClassName: "px-2", cellClassName: "truncate px-2" },
     cell: ({ row, table }) =>
       tableMeta(table).hostnames.get(row.original.client_id) ?? row.original.hostname ?? UNKNOWN,
   },
   {
     accessorKey: "decision",
     header: "Decision",
-    size: 96,
-    meta: { headerClassName: "px-4", cellClassName: "px-4" },
-    cell: ({ row }) => (
-      <span className={decisionTone(row.original.decision)}>{row.original.decision}</span>
-    ),
+    size: 116,
+    meta: { headerClassName: "px-2", cellClassName: "px-2" },
+    cell: ({ row }) => <Decision value={row.original.decision} />,
   },
   {
     accessorKey: "upstream",
     header: "Upstream",
     size: 128,
-    meta: { headerClassName: "px-4", cellClassName: "px-4 text-muted-foreground" },
+    meta: { headerClassName: "px-2", cellClassName: "px-2 font-mono text-muted-foreground" },
     cell: ({ row }) => {
       const full = row.original.upstream;
       if (!full) return UNKNOWN;
@@ -565,12 +605,59 @@ const QUERY_COLUMNS: ColumnDef<QueryEntry>[] = [
   {
     accessorKey: "duration_ms",
     header: "ms",
-    size: 56,
-    meta: {
-      headerClassName: "px-4 text-right",
-      cellClassName: "px-4 text-right text-muted-foreground tabular-nums",
+    size: 68,
+    meta: { headerClassName: "px-2", cellClassName: "px-2 text-muted-foreground" },
+    cell: ({ row }) => (
+      <span className="flex items-center justify-between font-mono">
+        {durationLabel(row.original.duration_ms)}
+        <ChevronRight size={14} />
+      </span>
+    ),
+  },
+];
+
+const RAIL_COLUMNS = QUERY_COLUMNS.filter(
+  (col) => !("accessorKey" in col && col.accessorKey === "upstream"),
+);
+const TABLET_COLUMNS: ColumnDef<QueryEntry>[] = RAIL_COLUMNS.filter(
+  (col) => !("accessorKey" in col && col.accessorKey === "client_ip"),
+).map((col) =>
+  col.id !== "hostname"
+    ? col
+    : {
+        ...col,
+        header: "Client",
+        size: 112,
+        cell: ({ row, table }) =>
+          tableMeta(table).hostnames.get(row.original.client_id) ||
+          row.original.hostname ||
+          row.original.client_ip ||
+          UNKNOWN,
+      },
+);
+
+const PHONE_COLUMNS: ColumnDef<QueryEntry>[] = [
+  {
+    id: "query",
+    size: 280,
+    header: "Queries",
+    meta: { cellClassName: "p-0!" },
+    cell: ({ row, table }) => {
+      const entry = row.original;
+      const { hostnames, onSelect } = tableMeta(table);
+      return (
+        <button
+          className="flex h-[67px] w-full items-center gap-2 pr-8 pl-4"
+          onClick={() => onSelect(entry)}
+          aria-label={
+            "Why was " + (entry.q_name || "an unnamed query") + " " + entry.decision + "?"
+          }
+        >
+          <CompactQuery entry={entry} hostname={hostnames.get(entry.client_id) || entry.hostname} />
+          <ChevronRight size={16} className="text-muted-foreground" />
+        </button>
+      );
     },
-    cell: ({ row }) => durationLabel(row.original.duration_ms),
   },
 ];
 
@@ -592,10 +679,14 @@ function QueryTable({
   isFetchingMore?: boolean;
   hasMore?: boolean;
 }) {
+  const phone = useMediaQuery(PHONE);
+  const tablet = useMediaQuery("(max-width: 1023px)");
+  const smallScreen = useMediaQuery("(max-width: 1279px)");
+  const rail = meta.selectedKey !== null && !smallScreen;
   // oxlint-disable-next-line react/incompatible-library -- the DataGrid's table prop is TanStack's own API; this project does not run the React Compiler
   const table = useReactTable({
     data: entries,
-    columns: QUERY_COLUMNS,
+    columns: phone ? PHONE_COLUMNS : tablet ? TABLET_COLUMNS : rail ? RAIL_COLUMNS : QUERY_COLUMNS,
     meta,
     getRowId: rowKey,
     getCoreRowModel: getCoreRowModel(),
@@ -619,12 +710,9 @@ function QueryTable({
         headerSticky: true,
       }}
       tableClassNames={{
-        headerRow: "text-xs tracking-widest text-muted-foreground uppercase",
-        headerSticky: "sticky top-0 z-10 bg-background",
-        // `*:` reaches the row's own cells, which is where rowBorder puts
-        // the hairline — the design separates rows in the muted tone and
-        // keeps full-strength --border for the bands around the table.
-        bodyRow: "text-xs *:border-border-muted hover:bg-card has-data-selected:bg-card",
+        headerRow: phone ? "hidden" : "h-9 text-[13px] font-medium text-muted-foreground",
+        headerSticky: phone ? "hidden" : "sticky top-0 z-10 bg-card",
+        bodyRow: "text-[13px] hover:bg-accent/60 has-data-selected:bg-card sm:h-[39px]",
       }}
     >
       {/* `flex min-h-0 flex-1 flex-col` on the container, not just on the
@@ -644,7 +732,7 @@ function QueryTable({
           <div className="flex min-h-0 flex-1">
             <DataGridScrollArea className="h-full min-w-0 flex-1">
               <DataGridTableVirtual
-                estimateSize={ROW_HEIGHT_ESTIMATE}
+                estimateSize={phone ? 68 : 39}
                 overscan={12}
                 onFetchMore={onFetchMore}
                 isFetchingMore={isFetchingMore}
@@ -719,6 +807,7 @@ function matchTitle(entry: QueryEntry, groupName?: string, list?: List): string 
   }
   // The list is already resolved for the prose below, so name it here too:
   // "#3" is an internal id the admin has no way to look up.
+  if (entry.list_id > 0 && list && entry.decision === "blocked") return "Blocked by " + list.name;
   if (entry.list_id > 0) return list ? `Matched ${list.name}` : `Matched list #${entry.list_id}`;
   return "No rule or list matched";
 }
@@ -772,11 +861,13 @@ function MatchProse({
     return (
       <>
         {list ? (
-          <p>
-            From the {list.kind} list{" "}
-            <span className="font-medium text-foreground">{list.name}</span> (
-            <code className="font-mono break-all">{list.url}</code>).
-          </p>
+          <Link
+            to="/filtering/lists"
+            className="font-medium text-primary hover:underline"
+            title={list.url}
+          >
+            View {list.kind} list ↗
+          </Link>
         ) : (
           <p>Matched list #{entry.list_id}, which isn&apos;t available right now.</p>
         )}
@@ -795,14 +886,14 @@ function ActionStrip({
   disabled,
   disabledReason,
   onQuickRule,
-  onCopy,
+  groupName,
 }: {
   entry: QueryEntry;
   status?: RowStatus;
   disabled: boolean;
   disabledReason: string;
   onQuickRule: (action: "allow" | "block", entry: QueryEntry, pattern?: string) => void;
-  onCopy: (entry: QueryEntry) => void;
+  groupName?: string;
 }) {
   const action = entry.decision === "blocked" ? "allow" : "block";
   const done = status === "blocked" || status === "allowed";
@@ -814,42 +905,53 @@ function ActionStrip({
   const heldReason = unnamed ? "This query carried no name to write a rule for" : disabledReason;
 
   return (
-    <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3">
-      {done ? (
-        <Button type="button" size="sm" disabled>
-          {status === "blocked" ? "Blocked" : "Allowed"}
-        </Button>
-      ) : (
-        <Button
-          type="button"
-          size="sm"
-          disabled={status === "pending" || held}
-          // Still visible while unavailable, just visibly inert and carrying
-          // the reason — silently having no affordance is how "why can't I
-          // block from here?" starts.
-          title={held ? heldReason : undefined}
-          onClick={() => onQuickRule(action, entry)}
-        >
-          {action === "allow" ? "Allow domain" : "Block domain"}
-        </Button>
-      )}
+    <div className="space-y-2 border-y p-5 text-sm">
+      <h3 className="font-bold">
+        {action === "allow" ? "Allow" : "Block"}
+        {groupName && " in " + groupName}
+      </h3>
+      {held && <p className="text-muted-foreground">{heldReason}</p>}
+      <div className="flex items-center justify-between gap-3">
+        <code className="break-all text-[13px]">{entry.q_name || UNKNOWN}</code>
+        {done ? (
+          <Button type="button" className="h-11 min-w-32 shrink-0 sm:h-9" disabled>
+            {status === "blocked" ? "Blocked" : "Allowed"}
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            className="h-11 min-w-32 shrink-0 sm:h-9"
+            disabled={status === "pending" || held}
+            // Still visible while unavailable, just visibly inert and carrying
+            // the reason — silently having no affordance is how "why can't I
+            // block from here?" starts.
+            title={held ? heldReason : undefined}
+            onClick={() => onQuickRule(action, entry)}
+          >
+            {action === "allow" ? "Allow domain" : "Block domain"}
+          </Button>
+        )}
+      </div>
       {/* Offered only when the entry differs from the queried name: an entry equal to
           it is already what the button beside this one writes. */}
       {!done && action === "allow" && entry.matched !== "" && entry.matched !== entry.q_name && (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={status === "pending" || disabled}
-          title={disabled ? disabledReason : undefined}
-          onClick={() => onQuickRule("allow", entry, entry.matched)}
-        >
-          Allow this entry
-        </Button>
+        <>
+          <div className="flex items-center justify-between gap-3">
+            <code className="break-all text-[13px]">{entry.matched}</code>
+            <Button
+              type="button"
+              className="h-11 min-w-32 shrink-0 sm:h-9"
+              variant="outline"
+              disabled={status === "pending" || disabled}
+              title={disabled ? disabledReason : undefined}
+              onClick={() => onQuickRule("allow", entry, entry.matched)}
+            >
+              Allow entry
+            </Button>
+          </div>
+          <Note>The entry also covers matching subdomains.</Note>
+        </>
       )}
-      <Button type="button" size="sm" variant="outline" onClick={() => onCopy(entry)}>
-        Copy row JSON
-      </Button>
     </div>
   );
 }
@@ -860,6 +962,7 @@ function ActionStrip({
  */
 const Inspector = memo(function Inspector({
   entry,
+  hostname,
   groupName,
   rule,
   ruleLoading,
@@ -871,7 +974,8 @@ const Inspector = memo(function Inspector({
   onQuickRule,
   onCopy,
 }: {
-  entry: QueryEntry | null;
+  entry: QueryEntry;
+  hostname?: string;
   groupName?: string;
   rule?: Rule;
   ruleLoading?: boolean;
@@ -884,102 +988,132 @@ const Inspector = memo(function Inspector({
   onCopy: (entry: QueryEntry) => void;
 }) {
   useRenderCount("inspector");
-
-  return (
-    <aside
-      aria-labelledby="why-title"
-      className="flex shrink-0 flex-col max-lg:border-t max-lg:border-border lg:w-96 lg:border-l lg:border-border"
+  const overlay = useMediaQuery("(max-width: 1279px)");
+  const copy = (
+    <button
+      className="flex min-h-11 items-center gap-2 text-[13px] font-medium"
+      onClick={() => onCopy(entry)}
     >
-      {/* h-8 to the pixel: the grid's own header row measures 32px, and a
-          4px difference here is enough for the two panes' rules to visibly
-          miss each other across the split. */}
-      <div className="flex h-8 items-center justify-between gap-2 border-b border-border px-4">
-        <SectionTitle id="why-title">Why this decision</SectionTitle>
-        {
-          <button
-            type="button"
-            aria-label={
-              entry ? "Close the inspector and clear the selected row" : "Close the inspector"
-            }
-            onClick={onClose}
-            className={cn(
-              "shrink-0 text-xs tracking-widest text-muted-foreground uppercase",
-              "transition-colors hover:text-foreground",
-              "outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-            )}
-          >
-            Close <span aria-hidden="true">×</span>
-          </button>
-        }
-      </div>
-
-      {entry !== null && (
-        <>
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <div className="flex flex-col gap-2 border-b border-border px-4 py-3">
-              <p className="text-base break-all">{entry.q_name}</p>
-              <div className="flex flex-wrap items-center gap-3">
-                <Badge variant={decisionBadge(entry.decision)} size="sm" className="uppercase">
-                  {entry.decision}
-                </Badge>
-                <Note>
-                  {entry.q_type} · {entry.r_code || "no answer"} ·{" "}
-                  {durationLabel(entry.duration_ms)} ms
-                </Note>
-              </div>
-            </div>
-
-            <Prose className="border-b border-border">
-              <Alert
-                variant={
-                  entry.decision === "blocked" || entry.decision === "error"
-                    ? "destructive"
-                    : "default"
-                }
-              >
-                <AlertTitle>{matchTitle(entry, groupName, list)}</AlertTitle>
-                <AlertDescription>
-                  <MatchProse entry={entry} rule={rule} ruleLoading={ruleLoading} list={list} />
-                </AlertDescription>
-              </Alert>
-            </Prose>
-
-            <div className="px-4 py-3">
-              <SectionTitle>Raw row</SectionTitle>
-              <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
-                {rawRow(entry).map((field) => (
-                  <Fragment key={field.name}>
-                    <dt className="text-muted-foreground">{field.name}</dt>
-                    <dd className="break-all">
-                      {field.value}
-                      {field.note !== undefined && (
-                        <span className="text-muted-foreground"> {field.note}</span>
-                      )}
-                    </dd>
-                  </Fragment>
-                ))}
-              </dl>
-            </div>
+      <Copy size={14} />
+      Copy JSON
+    </button>
+  );
+  const body = (
+    <div className="min-h-0 flex-1 overflow-y-auto text-sm">
+      <div className="space-y-3 border-b p-5">
+        <h3 className="text-xl font-bold tracking-tight break-all">{entry.q_name || UNKNOWN}</h3>
+        <div className="flex flex-wrap gap-4">
+          <Decision value={entry.decision} />
+          <span className="font-mono text-[13px] text-muted-foreground">
+            {entry.q_type} · {entry.r_code || "no answer"} · {durationLabel(entry.duration_ms)} ms
+          </span>
+        </div>
+        <section aria-label="Decision explanation">
+          <h3 className="mt-6 mb-2 font-bold">{matchTitle(entry, groupName, list)}</h3>
+          <div className="flex flex-col-reverse gap-2 wrap-anywhere text-muted-foreground">
+            <MatchProse entry={entry} rule={rule} ruleLoading={ruleLoading} list={list} />
           </div>
-
-          <ActionStrip
-            entry={entry}
-            status={status}
-            disabled={actionsDisabled}
-            disabledReason={actionsDisabledReason}
-            onQuickRule={onQuickRule}
-            onCopy={onCopy}
-          />
-        </>
-      )}
+        </section>
+      </div>
+      <dl className="grid grid-cols-[6rem_1fr] gap-2 p-5 wrap-anywhere font-medium [&_dt]:font-normal [&_dt]:text-muted-foreground">
+        <dt>Time</dt>
+        <dd>
+          {new Date(entry.at).toLocaleString(undefined, {
+            dateStyle: "medium",
+            timeStyle: "medium",
+            hourCycle: "h23",
+          })}
+        </dd>
+        <dt>Client</dt>
+        <dd>{hostname || entry.hostname || UNKNOWN}</dd>
+        <dt>Client IP</dt>
+        <dd>{entry.client_ip || UNKNOWN}</dd>
+        <dt>Group</dt>
+        <dd>{groupName || UNKNOWN}</dd>
+      </dl>
+      <ActionStrip
+        entry={entry}
+        status={status}
+        groupName={groupName}
+        disabled={actionsDisabled}
+        disabledReason={actionsDisabledReason}
+        onQuickRule={onQuickRule}
+      />
+      <div className="relative px-5 py-2">
+        {!overlay && <div className="absolute right-5 top-2">{copy}</div>}
+        <details>
+          <summary className="w-fit cursor-pointer py-3 font-medium">Raw fields</summary>
+          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 font-mono text-xs">
+            {rawRow(entry).map((field) => (
+              <Fragment key={field.name}>
+                <dt className="text-muted-foreground">{field.name}</dt>
+                <dd className="break-all">
+                  {field.value}
+                  {field.note !== undefined && (
+                    <span className="text-muted-foreground"> {field.note}</span>
+                  )}
+                </dd>
+              </Fragment>
+            ))}
+          </dl>
+        </details>
+      </div>
+    </div>
+  );
+  if (overlay)
+    return (
+      <Sheet
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+      >
+        <SheetContent
+          side="right"
+          showCloseButton={false}
+          className="gap-0 bg-background data-[side=right]:w-full"
+        >
+          <div className="flex h-16 shrink-0 items-center gap-1 pr-5 pl-1">
+            <button
+              aria-label="Back to query log"
+              className="grid size-11 place-items-center"
+              onClick={onClose}
+            >
+              <ArrowLeft size={18} />
+            </button>
+            <SheetTitle className="mr-auto text-xl font-bold tracking-tight">
+              Query details
+            </SheetTitle>
+            {copy}
+          </div>
+          {body}
+        </SheetContent>
+      </Sheet>
+    );
+  return (
+    <aside className="flex w-[382px] shrink-0 flex-col border-l" aria-labelledby="why-title">
+      <div className="flex h-14 shrink-0 items-center justify-between border-b bg-card px-5">
+        <h2 id="why-title" className="font-bold">
+          Query details
+        </h2>
+        <button
+          aria-label="Close the inspector and clear the selected row"
+          className="flex h-11 items-center gap-2 text-sm"
+          onClick={onClose}
+        >
+          Close <X size={16} />
+        </button>
+      </div>
+      {body}
     </aside>
   );
 });
 
-// --- footer ------------------------------------------------------------------
+// // --- footer ------------------------------------------------------------------
 
 function Footer({
   rows,
+  paused,
   filtered,
   hasMore,
   isFetchingMore,
@@ -987,6 +1121,7 @@ function Footer({
   onNewer,
 }: {
   rows: number;
+  paused: boolean;
   filtered: boolean;
   hasMore: boolean;
   isFetchingMore: boolean;
@@ -994,24 +1129,34 @@ function Footer({
   onNewer: () => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-4 py-3">
+    <div className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-t px-4 text-[13px] sm:min-h-14 sm:px-6">
       <Note>
-        {rows} {rows === 1 ? "row" : "rows"}
+        {paused && !filtered ? (
+          "Updates paused"
+        ) : (
+          <>
+            {rows}{" "}
+            {filtered
+              ? rows === 1
+                ? "result"
+                : "results"
+              : rows === 1
+                ? "recent query"
+                : "recent queries"}
+          </>
+        )}
       </Note>
-      <div className="ml-auto flex items-center gap-3">
-        <Button type="button" size="sm" variant="outline" onClick={onNewer}>
-          Newer
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={!filtered || !hasMore || isFetchingMore}
-          onClick={onOlder}
-        >
-          Older
-        </Button>
-      </div>
+      {filtered && hasMore && (
+        <button className="min-h-11 font-medium" disabled={isFetchingMore} onClick={onOlder}>
+          Load older
+        </button>
+      )}
+      {rows > 0 && (
+        <button className="flex min-h-11 items-center gap-2 font-medium" onClick={onNewer}>
+          <ArrowUp size={14} />
+          Back to top
+        </button>
+      )}
     </div>
   );
 }
@@ -1023,14 +1168,15 @@ export function QueryLog() {
   // not a navigation, and typing eight characters into the search box is not
   // eight entries in the back stack.
   const [params, setParams] = useSearchParams();
-  const [range, setRange] = useState<Pick<FilterState, "from" | "to">>({});
-  const filters = useMemo(() => filtersFromParams(params, range), [params, range]);
+  const [range, setRange] = useState<DateSelectorValue | null>(null);
+  const filters = useMemo(
+    () => filtersFromParams(params, range ? toEpochRange(range) : {}),
+    [params, range],
+  );
   // Light debounce so the domain box doesn't fire a LIKE query per keystroke.
   // The other four are discrete selections, so they apply immediately.
-  const [debouncedQ, setDebouncedQ] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState(filters.q);
   const [selected, setSelected] = useState<QueryEntry | null>(null);
-  /** Is the inspector rail showing? */
-  const [railDismissed, setRailDismissed] = useState(false);
   const [resetToken, setResetToken] = useState(0);
   // The flag is shared with the chrome's own cell (components/top-nav.tsx),
   // so both toggles observe and write one value. See lib/live-tail.ts.
@@ -1046,13 +1192,6 @@ export function QueryLog() {
 
   const live = useLiveTail(!filtered && !paused);
   const paged = useQuerySearch(searchFilter, { enabled: filtered });
-
-  // The tail's mode and health are rendered by the chrome, not here.
-  usePublishLiveTailStatus({
-    filtered,
-    streamState: live.state,
-    reconnect: live.reconnect,
-  });
 
   // Use the client's actual group for rule creation and lookup so the rule applies to this query.
   const clients = useClients();
@@ -1143,11 +1282,9 @@ export function QueryLog() {
 
   const onSelect = useCallback((entry: QueryEntry) => {
     setSelected(entry);
-    setRailDismissed(false);
   }, []);
   const onClearSelection = useCallback(() => {
     setSelected(null);
-    setRailDismissed(true);
   }, []);
   const patchFilters = useCallback(
     (patch: Partial<FilterState>) =>
@@ -1169,15 +1306,6 @@ export function QueryLog() {
     [setParams],
   );
 
-  /** The DateSelector's value, as the API's two bounds. */
-  const applyTimeRange = useCallback((value: DateSelectorValue) => {
-    const next = toEpochRange(value);
-    // Replacing both bounds, never merging: `next` carries an explicit
-    // undefined for whichever end this operator leaves open, and that has to
-    // overwrite whatever the last selection put there.
-    setRange((prev) => (prev.from === next.from && prev.to === next.to ? prev : next));
-  }, []);
-
   const clearFilters = useCallback(() => {
     setParams(
       (prev) => {
@@ -1187,16 +1315,19 @@ export function QueryLog() {
       },
       { replace: true },
     );
-    setRange({});
+    setRange(null);
+    setDebouncedQ("");
     // The DateSelector keeps its own selection; remount it so the trigger
     // stops claiming a range the page is no longer filtering on.
     setResetToken((n) => n + 1);
   }, [setParams]);
 
-  // The debounced `q` lags the box by 300ms, so "anything typed at all"
-  // isn't the same question as "anything is being searched for": the Clear
-  // control has to appear the moment there is something to clear.
-  const anyFilterSet = filtered || filters.q.trim() !== "";
+  usePublishLiveTailStatus({
+    filtered,
+    streamState: live.state,
+    reconnect: live.reconnect,
+    clearFilters,
+  });
 
   const clientsUnavailable = clients.isPending || clients.isError;
   const actionsDisabledReason = clients.isError
@@ -1244,10 +1375,27 @@ export function QueryLog() {
   }, []);
 
   let emptyMessage: ReactNode;
-  if (filtered && paged.isError) {
-    emptyMessage = "Couldn't load queries.";
-  } else if (filtered) {
-    emptyMessage = "No matching queries";
+  if (filtered) {
+    emptyMessage = (
+      <div className="flex min-h-[max(180px,calc(100dvh-20rem))] flex-col items-center justify-center gap-3 whitespace-normal">
+        {paged.isError ? <CircleAlert className="text-destructive" /> : <Search />}
+        <h2 className="text-lg font-bold text-foreground">
+          {paged.isError ? "Couldn’t load queries" : "No matching queries"}
+        </h2>
+        <p className="text-sm">
+          {paged.isError
+            ? "Check your connection and try again."
+            : "Try another decision or clear the filters."}
+        </p>
+        <Button
+          className="h-11 min-w-36 sm:h-9"
+          aria-label={paged.isError ? "Try again" : "Clear all query filters"}
+          onClick={paged.isError ? () => void paged.refetch() : clearFilters}
+        >
+          {paged.isError ? "Try again" : "Clear filters"}
+        </Button>
+      </div>
+    );
   } else if (paused) {
     emptyMessage = "Paused. Resume the live tail to start appending rows.";
   } else {
@@ -1255,28 +1403,19 @@ export function QueryLog() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col font-mono">
-      {/* The chrome's own tab already says Query Log, and the design gives
-          the page no visible title — but a page still needs one heading. */}
-      <h1 className="sr-only">Query log</h1>
-
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-2">
-        <FilterBar
-          value={filters}
-          clients={clientOptions}
-          clientIpsMasked={clientIpsMasked}
-          resetToken={resetToken}
-          onChange={patchFilters}
-          onTimeRange={applyTimeRange}
-        />
-        {anyFilterSet && (
-          <Button type="button" size="sm" variant="ghost" onClick={clearFilters}>
-            Clear filters
-          </Button>
-        )}
-      </div>
-
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row lg:items-stretch">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <h1 className="sr-only max-sm:hidden">Query log</h1>
+      <FilterBar
+        value={filters}
+        clients={clientOptions}
+        clientIpsMasked={clientIpsMasked}
+        resetToken={resetToken}
+        onChange={patchFilters}
+        onTimeRange={setRange}
+        range={range}
+        clear={clearFilters}
+      />
+      <div className="flex min-h-0 flex-1">
         <div ref={tableRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
           {/* The one surface this page never had: a background or next-page
               fetch that fails with rows still in hand used to render
@@ -1300,33 +1439,42 @@ export function QueryLog() {
             isFetchingMore={paged.isFetchingNextPage}
             hasMore={filtered ? paged.hasNextPage : undefined}
           />
+          {!isLoading && (entries.length > 0 || (filtered && !paged.isError)) && (
+            <Footer
+              rows={entries.length}
+              paused={paused}
+              filtered={filtered}
+              hasMore={paged.hasNextPage}
+              isFetchingMore={paged.isFetchingNextPage}
+              onOlder={fetchMore}
+              onNewer={scrollToNewest}
+            />
+          )}
         </div>
 
-        {selected !== null && !railDismissed && (
+        {selected !== null && (
           <Inspector
             entry={selected}
+            hostname={hostnames.get(selected.client_id)}
             groupName={groupName}
             rule={selected && selected.rule_id > 0 ? rulesById.get(selected.rule_id) : undefined}
             ruleLoading={rules.isPending || rules.isFetching}
             list={selected && selected.list_id > 0 ? listsById.get(selected.list_id) : undefined}
             status={selectedKey === null ? undefined : rowStatus[selectedKey]}
-            actionsDisabled={clientsUnavailable || sharedReadOnly}
-            actionsDisabledReason={sharedReadOnly ? "Rules are read-only" : actionsDisabledReason}
+            actionsDisabled={clientsUnavailable || sharedReadOnly || selectedGroupId === null}
+            actionsDisabledReason={
+              sharedReadOnly
+                ? "Rules are read-only"
+                : !clientsUnavailable && selectedGroupId === null
+                  ? "This client’s group is unknown"
+                  : actionsDisabledReason
+            }
             onClose={onClearSelection}
             onQuickRule={quickRule}
             onCopy={copyRow}
           />
         )}
       </div>
-
-      <Footer
-        rows={entries.length}
-        filtered={filtered}
-        hasMore={paged.hasNextPage}
-        isFetchingMore={paged.isFetchingNextPage}
-        onOlder={fetchMore}
-        onNewer={scrollToNewest}
-      />
     </div>
   );
 }

@@ -431,7 +431,7 @@ test("on a phone the same rows arrive in a bottom sheet", async () => {
   vi.spyOn(window, "matchMedia").mockImplementation(
     (query: string) =>
       ({
-        matches: query === "(max-width: 640px)",
+        matches: query === "(max-width: 639px)",
         media: query,
         onchange: null,
         addListener: () => {},

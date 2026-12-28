@@ -25,12 +25,14 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
 
   const statStrip = page.getByRole("region", { name: /^Query stats/ });
-  for (const stat of ["Queries", "Blocked", "Cached", "Client IPs seen"]) {
+  for (const stat of ["Queries", "Blocked", "Cached + stale", "Client IPs"]) {
     // `exact` because each title is also a substring of its own
     // description ("Blocked" / "0 blocked").
     await expect(statStrip.getByText(stat, { exact: true })).toBeVisible();
   }
-  await expect(page.getByText("Statistics update every minute.")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "No queries in the last 24 hours" }),
+  ).toBeVisible();
 
   // The shell is two chrome rows, not a sidebar (see src/components/top-nav.tsx):
   // row 1 holds the four nav *group* menus, row 2 the active group's pages as tabs.
@@ -56,13 +58,13 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
 
   await topNav.getByRole("navigation", { name: "Monitor" }).getByText("Query Log").click();
   const modeCell = topNav.getByRole("status", { name: "Query log" });
-  await expect(modeCell).toHaveText(/live tail|reconnecting/i);
-  const tailToggle = topNav.getByRole("button", { name: /pause tail/i });
+  await expect(modeCell).toHaveText(/live|reconnecting/i);
+  const tailToggle = topNav.getByRole("button", { name: /pause/i });
   await tailToggle.click();
   await expect(modeCell).toHaveText(/paused/i);
-  await expect(topNav.getByRole("button", { name: /resume tail/i })).toBeVisible();
-  await topNav.getByRole("button", { name: /resume tail/i }).click();
-  await expect(topNav.getByRole("button", { name: /pause tail/i })).toBeVisible();
+  await expect(topNav.getByRole("button", { name: /resume/i })).toBeVisible();
+  await topNav.getByRole("button", { name: /resume/i }).click();
+  await expect(topNav.getByRole("button", { name: /pause/i })).toBeVisible();
 
   await topNav.getByRole("button", { name: "Zones", exact: true }).click();
   await page.getByRole("menuitem", { name: "Zones" }).click();

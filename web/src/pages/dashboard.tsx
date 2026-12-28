@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { CircleAlert } from "lucide-react";
+import { ArrowRight, ChevronRight, CircleAlert, Ellipsis, Radio, RefreshCw, X } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import type { UseQueryResult } from "@tanstack/react-query";
@@ -16,23 +16,21 @@ import {
   SelectTrigger,
   SelectValue,
   Skeleton,
-  StatCard,
-  StatusIndicator,
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+  Button,
 } from "@e412/rnui-react";
 import type { Group, QueryEntry, StatsOverview, TimelineBucket, TopEntry } from "../api/types";
+import { CompactQuery, Decision } from "../components/query-row";
+import { PHONE, useMediaQuery } from "../hooks/use-media-query";
+import { useSharedReadOnly } from "../hooks/use-sync";
 import { useAddRule } from "../hooks/use-filters";
 import { useGroups } from "../hooks/use-groups";
 import { useClients } from "../hooks/use-clients";
 import { useLiveTail } from "../hooks/use-queries";
 import { useStatsOverview, useStatsTimeline, useStatsTop } from "../hooks/use-stats";
-import {
-  clockTime,
-  DEFAULT_GROUP_ID,
-  decisionTone,
-  durationLabel,
-  namesByKey,
-  rowKey,
-} from "../lib/query-rows";
+import { clockTime, DEFAULT_GROUP_ID, durationLabel, namesByKey, rowKey } from "../lib/query-rows";
 import { hoursFor, parseWindow, WINDOW_PARAM, windowPhrase } from "../lib/stats-window";
 import { useTheme, type Theme } from "../lib/theme";
 import { StaleDataAlert } from "../components/stale-data-alert";
@@ -63,60 +61,39 @@ function pct(numerator: number, denominator: number): string {
   return `${Math.round((numerator / denominator) * 100)}%`;
 }
 
-/** The live table's cell padding, and its header cells' full skin. */
-const CELL_PAD = "px-4 py-2";
-const HEAD_CELL = `${CELL_PAD} truncate text-left font-normal`;
-
-// --- section chrome ----------------------------------------------------------
-// Every section is a hairline-bordered band, never a card: one 1px rule
-// between bands, one between cells, and nothing else. These three keep that
-// vocabulary in one place instead of restating the same class list a dozen
-// times.
-
 function SectionTitle({ id, children }: { id?: string; children: ReactNode }) {
   return (
-    <h2 id={id} className="text-sm tracking-widest uppercase">
+    <h2 id={id} className="text-lg font-bold tracking-tight">
       {children}
     </h2>
   );
 }
 
 function Note({ className, children }: { className?: string; children: ReactNode }) {
-  return (
-    <span className={cn("text-xs tracking-widest text-muted-foreground uppercase", className)}>
-      {children}
-    </span>
-  );
+  return <span className={cn("text-[13px] text-muted-foreground", className)}>{children}</span>;
 }
 
-/** The `ALL →` affordance on each rail panel. */
-function AllLink({ to, label, className }: { to: string; label: string; className?: string }) {
-  return (
-    <Link
-      to={to}
-      aria-label={label}
-      className={cn(
-        className,
-        "text-xs tracking-widest text-muted-foreground uppercase transition-colors",
-        "hover:text-foreground",
-        "outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-      )}
-    >
-      All <span aria-hidden="true">→</span>
-    </Link>
-  );
-}
-
-/** Prose (alerts, empty-state sentences) is the one thing on this page that
- * isn't mono — and it needs the page's own horizontal gutter back, since
- * the bands themselves are full-bleed. */
 function Prose({ children }: { children: ReactNode }) {
   return <div className="px-4 py-3 font-sans">{children}</div>;
 }
 
 // --- 1. stat strip -----------------------------------------------------------
 
-const STAT_CELL = "border-r border-border bg-transparent py-3 ring-0 last:border-r-0";
+function Stat({ label, value, count }: { label: string; value: string; count?: number }) {
+  return (
+    <div className="min-w-0 py-3">
+      <dt className="text-sm font-medium text-muted-foreground">{label}</dt>
+      <dd className="mt-1 flex flex-wrap items-center gap-x-2 text-2xl font-bold tracking-tight tabular-nums sm:text-[28px]">
+        {value}
+        {count !== undefined && (
+          <span className="text-sm font-normal tracking-normal text-muted-foreground">
+            ({count.toLocaleString()})
+          </span>
+        )}
+      </dd>
+    </div>
+  );
+}
 
 function StatStrip({
   overview,
@@ -129,15 +106,9 @@ function StatStrip({
     return (
       <div className="grid grid-cols-2 border-b border-border sm:grid-cols-4">
         {[0, 1, 2, 3].map((i) => (
-          // Three bars for StatCard's three lines, at their heights, so the
-          // strip doesn't change height when the numbers land.
-          <div
-            key={i}
-            className="flex flex-col gap-1 border-r border-border px-4 py-3 last:border-r-0"
-          >
+          <div key={i} className="flex min-h-[78px] flex-col gap-1 px-4 py-3 sm:min-h-[88px]">
             <Skeleton className="h-5 w-24" />
             <Skeleton className="h-8 w-20" />
-            <Skeleton className="h-4 w-36" />
           </div>
         ))}
       </div>
@@ -153,7 +124,11 @@ function StatStrip({
           <Alert variant="destructive">
             <CircleAlert />
             <AlertTitle>Couldn&apos;t load stats</AlertTitle>
-            <AlertDescription>Try refreshing the page.</AlertDescription>
+            <AlertDescription>
+              <button className="underline" onClick={() => void overview.refetch()}>
+                Retry
+              </button>
+            </AlertDescription>
           </Alert>
         </Prose>
       </div>
@@ -176,22 +151,16 @@ function StatStrip({
           />
         </Prose>
       )}
-      <div className="grid grid-cols-2 sm:grid-cols-4">
-        <StatCard className={STAT_CELL} title="Queries" value={total.toLocaleString()} />
-        <StatCard
-          className={STAT_CELL}
-          title="Blocked"
-          value={pct(blocked, total)}
-          description={`${blocked.toLocaleString()} blocked`}
-        />
-        <StatCard
-          className={STAT_CELL}
-          title="Cached"
+      <dl className="grid grid-cols-2 border-transparent px-4 sm:min-h-[87px] sm:grid-cols-4 sm:px-6">
+        <Stat label="Queries" value={total.toLocaleString()} />
+        <Stat label="Blocked" value={pct(blocked, total)} count={total ? blocked : undefined} />
+        <Stat
+          label="Cached + stale"
           value={pct(cached, total)}
-          description={`${cached.toLocaleString()} cached + stale`}
+          count={total ? cached : undefined}
         />
-        <StatCard className={STAT_CELL} title="Client IPs seen" value={clients.toLocaleString()} />
-      </div>
+        <Stat label="Client IPs" value={clients.toLocaleString()} />
+      </dl>
     </section>
   );
 }
@@ -263,7 +232,11 @@ const MAX_BUCKETS = 24 * 8 + 1;
 /** The x-axis category for one hourly bucket. */
 function bucketLabel(bucketSec: number, hours: number): string {
   const date = new Date(bucketSec * 1000);
-  const clock = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const clock = date.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
   if (hours <= 24) return clock;
   return `${date.toLocaleDateString([], { month: "short", day: "numeric" })} ${clock}`;
 }
@@ -322,7 +295,18 @@ function Swatch({ tone, label }: { tone: string; label: string }) {
   return (
     <span className="flex items-center gap-1.5">
       <span aria-hidden="true" className={cn("size-2 shrink-0", tone)} />
-      <Note>{label}</Note>
+      <span className="text-xs font-medium sm:text-[13px]">
+        {label === SERIES_OTHER ? (
+          <>
+            <span className="sm:hidden" title={label}>
+              Other
+            </span>
+            <span className="max-sm:sr-only">{label}</span>
+          </>
+        ) : (
+          label
+        )}
+      </span>
     </span>
   );
 }
@@ -350,7 +334,7 @@ const VolumeChart = memo(function VolumeChart({
         type: "bar" as const,
         stack: "volume",
         data: served,
-        barMaxWidth: 28,
+        barMaxWidth: 36,
         itemStyle: { borderRadius: 0, color: colors.resolved },
       },
       {
@@ -358,7 +342,7 @@ const VolumeChart = memo(function VolumeChart({
         type: "bar" as const,
         stack: "volume",
         data: blocked,
-        barMaxWidth: 28,
+        barMaxWidth: 36,
         itemStyle: { borderRadius: 0, color: colors.blocked },
       },
       {
@@ -366,7 +350,7 @@ const VolumeChart = memo(function VolumeChart({
         type: "bar" as const,
         stack: "volume",
         data: other,
-        barMaxWidth: 28,
+        barMaxWidth: 36,
         itemStyle: { borderRadius: 0, color: colors.other },
       },
     ],
@@ -381,14 +365,14 @@ const VolumeChart = memo(function VolumeChart({
         data: categories,
         axisTick: { show: false },
         axisLine: { lineStyle: { color: colors.gridline } },
-        axisLabel: { color: colors.axis, fontSize: 10, hideOverlap: true },
+        axisLabel: { color: colors.axis, fontSize: 11, hideOverlap: true },
         splitLine: { show: false },
       },
       yAxis: {
         type: "value" as const,
         axisTick: { show: false },
         axisLine: { show: false },
-        axisLabel: { color: colors.axis, fontSize: 10 },
+        axisLabel: { color: colors.axis, fontSize: 11 },
         // The design's chrome: hairline gridlines only, in the muted border
         // tone, so the bars are the only ink with any weight.
         splitLine: { lineStyle: { color: colors.gridline, type: "solid" as const } },
@@ -419,13 +403,8 @@ const VolumeChart = memo(function VolumeChart({
 /** The box every state of this section renders into. */
 function PlotFrame({ children }: { children: ReactNode }) {
   return (
-    <div className="px-4 pb-3">
-      {/* Named so the height reservation is assertable: under jsdom there is
-          no layout to measure, so the test asserts that every state really
-          does render into this one box. `h-52` is 208px — the nearest step
-          on Tailwind's own scale to the design's 210, and worth more than
-          an exact match is. */}
-      <div data-slot="query-volume-plot" className="h-52">
+    <div className="px-4 pb-3 sm:px-6">
+      <div data-slot="query-volume-plot" className="h-[136px] sm:h-[158px]">
         {children}
       </div>
     </div>
@@ -479,6 +458,11 @@ function QueryVolume({
         <Alert variant="destructive">
           <CircleAlert />
           <AlertTitle>Couldn&apos;t load the timeline</AlertTitle>
+          <AlertDescription>
+            <button className="underline" onClick={() => void timeline.refetch()}>
+              Retry
+            </button>
+          </AlertDescription>
         </Alert>
       </div>
     );
@@ -486,8 +470,13 @@ function QueryVolume({
     // Deliberately not a zero-filled flat chart: an axis of empty hours
     // claims dnsaur was up and quiet, which on a fresh instance is a guess.
     body = (
-      <div className="flex h-full items-center justify-center font-sans">
+      <div className="flex h-full flex-col items-center justify-center gap-2">
         <p className="text-sm text-muted-foreground">No query activity yet.</p>
+        {hours < 168 && (
+          <Link className="text-sm underline" to={hours === 1 ? "/?window=24h" : "/?window=7d"}>
+            Try a longer time window
+          </Link>
+        )}
       </div>
     );
   } else {
@@ -496,10 +485,9 @@ function QueryVolume({
 
   return (
     <section aria-labelledby="query-volume-title" className="border-b border-border">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2 px-4 py-3 sm:px-6">
         <SectionTitle id="query-volume-title">Query volume</SectionTitle>
-        <Note>Statistics update every minute.</Note>
-        <div className="ml-auto flex items-center gap-4">
+        <div className="ml-auto flex items-center justify-between gap-1 max-sm:w-full sm:gap-5">
           {/* Listed bottom-up, in stacking order. */}
           <Swatch tone="bg-chart-resolved" label={SERIES_SERVED} />
           <Swatch tone="bg-chart-blocked" label={SERIES_BLOCKED} />
@@ -581,209 +569,232 @@ function RateReadout({ entries }: { entries: QueryEntry[] }) {
   return <Note>{rate.toFixed(1)} q/s</Note>;
 }
 
-function LiveQueries({
-  quickRule,
-  ruleStatus,
-  quickRuleDisabled,
-  quickRuleDisabledReason,
-}: {
-  quickRule: (action: "allow" | "block", pattern: string) => void;
-  ruleStatus: Record<string, RuleStatus>;
-  quickRuleDisabled: boolean;
-  quickRuleDisabledReason: string;
-}) {
-  const { entries, state } = useLiveTail(true);
-  const isStreaming = state === "open" || state === "reconnecting";
-  const rows = entries.slice(0, LIVE_ROWS);
+type RuleControl = (
+  pattern: string,
+  action: "block" | "allow",
+  onOpen?: (open: boolean) => void,
+) => ReactNode;
+
+function LiveQueries({ actions, picker }: { actions: RuleControl; picker: ReactNode }) {
+  const { entries, state, reconnect } = useLiveTail(true);
+  const phone = useMediaQuery(PHONE);
+  const [expanded, setExpanded] = useState(false);
+  // Keep the trigger and its query together as newer events arrive.
+  const [snapshot, setSnapshot] = useState<{ entries: QueryEntry[]; phone: boolean } | null>(null);
+  if (snapshot && snapshot.phone !== phone) setSnapshot(null);
+  const limit = expanded ? LIVE_ROWS : phone ? 4 : 6;
+  const rows = (snapshot?.entries ?? entries).slice(0, limit);
   const hostnames = useClientHostnames();
+  const actionFor = (entry: QueryEntry) =>
+    actions(entry.q_name, entry.decision === "blocked" ? "allow" : "block", (open) =>
+      setSnapshot(open ? { entries, phone } : null),
+    );
 
   return (
-    <section
-      aria-labelledby="live-queries-title"
-      className="min-w-0 flex-1 lg:border-r lg:border-border"
-    >
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-3">
-        {/* rnui's StatusIndicator rather than a hand-rolled dot: it already
-            carries the state vocabulary (active/idle) and the halo that
-            says "this is live", and the shell has no business owning a
-            second implementation of a status dot. */}
-        <StatusIndicator size="sm" state={isStreaming ? "active" : "idle"} />
+    <section aria-labelledby="live-queries-title" className="min-w-0 flex-1 xl:border-r">
+      <div className="flex min-h-14 flex-wrap items-center gap-2 px-4 sm:px-6">
+        <span
+          data-slot="status-indicator"
+          data-state={state === "open" ? "active" : "idle"}
+          className={cn("size-2", state === "open" ? "bg-success" : "bg-warn")}
+        />
         <SectionTitle id="live-queries-title">Live queries</SectionTitle>
-        {/* Measured, not fetched — see useArrivalRate. Absent until it has
-            watched long enough to mean it. */}
-        <RateReadout entries={entries} />
+        <div className="max-sm:ml-auto">
+          {state === "open" ? (
+            <RateReadout entries={entries} />
+          ) : state === "failed" ? (
+            <button className="text-sm underline" onClick={reconnect}>
+              Reconnect
+            </button>
+          ) : (
+            <Note>Reconnecting…</Note>
+          )}
+        </div>
+        {!phone && <div className="ml-auto">{picker}</div>}
       </div>
-
-      {rows.length === 0 ? (
+      {!rows.length ? (
         <Prose>
           <p className="text-sm text-muted-foreground">
-            {isStreaming
-              ? "Waiting for queries"
-              : "The live stream isn't connected. The query log has the full history."}
+            {state === "failed"
+              ? "The live stream isn't connected. The query log has the full history."
+              : "Waiting for queries"}
           </p>
         </Prose>
+      ) : phone ? (
+        <ul>
+          {rows.map((entry) => (
+            <li key={rowKey(entry)} className="flex h-[68px] items-center gap-2 border-b pr-3 pl-4">
+              <CompactQuery entry={entry} hostname={hostnames.get(entry.client_id)} />
+              {actionFor(entry)}
+            </li>
+          ))}
+        </ul>
       ) : (
-        <table className="w-full table-fixed">
+        <table className="w-full table-fixed text-left text-[13px]">
           <caption className="sr-only">
             The most recent {rows.length} queries dnsaur answered
           </caption>
-          <thead>
-            <tr className="border-b border-border text-sm tracking-widest text-muted-foreground uppercase">
-              <th scope="col" className={cn(HEAD_CELL, "w-24")}>
-                Time
-              </th>
-              <th scope="col" className={HEAD_CELL}>
-                Domain
-              </th>
-              <th scope="col" className={cn(HEAD_CELL, "w-20")}>
-                Type
-              </th>
-              <th scope="col" className={cn(HEAD_CELL, "w-32")}>
-                Client IP
-              </th>
-              <th scope="col" className={cn(HEAD_CELL, "w-32")}>
-                Hostname
-              </th>
-              <th scope="col" className={cn(HEAD_CELL, "w-28")}>
-                Decision
-              </th>
-              <th scope="col" className={cn(HEAD_CELL, "w-32")}>
-                Upstream
-              </th>
-              <th scope="col" className={cn(HEAD_CELL, "w-16 text-right")}>
-                ms
+          <thead className="h-[34px] border-b bg-card text-muted-foreground [&_th]:font-medium">
+            <tr>
+              <th className="w-[14%] pl-6">Time</th>
+              <th>Domain</th>
+              <th className="w-[10%]">Type</th>
+              <th className="w-[20%]">Client</th>
+              <th className="w-28">Decision</th>
+              <th className="w-10 text-right">ms</th>
+              <th className="w-14">
+                <span className="sr-only">Actions</span>
               </th>
             </tr>
           </thead>
           <tbody>
             {rows.map((entry) => (
-              <tr
-                key={rowKey(entry)}
-                className="group/row border-b border-border-muted text-xs last:border-b-0"
-              >
-                <td
-                  className={cn(CELL_PAD, "whitespace-nowrap text-muted-foreground tabular-nums")}
-                >
-                  {clockTime(entry.at)}
+              <tr key={rowKey(entry)} className="h-[39px] border-b hover:bg-accent/40">
+                <td className="pl-6 font-mono text-muted-foreground">{clockTime(entry.at)}</td>
+                <td className="truncate pr-3 font-mono" title={entry.q_name}>
+                  {entry.q_name || "—"}
                 </td>
-                <td className={cn(CELL_PAD, "truncate")}>
-                  <span className="flex items-center gap-2">
-                    <span className="truncate">{entry.q_name}</span>
-                    {/* The design has no per-row buttons; the capability
-                        that used to live on a "top domains" table this
-                        layout no longer has still has to go somewhere, so
-                        it is revealed on hover and on keyboard focus rather
-                        than deleted. */}
-                    <QuickRuleAction
-                      pattern={entry.q_name}
-                      action={entry.decision === "blocked" ? "allow" : "block"}
-                      status={ruleStatus[entry.q_name]}
-                      disabled={quickRuleDisabled}
-                      disabledReason={quickRuleDisabledReason}
-                      onAction={quickRule}
-                    />
-                  </span>
+                <td className="truncate font-mono text-muted-foreground">{entry.q_type}</td>
+                <td className="truncate pr-2" title={entry.client_ip}>
+                  {hostnames.get(entry.client_id) || entry.client_ip || EM_DASH}
                 </td>
-                <td className={cn(CELL_PAD, "truncate text-muted-foreground")}>{entry.q_type}</td>
-                <td className={cn(CELL_PAD, "truncate text-muted-foreground")}>
-                  {entry.client_ip}
+                <td>
+                  <Decision value={entry.decision} />
                 </td>
-                <td className={cn(CELL_PAD, "truncate text-muted-foreground")}>
-                  {hostnames.get(entry.client_id) ?? EM_DASH}
-                </td>
-                <td className={cn(CELL_PAD, "truncate", decisionTone(entry.decision))}>
-                  {entry.decision}
-                </td>
-                {/* Empty for anything the resolver answered itself — a
-                    blocked, authoritative or cached query never went
-                    upstream, and an em dash says that rather than leaving a
-                    gap that reads as missing data. */}
-                <td className={cn(CELL_PAD, "truncate text-muted-foreground")}>
-                  {entry.upstream === "" ? EM_DASH : entry.upstream}
-                </td>
-                <td className={cn(CELL_PAD, "text-right text-muted-foreground tabular-nums")}>
+                <td className="text-right font-mono text-muted-foreground" title={entry.upstream}>
                   {durationLabel(entry.duration_ms)}
                 </td>
+                <td className="text-center">{actionFor(entry)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
+      <div className="flex h-14 items-center justify-center gap-3 px-4 text-[13px] sm:justify-between sm:px-6">
+        {entries.length > (phone ? 4 : 6) ? (
+          <button
+            className="min-h-11 text-muted-foreground hover:underline"
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? "Show fewer" : "Show more"}
+          </button>
+        ) : (
+          <Note className="max-sm:hidden">
+            {rows.length > 0 && (
+              <>
+                Showing the latest {rows.length} {rows.length === 1 ? "query" : "queries"}
+              </>
+            )}
+          </Note>
+        )}
+        <Link
+          to="/queries"
+          className="flex min-h-11 items-center gap-2 font-medium hover:underline"
+        >
+          View query log <ArrowRight size={14} />
+        </Link>
+      </div>
     </section>
   );
 }
 
-/** Quick block/allow, as a hover- and focus-revealed affordance. */
 function QuickRuleAction({
   pattern,
   action,
   status,
-  disabled,
-  disabledReason,
+  reason,
+  picker,
   onAction,
+  onOpen,
 }: {
   pattern: string;
   action: "allow" | "block";
   status?: RuleStatus;
-  disabled: boolean;
-  disabledReason: string;
-  onAction: (action: "allow" | "block", pattern: string) => void;
+  reason: string;
+  picker: ReactNode;
+  onAction: () => void;
+  onOpen?: (open: boolean) => void;
 }) {
-  // Confirmation is never hover-gated: the user needs to see that it worked.
-  if (status?.state === "done") {
-    return (
-      <span className="shrink-0 text-xs tracking-widest text-primary uppercase">
-        {status.action === "block" ? "Blocked" : "Allowed"}
-      </span>
-    );
+  const [open, setOpen] = useState(false);
+  function change(next: boolean) {
+    setOpen(next);
+    onOpen?.(next);
   }
-
   return (
-    <button
-      type="button"
-      disabled={status?.state === "pending" || disabled}
-      title={disabled ? disabledReason : undefined}
-      onClick={() => onAction(action, pattern)}
-      className={cn(
-        "shrink-0 text-xs tracking-widest text-muted-foreground uppercase opacity-0",
-        "transition-opacity hover:text-foreground",
-        "group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100",
-        // Still revealed while unavailable, just visibly inert and carrying
-        // the reason in its title — silently having no affordance at all is
-        // how "why can't I block from here?" starts.
-        "disabled:cursor-not-allowed disabled:text-muted-foreground/50 disabled:hover:text-muted-foreground/50",
-        "outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-      )}
-    >
-      {action === "block" ? "Block" : "Allow"}
-    </button>
+    <Popover open={open} onOpenChange={change}>
+      <PopoverTrigger
+        aria-label={"Actions for " + pattern}
+        className="inline-grid size-11 shrink-0 place-items-center hover:bg-accent sm:size-8"
+      >
+        <Ellipsis size={18} />
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        className="w-[min(358px,calc(100vw-2rem))] space-y-4 bg-background p-4"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <strong className="wrap-anywhere">{pattern}</strong>
+          <button aria-label="Close" onClick={() => change(false)}>
+            <X size={18} />
+          </button>
+        </div>
+        {!reason && picker}
+        <p className="text-[13px] text-muted-foreground">
+          {reason || "Applies to all devices in this group."}
+        </p>
+        <div className="flex items-center justify-between">
+          <Link
+            className="flex items-center gap-2 text-sm font-medium hover:underline"
+            to={"/queries?q=" + encodeURIComponent(pattern)}
+          >
+            View in log <ArrowRight size={14} />
+          </Link>
+          {status?.state === "done" ? (
+            <output className="font-semibold text-primary">
+              {status.action === "block" ? "Blocked" : "Allowed"}
+            </output>
+          ) : (
+            <Button
+              className="min-h-11 min-w-32"
+              disabled={!!reason || status?.state === "pending"}
+              onClick={onAction}
+            >
+              {action === "block" ? "Block domain" : "Allow domain"}
+            </Button>
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
-// --- 3b. the right rail ------------------------------------------------------
-
 function RailPanel({
   title,
-  note,
   allTo,
   allLabel,
   children,
   className,
 }: {
   title: string;
-  note?: string;
   allTo: string;
   allLabel: string;
   children: ReactNode;
   className?: string;
 }) {
-  const titleId = `rail-${title.toLowerCase().replaceAll(" ", "-")}`;
+  const titleId = "rail-" + title.toLowerCase().replaceAll(" ", "-");
   return (
-    <section aria-labelledby={titleId} className={className}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3.5 py-3">
-        <SectionTitle id={titleId}>{title}</SectionTitle>
-        {note && <Note>{note}</Note>}
-        <AllLink className="ml-auto" to={allTo} label={allLabel} />
+    <section aria-labelledby={titleId} className={cn("min-w-0 px-4 sm:px-5", className)}>
+      <div className="flex h-12 items-center justify-between">
+        <h2 className="font-bold tracking-tight" id={titleId}>
+          {title}
+        </h2>
+        <Link
+          className="flex h-11 items-center gap-2 text-[13px] font-medium hover:underline"
+          aria-label={allLabel}
+          to={allTo}
+        >
+          {allTo === "/filtering/clients" ? "Clients" : "View all"} <ChevronRight size={14} />
+        </Link>
       </div>
       {children}
     </section>
@@ -794,29 +805,35 @@ function RailRow({
   label,
   count,
   share,
-  countTone,
+  ip,
   action,
 }: {
   label: string;
   count: number;
-  share: number;
-  countTone?: string;
+  share?: number;
+  ip?: string;
   action?: ReactNode;
 }) {
   return (
-    <li className="group/row relative flex items-center gap-2 px-3.5 py-2 text-xs">
-      {/* `--accent` is the theme's own tint surface — the mint the design uses for
-          exactly this, a wash under text. */}
+    <li className="flex min-h-9 items-center gap-2 text-[13px]">
       <span
-        aria-hidden="true"
-        className="absolute inset-y-0 left-0 bg-accent/50"
-        style={{ width: `${share}%` }}
-      />
-      <span className="relative min-w-0 flex-1 truncate">{label}</span>
-      {action !== undefined && <span className="relative">{action}</span>}
-      <span className={cn("relative shrink-0 tabular-nums", countTone)}>
-        {count.toLocaleString()}
+        title={label}
+        className={cn("min-w-0 flex-1 truncate", (!ip || label === ip) && "font-mono")}
+      >
+        {label}
       </span>
+      {ip && ip !== label && (
+        <span title={ip} className="max-w-[41%] truncate font-mono text-muted-foreground">
+          {ip}
+        </span>
+      )}
+      {share !== undefined && (
+        <span aria-hidden className="h-[5px] w-14 bg-border">
+          <span className="block h-full bg-success" style={{ width: share + "%" }} />
+        </span>
+      )}
+      <span className="min-w-12 text-right font-mono">{count.toLocaleString()}</span>
+      {action}
     </li>
   );
 }
@@ -846,6 +863,7 @@ function RailBody({
   reserve: string;
   children: (entries: TopEntry[]) => ReactNode;
 }) {
+  const [more, setMore] = useState(false);
   if (query.isPending) {
     return (
       <div data-slot="rail-body" className={reserve} aria-hidden="true">
@@ -865,7 +883,10 @@ function RailBody({
         data-slot="rail-body"
         className={cn(reserve, "px-3.5 py-3 font-sans text-sm text-muted-foreground")}
       >
-        Couldn&apos;t load this list.
+        Couldn&apos;t load this list.{" "}
+        <button className="underline" onClick={() => void query.refetch()}>
+          Retry
+        </button>
       </div>
     );
   }
@@ -884,7 +905,17 @@ function RailBody({
         {query.data.length === 0 ? (
           <p className="px-3.5 py-3 font-sans text-sm text-muted-foreground">{emptyText}</p>
         ) : (
-          <ul>{children(query.data)}</ul>
+          <>
+            <ul>{children(more ? query.data : query.data.slice(0, 4))}</ul>
+            {query.data.length > 4 && (
+              <button
+                className="min-h-9 text-[13px] text-muted-foreground hover:underline"
+                onClick={() => setMore(!more)}
+              >
+                {more ? "Show fewer" : "Show more"}
+              </button>
+            )}
+          </>
         )}
       </div>
     </>
@@ -928,10 +959,10 @@ function RuleGroupStrip({
 }) {
   const items = Object.fromEntries(groups.map((g) => [String(g.id), g.name]));
   return (
-    <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3">
-      <Note>Quick block/allow applies to</Note>
+    <div className="flex items-center justify-between gap-2">
+      <Note>Apply rules to</Note>
       <Select items={items} value={String(value)} onValueChange={(v) => onChange(Number(v))}>
-        <SelectTrigger aria-label="Rule group" className="w-44">
+        <SelectTrigger aria-label="Rule group" className="h-[34px] w-36 bg-white dark:bg-card">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -962,27 +993,37 @@ export function Dashboard() {
   const availableGroups = groups.data ?? [];
   const [ruleGroupId, setRuleGroupId] = useState(DEFAULT_GROUP_ID);
   // A group can be deleted from the Filtering page while this is mounted.
-  const selectedGroup = availableGroups.find((g) => g.id === ruleGroupId);
+  const selectedGroup =
+    availableGroups.find((g) => g.id === ruleGroupId) ??
+    availableGroups.find((g) => g.id === DEFAULT_GROUP_ID);
   const effectiveGroupId = selectedGroup?.id ?? DEFAULT_GROUP_ID;
-  // Wait for the group list before showing the picker.
-  const quickRuleDisabled = groups.isPending || groups.isError;
-  const quickRuleDisabledReason = groups.isError
-    ? "Couldn't load groups — reload to write rules from here"
-    : "Loading groups…";
+  const readOnly = useSharedReadOnly();
+  const reason = readOnly
+    ? "Rules are read-only."
+    : groups.isPending
+      ? "Loading groups…"
+      : groups.isError || !selectedGroup
+        ? "Couldn't load groups — reload to write rules from here"
+        : "";
+  const picker = !reason && (
+    <RuleGroupStrip groups={availableGroups} value={effectiveGroupId} onChange={setRuleGroupId} />
+  );
 
   const addRule = useAddRule();
   const [ruleStatus, setRuleStatus] = useState<Record<string, RuleStatus>>({});
 
   function quickRule(action: "allow" | "block", pattern: string) {
+    if (reason) return;
+    const key = effectiveGroupId + ":" + pattern;
     // Named in the toast only when there was a choice — on a single-group
     // instance "in default" is noise, not information.
     const scope = availableGroups.length > 1 && selectedGroup ? ` in ${selectedGroup.name}` : "";
-    setRuleStatus((s) => ({ ...s, [pattern]: { state: "pending", action } }));
+    setRuleStatus((s) => ({ ...s, [key]: { state: "pending", action } }));
     addRule.mutate(
       { groupId: effectiveGroupId, action, pattern },
       {
         onSuccess: () => {
-          setRuleStatus((s) => ({ ...s, [pattern]: { state: "done", action } }));
+          setRuleStatus((s) => ({ ...s, [key]: { state: "done", action } }));
           toast.success(
             action === "block" ? `Blocked ${pattern}${scope}` : `Allowed ${pattern}${scope}`,
           );
@@ -990,7 +1031,7 @@ export function Dashboard() {
         onError: () => {
           setRuleStatus((s) => {
             const next = { ...s };
-            delete next[pattern];
+            delete next[key];
             return next;
           });
           toast.error(
@@ -1001,104 +1042,130 @@ export function Dashboard() {
     );
   }
 
+  const actions: RuleControl = (pattern, action, onOpen) => (
+    <QuickRuleAction
+      pattern={pattern}
+      action={action}
+      status={ruleStatus[effectiveGroupId + ":" + pattern]}
+      reason={pattern ? reason : "This query has no domain."}
+      picker={picker}
+      onOpen={onOpen}
+      onAction={() => quickRule(action, pattern)}
+    />
+  );
+  const stats = [overview, timeline, topBlocked, topClients];
+  const unavailable = stats.every((query) => query.isError && !query.data);
+  const empty = overview.data?.total === 0 && timeline.data?.length === 0 && !timeline.isError;
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto font-mono">
-      {/* The design gives the page no visible title — the chrome's own tab
-          already says Dashboard — but a page still needs one heading. */}
-      <h1 className="sr-only">Dashboard</h1>
-
-      <StatStrip overview={overview} hours={hours} />
-      <QueryVolume timeline={timeline} hours={hours} />
-
-      <div className="flex flex-1 flex-col lg:flex-row lg:items-stretch">
-        <LiveQueries
-          quickRule={quickRule}
-          ruleStatus={ruleStatus}
-          quickRuleDisabled={quickRuleDisabled}
-          quickRuleDisabledReason={quickRuleDisabledReason}
-        />
-
-        <div className="shrink-0 max-lg:border-t max-lg:border-border lg:w-80">
-          <RailPanel
-            title="Top blocked"
-            note="blocked only"
-            // The panel counts blocks, so the log it opens counts blocks:
-            // the filter is in the URL (see pages/queries.tsx's URL_FILTERS)
-            // and applies on arrival.
-            allTo="/queries?decision=blocked"
-            allLabel="All blocked domains in the query log"
-            className="border-b border-border"
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <h1 className="sr-only max-sm:hidden">Dashboard</h1>
+      {!unavailable && <StatStrip overview={overview} hours={hours} />}
+      {unavailable ? (
+        <section
+          role="alert"
+          className="flex min-h-[340px] flex-col items-center justify-center gap-3 border-b p-4 text-center"
+        >
+          <CircleAlert className="text-destructive" />
+          <h2 className="text-xl font-bold">Statistics unavailable</h2>
+          <Note>Check the server connection and try again.</Note>
+          <Button
+            variant="outline"
+            className="h-11 min-w-36"
+            onClick={() => stats.forEach((query) => void query.refetch())}
           >
-            <RailBody
-              query={topBlocked}
-              what="top blocked"
-              emptyText="Nothing blocked in this window yet."
-              rows={TOP_BLOCKED_N}
-              reserve="min-h-48"
+            <RefreshCw />
+            Try again
+          </Button>
+        </section>
+      ) : empty ? (
+        <section className="flex min-h-[340px] flex-col items-center justify-center gap-3 border-b p-4 text-center">
+          <Radio className="text-muted-foreground" />
+          <h2 className="text-xl font-bold">No queries {windowPhrase(hours)}</h2>
+          <Note className="max-w-sm">Check that your devices use dnsaur for DNS.</Note>
+          {hours < 168 && (
+            <Link
+              className="border px-5 py-3 text-sm font-medium text-primary hover:bg-accent"
+              to="/?window=7d"
             >
-              {(entries) => {
-                const max = maxCount(entries);
-                return entries.map((entry) => (
-                  <RailRow
-                    key={entry.key}
-                    label={entry.key}
-                    count={entry.count}
-                    share={(entry.count / max) * 100}
-                    countTone="text-chart-blocked"
-                    action={
-                      <QuickRuleAction
-                        pattern={entry.key}
-                        action="allow"
-                        status={ruleStatus[entry.key]}
-                        disabled={quickRuleDisabled}
-                        disabledReason={quickRuleDisabledReason}
-                        onAction={quickRule}
+              Show last 7 days
+            </Link>
+          )}
+        </section>
+      ) : (
+        <QueryVolume timeline={timeline} hours={hours} />
+      )}
+      <div className="flex flex-col xl:flex-row">
+        <LiveQueries actions={actions} picker={empty || unavailable ? null : picker} />
+        {!unavailable &&
+          !(
+            empty &&
+            topBlocked.data?.length === 0 &&
+            topClients.data?.length === 0 &&
+            !topBlocked.isError &&
+            !topClients.isError
+          ) && (
+            <div className="grid shrink-0 max-xl:border-t sm:max-xl:grid-cols-2 xl:w-[388px]">
+              <RailPanel
+                title="Top blocked domains"
+                // The panel counts blocks, so the log it opens counts blocks:
+                // the filter is in the URL (see pages/queries.tsx's URL_FILTERS)
+                // and applies on arrival.
+                allTo="/queries?decision=blocked"
+                allLabel="All blocked domains in the query log"
+                className="max-sm:border-b sm:max-xl:border-r xl:border-b"
+              >
+                <RailBody
+                  query={topBlocked}
+                  what="top blocked"
+                  emptyText="Nothing blocked in this window yet."
+                  rows={4}
+                  reserve="min-h-36"
+                >
+                  {(entries) => {
+                    const max = maxCount(entries);
+                    return entries.map((entry) => (
+                      <RailRow
+                        key={entry.key}
+                        label={entry.key}
+                        count={entry.count}
+                        share={(entry.count / max) * 100}
+                        action={actions(entry.key, "allow")}
                       />
-                    }
-                  />
-                ));
-              }}
-            </RailBody>
-          </RailPanel>
+                    ));
+                  }}
+                </RailBody>
+              </RailPanel>
 
-          {/* "Client IPs", not "Clients", for the same reason the strip
+              {/* "Client IPs", not "Clients", for the same reason the strip
               above says "Client IPs seen": the metric groups by address, so
               a registered client with two addresses is two rows here. */}
-          <RailPanel
-            title="Top client IPs"
-            allTo="/filtering/clients"
-            allLabel="All clients in Groups & Clients"
-          >
-            <RailBody
-              query={topClients}
-              what="top clients"
-              emptyText="No clients have queried in this window yet."
-              rows={TOP_CLIENTS_N}
-              reserve="min-h-40"
-            >
-              {(entries) => {
-                const max = maxCount(entries);
-                return entries.map((entry) => (
-                  <RailRow
-                    key={entry.key}
-                    label={clientNames.get(entry.key) ?? entry.key}
-                    count={entry.count}
-                    share={(entry.count / max) * 100}
-                  />
-                ));
-              }}
-            </RailBody>
-          </RailPanel>
-        </div>
+              <RailPanel
+                title="Top client IPs"
+                allTo="/filtering/clients"
+                allLabel="All clients in Groups & Clients"
+              >
+                <RailBody
+                  query={topClients}
+                  what="top clients"
+                  emptyText="No clients have queried in this window yet."
+                  rows={4}
+                  reserve="min-h-36"
+                >
+                  {(entries) => {
+                    return entries.map((entry) => (
+                      <RailRow
+                        key={entry.key}
+                        label={clientNames.get(entry.key) ?? entry.key}
+                        count={entry.count}
+                        ip={entry.key}
+                      />
+                    ));
+                  }}
+                </RailBody>
+              </RailPanel>
+            </div>
+          )}
       </div>
-
-      {availableGroups.length > 1 && (
-        <RuleGroupStrip
-          groups={availableGroups}
-          value={effectiveGroupId}
-          onChange={setRuleGroupId}
-        />
-      )}
     </div>
   );
 }

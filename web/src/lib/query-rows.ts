@@ -32,9 +32,7 @@ export const DEFAULT_GROUP_ID = 1;
  * Per-decision tint, shared by the dashboard's live feed and the query log's table.
  */
 const DECISION_TONE: Record<string, string> = {
-  blocked: "text-destructive",
-  // A failed resolve is a broken query, not a policy decision — but on a
-  // one-line readout it needs the same "look at me" weight as a block.
+  blocked: "font-bold text-primary",
   error: "text-destructive",
   stale: "text-warn",
   cached: "text-muted-foreground",
@@ -51,6 +49,7 @@ export function decisionTone(decision: string): string {
 export function clockTime(atMs: number): string {
   return new Date(atMs).toLocaleTimeString([], {
     hour: "2-digit",
+    hourCycle: "h23",
     minute: "2-digit",
     second: "2-digit",
   });

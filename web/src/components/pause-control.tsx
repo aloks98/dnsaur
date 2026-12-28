@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { LucideIcon } from "lucide-react";
-import { ChevronDown, CircleAlert, Pause, Play, Timer } from "lucide-react";
+import { ChevronDown, CircleAlert, Pause, Play, ShieldCheck, Timer } from "lucide-react";
 import { toast } from "sonner";
 import {
   Button,
@@ -39,7 +39,7 @@ interface PauseControlProps {
    * `"chrome"` is the top bar's row-1 cell: a square-edged, hairline-divided strip
    * of uppercase mono, not a button with a border and a radius.
    */
-  variant?: "button" | "chrome";
+  variant?: "button" | "chrome" | "monitor" | "warning";
 }
 
 /** Show the current blocking state and pause or resume action in one control. */
@@ -108,23 +108,62 @@ export function PauseControl({ groupId = 0, clientId = 0, variant = "button" }: 
     );
   }
 
+  if (variant === "warning" && !isPaused && (!status.isError || stateKnown)) return null;
+  if (variant === "warning" && isPaused) {
+    const until = new Date(pausedUntil).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+    return (
+      <div className="flex min-h-13 w-full items-center gap-2 border-b bg-card px-4 text-sm font-medium">
+        <CircleAlert size={16} className="text-destructive" />
+        Blocking paused until {until}
+        {!sharedReadOnly && (
+          <button
+            type="button"
+            aria-label="Resume blocking"
+            className="ml-auto min-h-11 px-2 text-primary"
+            disabled={busy}
+            onClick={onResume}
+          >
+            Resume
+          </button>
+        )}
+      </div>
+    );
+  }
+  const healthy = stateKnown && !isPaused;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         disabled={busy || sharedReadOnly}
-        className={variant === "chrome" ? cn(CHROME_CELL, chromeTone) : undefined}
+        className={
+          variant === "chrome"
+            ? cn(CHROME_CELL, chromeTone)
+            : variant === "button"
+              ? undefined
+              : cn(
+                  "flex shrink-0 items-center gap-2 px-3 text-sm font-medium hover:bg-accent max-sm:min-h-11 max-sm:text-base",
+                  !healthy && chromeTone,
+                )
+        }
         render={
-          variant === "chrome" ? undefined : (
+          variant !== "button" ? undefined : (
             <Button type="button" variant="outline" size="sm" className={buttonTone} />
           )
         }
       >
-        <StateIcon className={variant === "chrome" ? "size-3" : undefined} />
+        {variant === "monitor" && healthy ? (
+          <ShieldCheck className="size-4 text-success" />
+        ) : (
+          <StateIcon className={variant === "chrome" ? "size-3" : "size-4"} />
+        )}
         <span className="tabular-nums">{label}</span>
         {/* The visible text is the state; the accessible name still has to
             say what activating the control does. */}
         <span className="sr-only">, open blocking controls</span>
-        <ChevronDown className={variant === "chrome" ? "size-3 opacity-60" : "opacity-60"} />
+        <ChevronDown className={variant === "button" ? "opacity-60" : "size-3 opacity-60"} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {/* Menu.GroupLabel (rnui's DropdownMenuLabel) requires a

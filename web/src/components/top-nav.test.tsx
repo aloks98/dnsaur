@@ -106,9 +106,9 @@ function clickThemeToggle(menu: HTMLElement) {
 test("row 1 carries the mark, the wordmark and the four nav groups", async () => {
   renderTopNav();
 
-  // The owner's logo component, at the design's 22px tile.
+  // The owner's logo component, at the design's 28px tile.
   const mark = screen.getByRole("img", { name: /dnsaur logo/i });
-  expect(mark).toHaveAttribute("width", "22");
+  expect(mark).toHaveAttribute("width", "28");
   expect(screen.getByText("dnsaur")).toBeInTheDocument();
 
   // Real landmark semantics, carried over from the sidebar this replaced.
@@ -246,7 +246,7 @@ test("the search cell names itself and shows the platform's shortcut as a Kbd", 
   renderTopNav();
 
   const search = screen.getByRole("button", { name: /search/i });
-  expect(search).toHaveAccessibleName("search Ctrl+K");
+  expect(search).toHaveAccessibleName("Search Ctrl+K");
 
   const kbd = search.querySelector("kbd");
   expect(kbd).not.toBeNull();
@@ -259,7 +259,7 @@ test("the search cell shows ⌘K on an Apple platform", async () => {
   vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
   renderTopNav();
 
-  expect(screen.getByRole("button", { name: /search/i })).toHaveAccessibleName("search ⌘K");
+  expect(screen.getByRole("button", { name: /search/i })).toHaveAccessibleName("Search ⌘K");
 });
 
 test("the System menu carries Settings, Account, the signed-in user, theme and log out", async () => {
@@ -407,7 +407,7 @@ test("a main carries no chip", async () => {
 });
 
 // Stage 2 parked resolver health in row 2's filled cell for want of a home.
-test("the two health readouts sit together in row 1, and only blocking is filled", async () => {
+test("the two health readouts sit together in row 1, with separate state icons", async () => {
   renderTopNav();
 
   const blocking = screen.getByRole("button", { name: /open blocking controls/i });
@@ -423,15 +423,8 @@ test("the two health readouts sit together in row 1, and only blocking is filled
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
 
-  // Blocking is row 1's filled cell — it's the control that changes what dnsaur
-  // does.
-  expect(blocking.className).toContain("bg-primary");
-  expect(blocking.className).toContain("text-primary-foreground");
-  expect(resolver.className).not.toContain("bg-primary");
-  expect(resolver.className).toContain("text-primary");
-  // The strings stay sentence case (accessible names, assertions); the cell
-  // is what uppercases them.
-  expect(blocking.className).toContain("uppercase");
+  expect(blocking.querySelector("svg")).toHaveClass("text-success");
+  expect(resolver.querySelector("[aria-hidden]")).toHaveClass("bg-success");
 });
 
 // The fill is a claim, so only the states we've actually read from GET /blocking may
@@ -470,7 +463,7 @@ test("a paused instance fills warning; an unreadable status fills nothing", asyn
 
 // --- row 2's contextual cells ------------------------------------------------
 
-test("the dashboard's chrome carries the window selector and the filled CTA", async () => {
+test("the dashboard's chrome carries the window selector and one link to the log", async () => {
   renderTopNav({ route: "/" });
 
   const windows = screen.getByRole("group", { name: "Time window" });
@@ -489,9 +482,8 @@ test("the dashboard's chrome carries the window selector and the filled CTA", as
     "false",
   );
 
-  const cta = screen.getByRole("link", { name: /view query log/i });
-  expect(cta).toHaveAttribute("href", "/queries");
-  expect(cta.className).toContain("bg-primary");
+  expect(screen.getByRole("link", { name: "Query Log" })).toHaveAttribute("href", "/queries");
+  expect(screen.queryByRole("link", { name: /view query log/i })).not.toBeInTheDocument();
 });
 
 test("picking a window writes it to the URL, replacing rather than stacking history", async () => {
@@ -536,7 +528,7 @@ function modeCell(): HTMLElement {
 }
 
 function tailToggle(): HTMLElement {
-  return screen.getByRole("button", { name: /(pause|resume) tail/i });
+  return screen.getByRole("button", { name: /^(pause|resume)$/i });
 }
 
 /** The dot's tone — the readout's other half, and the half a screen reader
@@ -545,7 +537,7 @@ function modeDot(): HTMLElement {
   return modeCell().querySelector("[aria-hidden]") as HTMLElement;
 }
 
-test("the query log's chrome carries one mode readout and the filled tail toggle", async () => {
+test("the query log's chrome carries one mode readout and the tail toggle", async () => {
   renderTopNav({ route: "/queries" });
 
   // Its own tabs, still marking the page you're on.
@@ -557,10 +549,7 @@ test("the query log's chrome carries one mode readout and the filled tail toggle
   expect(screen.queryByRole("link", { name: /view query log/i })).not.toBeInTheDocument();
   expect(screen.queryByRole("group", { name: "Time window" })).not.toBeInTheDocument();
 
-  // The design's filled cell on this screen, labelled with what it does
-  // rather than with the state it's in — the readout beside it owns that.
-  expect(tailToggle()).toHaveTextContent("Pause tail");
-  expect(classes(tailToggle())).toContain("bg-primary");
+  expect(tailToggle()).toHaveTextContent("Pause");
 
   // An earlier revision carried this note up here; it's gone from the
   // design, and the mode readout says the useful half of it.
@@ -575,8 +564,8 @@ test("the mode readout collapses filter, pause and stream health into one cell",
   expect(classes(modeDot())).toContain("bg-warn");
 
   act(() => setLiveTailReport({ filtered: false, streamState: "open", reconnect: () => {} }));
-  expect(modeCell()).toHaveTextContent(/live tail/i);
-  expect(classes(modeDot())).toContain("bg-primary");
+  expect(modeCell()).toHaveTextContent(/^live$/i);
+  expect(classes(modeDot())).toContain("bg-success");
 
   // A pause outranks the stream's own state — a paused tail isn't
   // connecting to anything.
@@ -588,7 +577,7 @@ test("the mode readout collapses filter, pause and stream health into one cell",
   // ...and a filter outranks both: the page has swapped the stream for
   // paged search, so the stream's health is not a thing to report.
   act(() => setLiveTailReport({ filtered: true, streamState: "failed", reconnect: () => {} }));
-  expect(modeCell()).toHaveTextContent(/filtered · paged/i);
+  expect(modeCell()).toHaveTextContent(/history/i);
   expect(classes(modeDot())).toContain("bg-muted-foreground");
   expect(screen.queryByRole("button", { name: "Reconnect" })).not.toBeInTheDocument();
 });
@@ -607,22 +596,17 @@ test("a dead stream says so and offers the click that revives it", async () => {
   expect(reconnect).toHaveBeenCalledTimes(1);
 });
 
-test("the toggle pauses and resumes the shared tail flag, and wears the warning fill while paused", async () => {
+test("the toggle pauses and resumes the shared tail flag", async () => {
   renderTopNav({ route: "/queries" });
   act(() => setLiveTailReport({ filtered: false, streamState: "open", reconnect: () => {} }));
 
   fireEvent.click(tailToggle());
-  await waitFor(() => expect(tailToggle()).toHaveTextContent("Resume tail"));
+  await waitFor(() => expect(tailToggle()).toHaveTextContent("Resume"));
   // The flag the routed page below reads (lib/live-tail.ts) really moved.
   expect(readLiveTailPaused()).toBe(true);
-  expect(classes(tailToggle())).toContain("bg-warn");
-  // White on solid --warning is 4.10:1 in light and 2.18:1 in dark; the
-  // app's on-solid-amber token is what clears AA in both.
-  expect(classes(tailToggle())).toContain("text-warning-solid-foreground");
-  expect(tailToggle().className).not.toContain("text-primary-foreground");
-
+  expect(modeCell()).toHaveTextContent("Paused");
   fireEvent.click(tailToggle());
-  await waitFor(() => expect(tailToggle()).toHaveTextContent("Pause tail"));
+  await waitFor(() => expect(tailToggle()).toHaveTextContent("Pause"));
   expect(readLiveTailPaused()).toBe(false);
 });
 
@@ -630,7 +614,7 @@ test("the toggle pauses and resumes the shared tail flag, and wears the warning 
 test("no other screen gets the tail cells", async () => {
   renderTopNav({ route: "/settings" });
 
-  expect(screen.queryByRole("button", { name: /(pause|resume) tail/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^(pause|resume)$/i })).not.toBeInTheDocument();
   expect(screen.queryByRole("status", { name: "Query log" })).not.toBeInTheDocument();
 });
 
