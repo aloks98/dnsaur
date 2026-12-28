@@ -194,8 +194,9 @@ export interface ZoneNotify {
 }
 
 /** Monitor delivery per NOTIFY target. */
-export function useZoneNotifies(zoneId: number) {
+export function useZoneNotifies(zoneId: number, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: zoneNotifyKeys.list(zoneId),
     queryFn: () => api.get<ZoneNotify[]>(`/zones/${zoneId}/notifies`),
     refetchInterval: (query) => ((query.state.data?.length ?? 0) > 0 ? TRANSFER_POLL_MS : false),

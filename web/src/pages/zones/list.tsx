@@ -1,17 +1,9 @@
 import { useReadOnly } from "../../hooks/use-auth";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import {
-  ArrowDownToLine,
-  ChevronRight,
-  EllipsisVertical,
-  Lock,
-  Plus,
-  TriangleAlert,
-  X,
-} from "lucide-react";
+import { ArrowDownToLine, ChevronRight, Ellipsis, Lock, Plus, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
-import { useForm, useFormState, useWatch, type Control } from "react-hook-form";
+import { useForm, useWatch, type Control } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
@@ -26,7 +18,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertTitle,
-  Badge,
+  FormLabel,
+  FormDescription,
   Button,
   cn,
   Collapsible,
@@ -59,6 +52,7 @@ import {
   useRecordsFollowTransfers,
   useRefreshZone,
   useUpdateZone,
+  useZoneNotifies,
   useZoneRecords,
   useZones,
 } from "../../hooks/use-zones";
@@ -66,11 +60,15 @@ import { useTSIGKeys } from "../../hooks/use-tsig-keys";
 import { useSharedReadOnly } from "../../hooks/use-sync";
 import { ManagedNotice } from "../../components/managed-notice";
 import { StaleDataAlert } from "../../components/stale-data-alert";
+import { notifyRollup } from "../../lib/notify";
 import { relativeTime } from "../../lib/format";
 import { dnsNameSchema } from "../../lib/dns-name";
 import { RenameDialog } from "../dialogs";
 import { lastTransferError, pullsFromAMaster, pullState, transferErrorLead } from "../../lib/zones";
-import { ZONE_TYPE_VARIANT } from "./zone-type-variant";
+import { PhoneMenu } from "../../components/top-nav";
+import { PHONE, useMediaQuery } from "../../hooks/use-media-query";
+import { ZoneEditor, fieldStyle, selectStyle } from "./editor";
+import { ZoneFilters, useZoneFilters } from "./filters";
 
 /**
  * The types the create row's select offers, which is exactly the set the API accepts
@@ -126,7 +124,8 @@ const ADD_ZONE_DEFAULTS: AddZoneValues = {
   tsig_key_id: "",
 };
 
-const GRID = "grid grid-cols-[1fr_108px_192px_116px_84px_116px_92px] items-center gap-3.5 px-4";
+const GRID =
+  "grid grid-cols-[minmax(0,1fr)_minmax(105px,36%)_34px] items-center gap-x-2 px-4 sm:grid-cols-[minmax(0,1fr)_100px_160px_72px_44px] sm:gap-x-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_11%_16%_10%_13%_13%_44px]";
 
 function daysAgo(epochMs: number): string {
   const days = Math.max(0, Math.floor((Date.now() - epochMs) / 86_400_000));
@@ -256,28 +255,43 @@ function pullWarning(zone: Zone): {
   }
 }
 
-/** Request each zone's record count when its row becomes visible. */
-function RecordsCell({ zoneId }: { zoneId: number }) {
-  const cell = useRef<HTMLSpanElement>(null);
-  const [onScreen, setOnScreen] = useState(false);
+/** Only poll configured notification targets while the row is visible. */
+function useRowVisibility() {
+  const row = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(typeof IntersectionObserver === "undefined");
   useEffect(() => {
-    if (onScreen) return;
-    const el = cell.current;
-    if (!el || typeof IntersectionObserver === "undefined") {
-      setOnScreen(true);
-      return;
-    }
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) setOnScreen(true);
-    });
+    const el = row.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
     observer.observe(el);
     return () => observer.disconnect();
-  }, [onScreen]);
+  }, []);
+  return { row, visible };
+}
 
+function NotificationStatus({ zoneId }: { zoneId: number }) {
+  const targets = useZoneNotifies(zoneId);
+  const { behind } = notifyRollup(targets.data ?? []);
+  if (!behind) return null;
+  return (
+    <Link
+      to={`/zones/${zoneId}?tab=transfers`}
+      className="relative mt-1 flex w-fit items-center gap-1.5 text-[13px] font-medium hover:underline"
+    >
+      <TriangleAlert aria-hidden size={14} className="shrink-0 text-warning-foreground" />
+      {behind} {behind === 1 ? "notification" : "notifications"} behind
+    </Link>
+  );
+}
+
+function RecordsCell({ zoneId, onScreen }: { zoneId: number; onScreen: boolean }) {
   const records = useZoneRecords(zoneId, { enabled: onScreen });
   return (
-    <span ref={cell} className="text-right font-mono text-sm">
+    <span className="sm:font-mono sm:text-sm">
       {records.data ? records.data.length.toLocaleString() : "—"}
+      {records.data && (
+        <span className="sm:hidden"> {records.data.length === 1 ? "record" : "records"}</span>
+      )}
     </span>
   );
 }
@@ -291,22 +305,31 @@ export function UpstreamField({
   control: Control<AddZoneValues>;
 }) {
   const forwarder = type === "forwarder";
-  if (!forwarder && !pullsFromAMaster(type)) return <span />;
+  if (!forwarder && !pullsFromAMaster(type)) return null;
   return (
     <FormField
       control={control}
       name={forwarder ? "forward_to" : "primaries"}
-      render={({ field }) => (
-        <FormItem>
+      render={({ field, fieldState }) => (
+        <FormItem className="min-w-0 gap-1.5">
+          <FormLabel>{forwarder ? "Forward to" : "Primary servers"}</FormLabel>
           <FormControl>
             <Input
               {...field}
               aria-label={forwarder ? "Forward to" : "Primary servers"}
               placeholder={forwarder ? "10.0.0.1, 10.0.0.2:5353" : "192.168.150.1:53"}
               autoComplete="off"
-              className="font-mono"
+              className={cn(fieldStyle, "font-mono")}
             />
           </FormControl>
+          <FormMessage />
+          {!fieldState.error && (
+            <FormDescription className="text-[13px] lg:sr-only">
+              {forwarder
+                ? "Upstream servers, comma separated."
+                : "Primary servers, comma separated."}
+            </FormDescription>
+          )}
         </FormItem>
       )}
     />
@@ -324,14 +347,8 @@ export function TSIGKeyField({
   type: Zone["type"];
   control: Control<AddZoneValues>;
 }) {
-  if (!pullsFromAMaster(type)) return <TSIGKeyFieldPlaceholder />;
+  if (!pullsFromAMaster(type)) return null;
   return <TSIGKeySelect control={control} />;
-}
-
-/** The SERIAL column's resting content: the same em dash every other
- * server-decided cell in the create row shows. */
-function TSIGKeyFieldPlaceholder() {
-  return <span className="text-right font-mono text-sm text-muted-foreground">—</span>;
 }
 
 function TSIGKeySelect({ control }: { control: Control<AddZoneValues> }) {
@@ -341,10 +358,11 @@ function TSIGKeySelect({ control }: { control: Control<AddZoneValues> }) {
       control={control}
       name="tsig_key_id"
       render={({ field }) => (
-        <FormItem>
+        <FormItem className="min-w-0 gap-1.5">
+          <FormLabel>TSIG key (optional)</FormLabel>
           <FormControl>
-            <NativeSelect {...field} aria-label="TSIG key">
-              <NativeSelectOption value="">No TSIG</NativeSelectOption>
+            <NativeSelect {...field} aria-label="TSIG key" className={selectStyle}>
+              <NativeSelectOption value="">No key</NativeSelectOption>
               {(keys.data ?? []).map((key) => (
                 <NativeSelectOption key={key.id} value={String(key.id)}>
                   {key.name}
@@ -358,56 +376,6 @@ function TSIGKeySelect({ control }: { control: Control<AddZoneValues> }) {
   );
 }
 
-export function CreateRowHint({
-  type,
-  control,
-}: {
-  type: Zone["type"];
-  control: Control<AddZoneValues>;
-}) {
-  const forwarder = type === "forwarder";
-  const pulls = pullsFromAMaster(type);
-  // The field whose error this cell shows, which is the same switch
-  // UpstreamField makes one row above — deliberately derived from `type`
-  // once, so the message and the input it sits under can never name
-  // different fields.
-  const upstreamField = forwarder ? "forward_to" : "primaries";
-  const { errors } = useFormState({ control });
-  const nameError = errors.name?.message;
-  const upstreamError = errors[upstreamField]?.message;
-  return (
-    <div className={cn(GRID, "items-start pb-2.5 text-xs text-pretty")}>
-      <span>
-        {nameError && <FormField control={control} name="name" render={() => <FormMessage />} />}
-      </span>
-      <span />
-      <span>
-        {forwarder || pulls ? (
-          upstreamError ? (
-            // Forwarders can have no upstreams. Only primaries currently produce validation errors here.
-            <FormField control={control} name={upstreamField} render={() => <FormMessage />} />
-          ) : (
-            <span className="text-muted-foreground">
-              {forwarder
-                ? "Upstream servers, comma separated."
-                : "Primary servers, comma separated."}
-            </span>
-          )
-        ) : null}
-      </span>
-      <span>{pulls && <span className="text-muted-foreground">Optional.</span>}</span>
-      <span />
-      <span />
-      <span />
-    </div>
-  );
-}
-
-/**
- * The create row: one persistent band, not a dialog — matching the create affordance
- * already used for groups and clients (see filtering/groups-clients.tsx's
- * AddGroupRow).
- */
 function AddZoneRow({ onClose }: { onClose: () => void }) {
   const createZone = useCreateZone();
   const form = useForm<AddZoneValues>({
@@ -456,70 +424,72 @@ function AddZoneRow({ onClose }: { onClose: () => void }) {
 
   return (
     <Form {...form}>
-      <form
-        onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
-        noValidate
-        data-slot="add-zone-row"
-        className="shrink-0 border-b border-border bg-card shadow-[inset_3px_0_0_var(--primary)]"
+      <ZoneEditor
+        title="New zone"
+        submit="Create zone"
+        pending={createZone.isPending}
+        onClose={onClose}
+        onSubmit={form.handleSubmit(onSubmit)}
       >
-        <div className={cn(GRID, "py-2.5")}>
-          <FormField
-            control={form.control}
-            name="name"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    {...field}
-                    aria-label="Zone name"
-                    placeholder="home.lan"
-                    autoComplete="off"
-                    className="font-mono"
-                  />
-                </FormControl>
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="type"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  {/* The four types the API creates — see CREATABLE_TYPES. */}
-                  <NativeSelect {...field} aria-label="Zone type">
-                    {CREATABLE_TYPES.map((t) => (
-                      <NativeSelectOption key={t} value={t}>
-                        {t}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                </FormControl>
-              </FormItem>
-            )}
-          />
-          <UpstreamField type={type} control={form.control} />
-          <TSIGKeyField type={type} control={form.control} />
-          <span className="text-right font-mono text-sm text-muted-foreground">—</span>
-          <span className="text-right font-mono text-xs text-muted-foreground">—</span>
-          <div className="flex items-center justify-end gap-1">
-            <Button type="submit" size="sm" disabled={createZone.isPending}>
-              {createZone.isPending ? "Adding…" : "Add"}
-            </Button>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Close the add-zone row"
-              onClick={onClose}
-            >
-              <X />
-            </Button>
-          </div>
-        </div>
-
-        <CreateRowHint type={type} control={form.control} />
-      </form>
+        <FormField
+          control={form.control}
+          name="name"
+          render={({ field }) => (
+            <FormItem className="min-w-0 gap-1.5">
+              <FormLabel>Zone name</FormLabel>
+              <FormControl>
+                <Input
+                  {...field}
+                  aria-label="Zone name"
+                  placeholder="home.lan"
+                  autoComplete="off"
+                  className={cn(fieldStyle, "font-mono")}
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="type"
+          render={({ field }) => (
+            <FormItem className="min-w-0 gap-1.5">
+              <FormLabel>Zone type</FormLabel>
+              <FormControl>
+                <NativeSelect
+                  {...field}
+                  aria-label="Zone type"
+                  className={cn(selectStyle, "[&>select]:capitalize")}
+                >
+                  {CREATABLE_TYPES.map((t) => (
+                    <NativeSelectOption key={t} value={t}>
+                      {t}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </FormControl>
+              <FormDescription className="text-[13px] lg:sr-only">
+                {
+                  {
+                    primary: "Manage records on this server.",
+                    secondary: "Copy records from a primary server.",
+                    stub: "Fetch name servers and their addresses.",
+                    forwarder: "Forward queries to the servers below.",
+                  }[type]
+                }
+              </FormDescription>
+            </FormItem>
+          )}
+        />
+        <UpstreamField type={type} control={form.control} />
+        <TSIGKeyField type={type} control={form.control} />
+        {type === "forwarder" && (
+          <p className="text-sm text-muted-foreground">
+            Queries return SERVFAIL if no upstream responds.
+          </p>
+        )}
+      </ZoneEditor>
     </Form>
   );
 }
@@ -537,16 +507,20 @@ function StatusCell({
   // Baseline-aligned rather than centred, and nudged down to sit on the
   // status word's own baseline — so a two-line cell keeps the dot beside the
   // line it is about instead of floating between the two.
-  const dot = <span aria-hidden className={cn("mt-[5px] size-1.5 shrink-0", status.dot)} />;
+  const dot = warning ? (
+    <TriangleAlert className={cn("size-3.5 shrink-0 self-start mt-0.5", status.text)} />
+  ) : (
+    <span aria-hidden className={cn("size-[7px] shrink-0", status.dot)} />
+  );
   const body = (
     <span className="flex min-w-0 flex-col gap-0.5">
-      <span className={cn("text-sm", status.text)}>{status.label}</span>
+      <span className={cn("text-[13px] font-medium", status.text)}>{status.label}</span>
       {/* The sub-line: when it was last tried, then what went wrong. */}
       {warning && (
         <span
           data-testid="zone-pull-warning"
           className={cn(
-            "flex min-w-0 items-baseline gap-1.5 font-mono text-[10.5px]",
+            "hidden min-w-0 items-baseline gap-1.5 text-xs sm:flex",
             warning.tone === "bad" ? "text-destructive-foreground" : "text-warning-foreground",
           )}
         >
@@ -570,7 +544,7 @@ function StatusCell({
 
   if (!warning && zone.type !== "forwarder") {
     return (
-      <span data-testid="zone-status" className="flex min-w-0 items-baseline gap-2">
+      <span data-testid="zone-status" className="flex min-w-0 items-center gap-2">
         {dot}
         {body}
       </span>
@@ -585,7 +559,7 @@ function StatusCell({
         data-testid="zone-status"
         render={<span />}
         tabIndex={0}
-        className="flex min-w-0 cursor-help items-baseline gap-2 rounded-xs"
+        className="relative flex min-w-0 cursor-help items-center gap-2 rounded-xs"
       >
         {dot}
         {body}
@@ -597,7 +571,7 @@ function StatusCell({
         align="start"
         // bg-tooltip rather than the component's bg-foreground, which flips with the
         // mode and put a near-white slab on a near-black page.
-        className="max-w-[380px] bg-tooltip text-tooltip-foreground [&_[data-side]]:bg-tooltip [&_[data-side]]:fill-tooltip"
+        className="max-w-[min(380px,90vw)] bg-tooltip text-tooltip-foreground [&_[data-side]]:bg-tooltip [&_[data-side]]:fill-tooltip"
       >
         {warning ? (
           <span className="flex flex-col gap-1.5">
@@ -629,14 +603,17 @@ function StatusCell({
 
 function ZoneRow({
   zone,
+  showNotifications,
   onClone,
   onDelete,
 }: {
   zone: Zone;
+  showNotifications?: boolean;
   /** Absent for a built-in zone, which has no menu to hold the action. */
   onClone?: () => void;
   onDelete?: () => void;
 }) {
+  const { row, visible } = useRowVisibility();
   const isInternal = zone.type === "internal";
   const status = zoneStatus(zone);
   const warning = pullWarning(zone);
@@ -680,46 +657,44 @@ function ZoneRow({
 
   return (
     <div
+      ref={row}
       data-testid="zone-row"
       data-slot="zone-row"
       className={cn(
-        "border-b border-border-muted",
-        isInternal && "bg-muted/30 text-muted-foreground",
-        // A row whose status cell carries a warning gets a left-edge mark
-        // and a tint — the same "this needs a human" treatment idle filter
-        // lists get in filtering/lists.tsx, on the row that holds the reason.
-        warning?.tone === "bad" && "bg-destructive/5 shadow-[inset_3px_0_0_var(--destructive)]",
-        warning?.tone === "warn" && "bg-warning/5 shadow-[inset_3px_0_0_var(--warning)]",
+        "relative border-b text-sm",
+        isInternal ? "text-muted-foreground" : "hover:bg-card focus-within:bg-card",
       )}
     >
-      <div className={cn(GRID, "py-2.5")}>
-        {isInternal ? (
-          <span className="flex min-w-0 items-center gap-1.5 truncate text-sm" title={zone.name}>
-            <Lock aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="truncate">{zone.name}</span>
-          </span>
-        ) : (
-          // Zone detail owns SOA fields and records.
-          <span className="flex min-w-0 items-center gap-1.5">
+      <div className={cn(GRID, "min-h-[76px] py-2 sm:min-h-[58px] sm:py-1.5")}>
+        <div className="flex min-w-0 items-center gap-2 max-sm:self-end">
+          {isInternal ? (
+            <>
+              <Lock size={14} />
+              <span className="truncate" title={zone.name}>
+                {zone.name}
+              </span>
+            </>
+          ) : (
             <Link
               to={`/zones/${zone.id}`}
-              className="truncate text-sm font-medium text-primary underline decoration-2 underline-offset-[3px]"
+              className="flex min-w-0 items-center gap-2 font-mono font-medium text-primary after:absolute after:inset-0"
               title={zone.name}
             >
-              {zone.name}
+              <span className="truncate">{zone.name}</span>
+              <ChevronRight className="hidden size-3.5 shrink-0 sm:block" aria-hidden />
             </Link>
-            {/* A pulled zone is marked at its name, not only by its type
-                badge: the badge says what kind of zone it is, this says the
-                records under it were written by someone else. It is also the
-                one thing that stays visible when the type column is scanned
-                past. */}
+          )}
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 max-sm:col-start-1 max-sm:row-start-2 max-sm:self-start max-sm:pt-1 max-sm:text-[13px] max-sm:text-muted-foreground sm:contents">
+          <span className="flex items-center gap-1.5">
+            <span className="capitalize">{zone.type}</span>
             {pullsFromAMaster(zone.type) && (
               <Tooltip>
                 <TooltipTrigger
                   render={
                     <ArrowDownToLine
                       aria-label="Pulled from another server"
-                      className="size-3 shrink-0 text-muted-foreground"
+                      className="relative hidden size-3.5 text-muted-foreground sm:block"
                     />
                   }
                 />
@@ -727,27 +702,42 @@ function ZoneRow({
               </Tooltip>
             )}
           </span>
-        )}
-        <span>
-          <Badge variant={ZONE_TYPE_VARIANT[zone.type]}>{zone.type}</Badge>
+          <span className="text-muted-foreground sm:col-start-4 sm:row-start-1">
+            {zone.type === "forwarder" ? (
+              <span className="max-sm:hidden">—</span>
+            ) : (
+              <>
+                <span aria-hidden className="mr-1 sm:hidden">
+                  ·
+                </span>
+                <RecordsCell zoneId={zone.id} onScreen={visible} />
+              </>
+            )}
+          </span>
+        </div>
+        <div className="min-w-0 max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1 sm:col-start-3 sm:row-start-1">
+          <StatusCell zone={zone} status={status} warning={warning} />
+          {showNotifications && visible && zone.notify_to && (
+            <NotificationStatus zoneId={zone.id} />
+          )}
+        </div>
+        <span className="hidden font-mono text-muted-foreground lg:block">
+          {zone.type === "forwarder" ? "—" : zone.soa_serial}
         </span>
-        <StatusCell zone={zone} status={status} warning={warning} />
-        {/* Display the serial without digit grouping. */}
-        <span className="text-right font-mono text-sm">{zone.soa_serial}</span>
-        <RecordsCell zoneId={zone.id} />
-        <span className="text-right font-mono text-xs">{relativeTime(zone.modified_at)}</span>
-        <span className="flex items-center justify-end">
+        <span className="hidden text-muted-foreground lg:block">
+          {relativeTime(zone.modified_at)}
+        </span>
+        <span className="flex items-center justify-end max-sm:col-start-3 max-sm:row-span-2 max-sm:row-start-1">
           {isInternal ? (
-            <span className="font-mono text-[9.5px] tracking-widest text-muted-foreground uppercase">
-              Built-in
-            </span>
+            <span className="text-xs text-muted-foreground max-sm:sr-only">Built-in</span>
           ) : (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
                   <Button
                     type="button"
-                    size="icon-sm"
+                    size="icon"
+                    className="relative size-11"
                     variant="ghost"
                     // Named for the zone, not just "Actions": in a list of
                     // forty rows the bare word is forty identical buttons.
@@ -755,7 +745,7 @@ function ZoneRow({
                   />
                 }
               >
-                <EllipsisVertical />
+                <Ellipsis />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 {/* Only secondary and stub zones have a master to refresh from. */}
@@ -810,7 +800,7 @@ function BuiltinsDisclosure({ zones }: { zones: Zone[] }) {
     <Collapsible open={open} onOpenChange={setOpen}>
       <CollapsibleTrigger
         type="button"
-        className="flex w-full cursor-pointer items-center gap-[9px] border-b border-border-muted px-4 py-[9px] text-left font-mono text-[11px] text-muted-foreground select-none hover:bg-muted hover:text-foreground"
+        className="flex min-h-[50px] w-full cursor-pointer items-center gap-2 px-4 sm:px-6 text-left text-sm text-muted-foreground select-none hover:bg-muted hover:text-foreground"
       >
         <ChevronRight
           aria-hidden="true"
@@ -819,6 +809,7 @@ function BuiltinsDisclosure({ zones }: { zones: Zone[] }) {
         <span>
           {zones.length} built-in {zones.length === 1 ? "zone" : "zones"}
         </span>
+        <Lock aria-hidden size={14} />
       </CollapsibleTrigger>
       <CollapsibleContent>
         {zones.map((zone) => (
@@ -845,6 +836,8 @@ export function ZonesList() {
   const [deleteTarget, setDeleteTarget] = useState<Zone | null>(null);
   const [cloneTarget, setCloneTarget] = useState<Zone | null>(null);
 
+  const phone = useMediaQuery(PHONE);
+  const filters = useZoneFilters(CREATABLE_TYPES);
   const all = useMemo(() => zones.data ?? [], [zones.data]);
   // Exclude built-ins so a fresh install shows the empty state.
   const { mine, builtins } = useMemo(() => {
@@ -854,6 +847,11 @@ export function ZonesList() {
     return { mine, builtins };
   }, [all]);
 
+  const visible = mine.filter(
+    (z) =>
+      (!filters.type || z.type === filters.type) &&
+      z.name.toLowerCase().includes(filters.name.trim().toLowerCase()),
+  );
   function onConfirmDelete() {
     if (!deleteTarget) return;
     const target = deleteTarget;
@@ -907,58 +905,58 @@ export function ZonesList() {
   } else {
     body = (
       <>
-        {mine.length > 0 &&
-          mine.map((zone) => (
-            <ZoneRow
-              key={zone.id}
-              zone={zone}
-              onClone={() => setCloneTarget(zone)}
-              onDelete={() => setDeleteTarget(zone)}
-            />
-          ))}
-        {builtins.length > 0 && <BuiltinsDisclosure zones={builtins} />}
-        {mine.length === 0 && (
-          <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center">
-            <p className="font-heading text-sm font-semibold">No authoritative zones configured</p>
-            {!addOpen && (
-              <Button
-                type="button"
-                size="sm"
-                disabled={sharedReadOnly}
-                onClick={() => setAddOpen(true)}
-              >
-                <Plus />
-                New zone
-              </Button>
-            )}
-          </div>
+        {visible.map((zone) => (
+          <ZoneRow
+            key={zone.id}
+            zone={zone}
+            showNotifications={!phone}
+            onClone={() => setCloneTarget(zone)}
+            onDelete={() => setDeleteTarget(zone)}
+          />
+        ))}
+        {!filters.name && !filters.type && builtins.length > 0 && (
+          <BuiltinsDisclosure zones={builtins} />
+        )}
+        {visible.length === 0 && (
+          <p className="p-8 text-center text-sm text-muted-foreground">
+            {mine.length ? "No zones match these filters." : "No custom zones configured"}
+          </p>
         )}
       </>
     );
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center gap-2.5 border-b border-border bg-card px-4 py-2.5">
-        <span className="font-mono text-xs text-muted-foreground">
-          {mine.length} {mine.length === 1 ? "zone" : "zones"}
-        </span>
-        <div className="ml-auto flex items-center gap-3">
-          {sharedReadOnly && <ManagedNotice />}
-          {!addOpen && (
+    <div className="h-full min-h-0 overflow-y-auto">
+      <div className="flex flex-wrap items-center gap-x-3 border-b px-4 max-sm:border-0 sm:min-h-[76px] sm:px-6">
+        <div className="flex h-16 items-center gap-1 max-sm:-ml-3 sm:gap-3">
+          {phone && <PhoneMenu />}
+          <h1 className="text-[22px] font-bold tracking-tight sm:text-2xl">Zones</h1>
+          {zones.data && (
+            <span className="hidden text-sm text-muted-foreground lg:block">
+              {mine.length} {mine.length === 1 ? "zone" : "zones"}
+            </span>
+          )}
+        </div>
+        <div className="ml-auto flex min-w-0 flex-1 items-center gap-2.5 max-sm:order-last max-sm:basis-full max-sm:pt-1.5 max-sm:pb-1.5 sm:max-w-[476px] sm:gap-3">
+          <ZoneFilters filters={filters} />
+        </div>
+        {sharedReadOnly ? (
+          <span className="ml-auto">
+            <ManagedNotice />
+          </span>
+        ) : (
+          !addOpen && (
             <Button
-              type="button"
-              size="sm"
-              disabled={sharedReadOnly}
+              className="ml-auto h-11 gap-1 px-2 sm:ml-0 sm:h-9 sm:w-[124px]"
               onClick={() => setAddOpen(true)}
             >
               <Plus />
               New zone
             </Button>
-          )}
-        </div>
+          )
+        )}
       </div>
-
       {zones.isError && zones.data !== undefined && (
         <div className="shrink-0 border-b border-border p-3">
           <StaleDataAlert
@@ -969,29 +967,28 @@ export function ZonesList() {
         </div>
       )}
 
-      <div
-        className={cn(
-          GRID,
-          "shrink-0 border-b border-border py-2",
-          "font-mono text-xs tracking-widest text-muted-foreground uppercase",
-        )}
-      >
-        <span>Name</span>
-        <span>Type</span>
-        <span>Status</span>
-        <span className="text-right">Serial</span>
-        <span className="text-right">Records</span>
-        <span className="text-right">Modified</span>
-        <span className="text-right">Actions</span>
-      </div>
-
-      {addOpen && <AddZoneRow onClose={() => setAddOpen(false)} />}
-
+      {addOpen && !sharedReadOnly && <AddZoneRow onClose={() => setAddOpen(false)} />}
+      {visible.length > 0 && (
+        <div
+          className={cn(
+            GRID,
+            "hidden h-[38px] border-b bg-card text-[13px] text-muted-foreground sm:grid",
+          )}
+        >
+          <span>Name</span>
+          <span>Type</span>
+          <span>Status</span>
+          <span>Records</span>
+          <span className="hidden lg:block">Serial</span>
+          <span className="hidden lg:block">Modified</span>
+        </div>
+      )}
       {/* Blank rather than pre-filled with the source's name: the one value a
           copy cannot inherit is the one being asked for, and a field holding
           a name the server will refuse is a field that has to be cleared
           before it can be used. */}
       <RenameDialog
+        fullScreenOnPhone
         targetId={cloneTarget?.id ?? null}
         title="Clone this zone"
         description={
@@ -1014,7 +1011,7 @@ export function ZonesList() {
         onClose={() => setCloneTarget(null)}
       />
 
-      <div className="min-h-0 flex-1 overflow-y-auto">{body}</div>
+      {body}
 
       <AlertDialog
         open={deleteTarget !== null}

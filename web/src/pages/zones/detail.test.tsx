@@ -99,13 +99,22 @@ function renderDetail(route = "/zones/1") {
   );
 }
 
+async function openZoneMenu() {
+  await userEvent.click(await screen.findByRole("button", { name: "Zone actions" }));
+  await screen.findByRole("menu");
+}
+function renderTransfers({ zone: z }: { zone: Zone }) {
+  mockZone(z);
+  mockRecords(z.id, []);
+  return renderDetail(`/zones/${z.id}?tab=transfers`);
+}
 function recordRows(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>('[data-testid="zone-record-row"]'));
 }
 
 /**
  * The scrolling list's children in DOM order, each named by the slot it carries: a
- * plain record row, or the form that has taken one row's place.
+ * record row or its inline editor.
  */
 function listSlots(): string[] {
   const list = screen.getByTestId("zone-record-list");
@@ -188,7 +197,7 @@ test("Add record opens the row, empty and in add mode", async () => {
 
   expect(screen.getByTestId("record-form-row")).toBeInTheDocument();
   expect(screen.getByLabelText(/zone record name/i)).toHaveValue("");
-  expect(screen.getByRole("button", { name: /^add$/i })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^add record$/i })).toBeInTheDocument();
 });
 
 test("the X closes the row", async () => {
@@ -200,7 +209,7 @@ test("the X closes the row", async () => {
   await openAddRow(user);
   expect(screen.getByTestId("record-form-row")).toBeInTheDocument();
 
-  await user.click(screen.getByRole("button", { name: /^close$/i }));
+  await user.click(screen.getByRole("button", { name: /^cancel$/i }));
 
   expect(screen.queryByTestId("record-form-row")).not.toBeInTheDocument();
 });
@@ -222,7 +231,7 @@ test("a parser error from the API lands on the data field", async () => {
 
   await user.selectOptions(screen.getByLabelText(/^record type$/i), "MX");
   await user.type(screen.getByLabelText(/^data$/i), "Mx");
-  await user.click(screen.getByRole("button", { name: /^add$/i }));
+  await user.click(screen.getByRole("button", { name: /^add record$/i }));
 
   const message = await screen.findByText("dns: bad MX Mx");
   // The parser's own text, rendered mono — not rewritten into friendly prose.
@@ -237,7 +246,7 @@ test("a parser error from the API lands on the data field", async () => {
   const cell = message.parentElement?.parentElement;
   const row = cell?.parentElement;
   expect(row?.children).toHaveLength(5);
-  expect(Array.from(row?.children ?? []).indexOf(cell as Element)).toBe(3);
+  expect(Array.from(row?.children ?? []).indexOf(cell as Element)).toBe(2);
 });
 
 test("the placeholder follows the selected type", async () => {
@@ -378,7 +387,7 @@ test("the name filter narrows the rows", async () => {
   renderDetail();
   await waitFor(() => expect(recordRows()).toHaveLength(2));
 
-  await user.type(screen.getByPlaceholderText("filter by name…"), "bif");
+  await user.type(screen.getByRole("searchbox", { name: "Filter by name" }), "bif");
   await waitFor(() => expect(recordRows()).toHaveLength(1));
   expect(screen.getByText("bifrost")).toBeInTheDocument();
 });
@@ -419,7 +428,7 @@ test("creating a record posts the zone-relative name and the row appears", async
   await user.clear(screen.getByLabelText(/^ttl$/i));
   await user.type(screen.getByLabelText(/^ttl$/i), "600");
   await user.type(screen.getByLabelText(/^data$/i), "192.168.150.28");
-  await user.click(screen.getByRole("button", { name: /^add$/i }));
+  await user.click(screen.getByRole("button", { name: /^add record$/i }));
 
   await waitFor(() =>
     expect(body).toEqual({ name: "bifrost", type: "A", ttl: 600, rdata: "192.168.150.28" }),
@@ -446,7 +455,7 @@ test("a non-numeric TTL shows its validation message and never posts", async () 
   await user.clear(screen.getByLabelText(/^ttl$/i));
   await user.type(screen.getByLabelText(/^ttl$/i), "abc");
   await user.type(screen.getByLabelText(/^data$/i), "192.168.150.28");
-  await user.click(screen.getByRole("button", { name: /^add$/i }));
+  await user.click(screen.getByRole("button", { name: /^add record$/i }));
 
   expect(await screen.findByText(/ttl must be a whole number/i)).toBeInTheDocument();
   await new Promise((resolve) => setTimeout(resolve, 30));
@@ -476,7 +485,7 @@ test("editing a record seeds the row and PUTs the update", async () => {
   const dataField = screen.getByLabelText(/^data$/i);
   await user.clear(dataField);
   await user.type(dataField, "10.0.0.9");
-  await user.click(screen.getByRole("button", { name: /^save$/i }));
+  await user.click(screen.getByRole("button", { name: /^save changes$/i }));
 
   await waitFor(() =>
     expect(body).toEqual({
@@ -522,7 +531,7 @@ test("editing a disabled, commented record keeps both in the PUT body", async ()
   const ttlField = screen.getByLabelText(/^ttl$/i);
   await user.clear(ttlField);
   await user.type(ttlField, "600");
-  await user.click(screen.getByRole("button", { name: /^save$/i }));
+  await user.click(screen.getByRole("button", { name: /^save changes$/i }));
 
   await waitFor(() =>
     expect(body).toEqual({
@@ -583,7 +592,7 @@ test("a record of an unlisted type can be edited without changing its type", asy
   const ttlField = screen.getByLabelText(/^ttl$/i);
   await user.clear(ttlField);
   await user.type(ttlField, "900");
-  await user.click(screen.getByRole("button", { name: /^save$/i }));
+  await user.click(screen.getByRole("button", { name: /^save changes$/i }));
 
   await waitFor(() =>
     expect(body).toEqual({
@@ -614,7 +623,7 @@ test("a successful Add clears name and data but keeps type and TTL", async () =>
   await user.type(ttlField, "900");
   await user.type(screen.getByLabelText(/zone record name/i), "bifrost");
   await user.type(screen.getByLabelText(/^data$/i), "fd00::28");
-  await user.click(screen.getByRole("button", { name: /^add$/i }));
+  await user.click(screen.getByRole("button", { name: /^add record$/i }));
 
   await waitFor(() => expect(screen.getByLabelText(/zone record name/i)).toHaveValue(""));
   expect(screen.getByLabelText(/^data$/i)).toHaveValue("");
@@ -637,7 +646,7 @@ test("TXT rdata gets a textarea, other types a single-line input", async () => {
   expect(screen.getByLabelText(/^data$/i).tagName).toBe("TEXTAREA");
 });
 
-test("editing puts the form in the record's own row, and the record is not also listed", async () => {
+test("editing shows the current value directly above the draft", async () => {
   const user = userEvent.setup();
   mockZone(zone({ id: 1, name: "e412.in" }));
   mockRecords(1, [
@@ -652,15 +661,15 @@ test("editing puts the form in the record's own row, and the record is not also 
   await user.click(screen.getByRole("button", { name: /^edit git cname/i }));
   await waitFor(() => expect(screen.getByLabelText(/zone record name/i)).toHaveValue("git"));
 
-  // In its own position, between the two rows that were its neighbours —
-  // not above them, and not appended.
-  expect(listSlots()).toEqual(["zone-record-row", "record-form-row", "zone-record-row"]);
-  // …and exactly once. This is the reported bug: the record must not be both
-  // the form and a plain row beneath it.
-  expect(recordRows()).toHaveLength(2);
-  for (const row of recordRows()) {
-    expect(within(row).queryByText("git")).not.toBeInTheDocument();
-  }
+  expect(listSlots()).toEqual([
+    "zone-record-row",
+    "zone-record-row",
+    "record-form-row",
+    "zone-record-row",
+  ]);
+  expect(recordRows()).toHaveLength(3);
+  expect(within(recordRows()[1]).getByText("nas.e412.in.")).toBeVisible();
+  expect(within(recordRows()[1]).getByText("Editing")).toBeVisible();
 });
 
 test("Save returns the edited row to a plain row", async () => {
@@ -673,9 +682,9 @@ test("Save returns the edited row to a plain row", async () => {
   await waitFor(() => expect(recordRows()).toHaveLength(1));
 
   await user.click(screen.getByRole("button", { name: /^edit git cname/i }));
-  await waitFor(() => expect(listSlots()).toEqual(["record-form-row"]));
+  await waitFor(() => expect(listSlots()).toEqual(["zone-record-row", "record-form-row"]));
 
-  await user.click(screen.getByRole("button", { name: /^save$/i }));
+  await user.click(screen.getByRole("button", { name: /^save changes$/i }));
 
   await waitFor(() => expect(listSlots()).toEqual(["zone-record-row"]));
   expect(screen.queryByTestId("record-form-row")).not.toBeInTheDocument();
@@ -697,10 +706,10 @@ test("Cancel returns the edited row to a plain row and writes nothing", async ()
   await waitFor(() => expect(recordRows()).toHaveLength(1));
 
   await user.click(screen.getByRole("button", { name: /^edit git cname/i }));
-  await waitFor(() => expect(listSlots()).toEqual(["record-form-row"]));
+  await waitFor(() => expect(listSlots()).toEqual(["zone-record-row", "record-form-row"]));
   await user.type(screen.getByLabelText(/^data$/i), "typed-but-abandoned");
 
-  await user.click(screen.getByRole("button", { name: /^cancel editing$/i }));
+  await user.click(screen.getByRole("button", { name: /^cancel$/i }));
 
   expect(listSlots()).toEqual(["zone-record-row"]);
   expect(screen.queryByTestId("record-form-row")).not.toBeInTheDocument();
@@ -723,7 +732,7 @@ test("opening an edit closes the add band", async () => {
   expect(screen.getAllByTestId("record-form-row")).toHaveLength(1);
   expect(screen.getAllByLabelText(/zone record name/i)).toHaveLength(1);
   // The one that survives is the row's, seeded from the record.
-  expect(listSlots()).toEqual(["record-form-row"]);
+  expect(listSlots()).toEqual(["zone-record-row", "record-form-row"]);
   await waitFor(() => expect(screen.getByLabelText(/zone record name/i)).toHaveValue("git"));
 });
 
@@ -737,13 +746,13 @@ test("the header's Add record button returns an in-progress edit to add mode", a
 
   await user.click(screen.getByRole("button", { name: /edit bifrost a 10\.0\.0\.1/i }));
   await waitFor(() => expect(screen.getByLabelText(/zone record name/i)).toHaveValue("bifrost"));
-  expect(screen.getByRole("button", { name: /^save$/i })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^save changes$/i })).toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: /^add record$/i }));
 
   await waitFor(() => expect(screen.getByLabelText(/zone record name/i)).toHaveValue(""));
-  expect(screen.getByRole("button", { name: /^add$/i })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /^save$/i })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^add record$/i })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^save changes$/i })).not.toBeInTheDocument();
   // Still exactly one form, and the record is a plain row again.
   expect(screen.getAllByTestId("record-form-row")).toHaveLength(1);
   expect(listSlots()).toEqual(["zone-record-row"]);
@@ -762,10 +771,12 @@ test("while a record is being edited the other rows' actions are inert", async (
   expect(screen.getByRole("button", { name: /^edit zulu a/i })).not.toBeDisabled();
 
   await user.click(screen.getByRole("button", { name: /^edit git cname/i }));
-  await waitFor(() => expect(listSlots()).toEqual(["record-form-row", "zone-record-row"]));
+  await waitFor(() =>
+    expect(listSlots()).toEqual(["zone-record-row", "record-form-row", "zone-record-row"]),
+  );
 
   expect(screen.getByRole("button", { name: /^edit zulu a/i })).toBeDisabled();
-  expect(screen.getByRole("button", { name: /^delete zulu a/i })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /^actions for zulu a/i })).toBeDisabled();
 });
 
 // ── Touching a filter closes an in-progress edit ──────────────────────────
@@ -783,12 +794,14 @@ test("typing in the name filter closes an in-progress edit, even when the row st
   await waitFor(() => expect(recordRows()).toHaveLength(2));
 
   await user.click(screen.getByRole("button", { name: /^edit git cname/i }));
-  await waitFor(() => expect(listSlots()).toEqual(["record-form-row", "zone-record-row"]));
+  await waitFor(() =>
+    expect(listSlots()).toEqual(["zone-record-row", "record-form-row", "zone-record-row"]),
+  );
   await user.type(screen.getByLabelText(/^data$/i), "typed-but-abandoned");
 
   // "g" still matches "git" — this is the half that distinguishes the rule
   // from "close it if the row stops matching". The edit closes anyway.
-  await user.type(screen.getByPlaceholderText("filter by name…"), "g");
+  await user.type(screen.getByRole("searchbox", { name: "Filter by name" }), "g");
 
   await waitFor(() => expect(screen.queryByTestId("record-form-row")).not.toBeInTheDocument());
   // The row is still listed, as a plain row: it matched the filter all along.
@@ -809,7 +822,9 @@ test("changing the type filter closes an in-progress edit", async () => {
   await waitFor(() => expect(recordRows()).toHaveLength(2));
 
   await user.click(screen.getByRole("button", { name: /^edit git cname/i }));
-  await waitFor(() => expect(listSlots()).toEqual(["record-form-row", "zone-record-row"]));
+  await waitFor(() =>
+    expect(listSlots()).toEqual(["zone-record-row", "record-form-row", "zone-record-row"]),
+  );
 
   // git is a CNAME, so its row survives this filter. The edit does not.
   await user.selectOptions(screen.getByLabelText(/filter by record type/i), "CNAME");
@@ -831,7 +846,7 @@ test("a filter change leaves the add band open and untouched", async () => {
   await openAddRow(user);
   await user.type(screen.getByLabelText(/zone record name/i), "draft");
 
-  await user.type(screen.getByPlaceholderText("filter by name…"), "zulu");
+  await user.type(screen.getByRole("searchbox", { name: "Filter by name" }), "zulu");
   await waitFor(() => expect(listSlots()).toEqual(["zone-record-row"]));
 
   expect(screen.getByTestId("record-form-row")).toBeInTheDocument();
@@ -858,7 +873,7 @@ test("a 409 conflict from the API surfaces the server's message verbatim", async
   await user.type(screen.getByLabelText(/zone record name/i), "@");
   await user.selectOptions(screen.getByLabelText(/^record type$/i), "CNAME");
   await user.type(screen.getByLabelText(/^data$/i), "bifrost.example.com.");
-  await user.click(screen.getByRole("button", { name: /^add$/i }));
+  await user.click(screen.getByRole("button", { name: /^add record$/i }));
 
   expect(
     await screen.findByText("CNAME cannot coexist with another record at the same name"),
@@ -880,7 +895,8 @@ test("deleting a record asks for confirmation, then DELETEs it", async () => {
   renderDetail();
   await waitFor(() => expect(recordRows()).toHaveLength(1));
 
-  await user.click(screen.getByRole("button", { name: /delete bifrost a 10\.0\.0\.1/i }));
+  await user.click(screen.getByRole("button", { name: /actions for bifrost a 10\.0\.0\.1/i }));
+  await user.click(await screen.findByRole("menuitem", { name: "Delete record" }));
   const confirm = await screen.findByRole("alertdialog");
   await user.click(within(confirm).getByRole("button", { name: /^delete$/i }));
 
@@ -889,41 +905,30 @@ test("deleting a record asks for confirmation, then DELETEs it", async () => {
 
 // Collapsed, the SOA band is a single readable line rather than seven
 // fields — primary NS · responsible · refresh/retry/expire/minimum.
-test("the SOA band starts collapsed and shows a one-line summary", async () => {
-  mockZone(
-    zone({
-      id: 1,
-      soa_ns: "ns1.home.lan.",
-      soa_mbox: "hostmaster.home.lan.",
-      soa_refresh: 7200,
-      soa_retry: 3600,
-      soa_expire: 1209600,
-      soa_minimum: 300,
-    }),
+test("Records opens first and Settings holds the authority fields", async () => {
+  renderZoneDetail({ zone: zone({ soa_ns: "ns1.home.lan." }) });
+  expect(await screen.findByRole("button", { name: "Records" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
   );
-  mockRecords(1, []);
-
-  renderDetail();
-  expect(
-    await screen.findByText("ns1.home.lan. · hostmaster.home.lan. · 7200/3600/1209600/300"),
-  ).toBeInTheDocument();
-  expect(screen.queryByLabelText(/^primary ns$/i)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Primary name server")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+  expect(screen.getByLabelText("Primary name server")).toHaveValue("ns1.home.lan.");
 });
-
-test("opening the SOA band shows editable fields, a serial box with the real number and an AUTO marker, and a disabled Save until something changes", async () => {
+test("settings shows the server serial and keeps save disabled until something changes", async () => {
   const user = userEvent.setup();
   mockZone(zone({ id: 1, soa_serial: 42 }));
   mockRecords(1, []);
 
   renderDetail();
-  await user.click(await screen.findByRole("button", { name: /soa/i }));
+  await user.click(await screen.findByRole("button", { name: /settings/i }));
 
-  expect(screen.getByLabelText(/^primary ns$/i)).toHaveValue("ns.example.com");
-  expect(screen.getByLabelText(/^responsible$/i)).toHaveValue("hostadmin.example.com");
-  expect(screen.getByText("AUTO")).toBeInTheDocument();
+  expect(screen.getByLabelText(/^primary name server$/i)).toHaveValue("ns.example.com");
+  expect(screen.getByLabelText(/^responsible mailbox$/i)).toHaveValue("hostadmin.example.com");
+  expect(screen.getByText("Serial number")).toBeInTheDocument();
   expect(screen.getByText("42")).toBeInTheDocument();
 
-  const save = screen.getByRole("button", { name: /^save soa$/i });
+  const save = screen.getByRole("button", { name: /^save changes$/i });
   expect(save).toBeDisabled();
 
   await user.clear(screen.getByLabelText(/^refresh$/i));
@@ -944,10 +949,10 @@ test("clearing a required SOA field shows its validation message and blocks the 
   );
 
   renderDetail();
-  await user.click(await screen.findByRole("button", { name: /soa/i }));
+  await user.click(await screen.findByRole("button", { name: /settings/i }));
 
-  await user.clear(screen.getByLabelText(/^primary ns$/i));
-  await user.click(screen.getByRole("button", { name: /^save soa$/i }));
+  await user.clear(screen.getByLabelText(/^primary name server$/i));
+  await user.click(screen.getByRole("button", { name: /^save changes$/i }));
 
   expect(await screen.findByText("Required")).toBeInTheDocument();
   await new Promise((resolve) => setTimeout(resolve, 30));
@@ -967,11 +972,11 @@ test("saving the SOA band PATCHes the zone with the edited fields", async () => 
   );
 
   renderDetail();
-  await user.click(await screen.findByRole("button", { name: /soa/i }));
+  await user.click(await screen.findByRole("button", { name: /settings/i }));
 
   await user.clear(screen.getByLabelText(/^refresh$/i));
   await user.type(screen.getByLabelText(/^refresh$/i), "1800");
-  await user.click(screen.getByRole("button", { name: /^save soa$/i }));
+  await user.click(screen.getByRole("button", { name: /^save changes$/i }));
 
   await waitFor(() =>
     expect(body).toMatchObject({
@@ -1004,7 +1009,8 @@ test("a disabled zone reads Disabled and offers Enable zone", async () => {
 
   renderDetail();
   expect(await screen.findByText("Disabled")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /^enable zone$/i })).toBeInTheDocument();
+  await openZoneMenu();
+  expect(screen.getByRole("menuitem", { name: /^enable zone$/i })).toBeInTheDocument();
 });
 
 test("Disable zone PATCHes enabled: false", async () => {
@@ -1020,7 +1026,8 @@ test("Disable zone PATCHes enabled: false", async () => {
   );
 
   renderDetail();
-  await user.click(await screen.findByRole("button", { name: /^disable zone$/i }));
+  await openZoneMenu();
+  await user.click(await screen.findByRole("menuitem", { name: /^disable zone$/i }));
 
   await waitFor(() => expect(body).toEqual({ enabled: false }));
 });
@@ -1038,7 +1045,8 @@ test("deleting the zone asks for confirmation, then DELETEs and navigates back t
   );
 
   renderDetail();
-  await user.click(await screen.findByRole("button", { name: /^delete zone$/i }));
+  await openZoneMenu();
+  await user.click(await screen.findByRole("menuitem", { name: /^delete zone$/i }));
   const confirm = await screen.findByRole("alertdialog");
   await user.click(within(confirm).getByRole("button", { name: /^delete$/i }));
 
@@ -1055,7 +1063,8 @@ test("a failed zone delete shows a toast and stays on the page", async () => {
   const errorSpy = vi.spyOn(toast, "error");
 
   renderDetail();
-  await user.click(await screen.findByRole("button", { name: /^delete zone$/i }));
+  await openZoneMenu();
+  await user.click(await screen.findByRole("menuitem", { name: /^delete zone$/i }));
   const confirm = await screen.findByRole("alertdialog");
   await user.click(within(confirm).getByRole("button", { name: /^delete$/i }));
 
@@ -1090,8 +1099,7 @@ test("a built-in zone offers no way to change it", async () => {
   renderZoneDetail({ zone: zone({ id: 1, name: "localhost", type: "internal" }) });
   await screen.findByText("localhost");
   expect(screen.queryByRole("button", { name: /add record/i })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /delete zone/i })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /disable zone/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^transfers/i })).not.toBeInTheDocument();
   // Its records are still listed — reading is the point of showing it at all.
   expect(await screen.findByText(/built-in · read-only/i)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^edit allow transfer$/i })).not.toBeInTheDocument();
@@ -1110,7 +1118,8 @@ function zoneFile(name = "e412.in.zone"): File {
 
 /** Opens the import dialog the way a user does: press Import, then choose a file. */
 async function chooseFile(user: ReturnType<typeof userEvent.setup>, file = zoneFile()) {
-  await user.click(await screen.findByRole("button", { name: /^import$/i }));
+  await openZoneMenu();
+  await user.click(await screen.findByRole("menuitem", { name: /^import$/i }));
   await user.upload(screen.getByLabelText("Zone file"), file);
 }
 
@@ -1134,7 +1143,8 @@ test("Export fetches the zone file and passes the response body to the download"
   );
 
   renderZoneDetail({ zone: zone({ id: 1, name: "e412.in" }) });
-  await user.click(await screen.findByRole("button", { name: /^export$/i }));
+  await openZoneMenu();
+  await user.click(await screen.findByRole("menuitem", { name: /^export$/i }));
 
   // The click must reach the endpoint — see trackFetchedPaths' own comment.
   await waitFor(() => expect(fetchedPaths).toContain("/api/v1/zones/1/file"));
@@ -1285,7 +1295,7 @@ test("a dry run still in flight shows progress and cannot be fired twice", async
   // The wait is on screen from the moment the file is chosen, rather than
   // the page sitting inert until the answer arrives.
   expect(await screen.findByText(/checking what this file would change/i)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /^import$/i, hidden: true })).toBeDisabled();
+  expect(screen.getByLabelText("Zone file")).toBeDisabled();
 
   // The button is only the visible affordance; the input is what actually starts the
   // request, so that is where the guard has to hold.
@@ -1357,9 +1367,11 @@ test("a built-in zone offers no Import, but still exports", async () => {
   renderZoneDetail({ zone: zone({ id: 1, name: "localhost", type: "internal" }) });
   await screen.findByText("localhost");
 
-  expect(screen.queryByRole("button", { name: /^import$/i })).not.toBeInTheDocument();
-  // Export stays — the server refuses writes to a built-in zone, not reads.
-  expect(screen.getByRole("button", { name: /^export$/i })).toBeInTheDocument();
+  await openZoneMenu();
+  expect(screen.queryByRole("menuitem", { name: /^import$/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: /delete zone/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: /disable zone/i })).not.toBeInTheDocument();
+  expect(screen.getByRole("menuitem", { name: /^export$/i })).toBeInTheDocument();
 });
 
 /** A healthy secondary: transferred recently, well inside its expiry. */
@@ -1384,13 +1396,14 @@ test("a secondary's records are read-only — no Add record, no row actions, no 
   await screen.findByText("e412.in");
 
   expect(screen.queryByRole("button", { name: /add record/i })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /^import$/i })).not.toBeInTheDocument();
   const rows = recordRows();
   expect(rows).toHaveLength(1);
   expect(within(rows[0]).queryByRole("button", { name: /^edit/i })).not.toBeInTheDocument();
-  expect(within(rows[0]).queryByRole("button", { name: /^delete/i })).not.toBeInTheDocument();
+  expect(within(rows[0]).queryByRole("button", { name: /^actions for/i })).not.toBeInTheDocument();
   // Export stays: reading a secondary is allowed.
-  expect(screen.getByRole("button", { name: /^export$/i })).toBeInTheDocument();
+  await openZoneMenu();
+  expect(screen.queryByRole("menuitem", { name: /^import$/i })).not.toBeInTheDocument();
+  expect(screen.getByRole("menuitem", { name: /^export$/i })).toBeInTheDocument();
   expect(screen.getByText(/pulled · read-only/i)).toBeInTheDocument();
 });
 
@@ -1399,7 +1412,7 @@ test("a secondary shows the transfer band in place of the SOA form", async () =>
   renderZoneDetail({ zone: secondary() });
   await screen.findByText("e412.in");
 
-  expect(screen.queryByRole("button", { name: /save soa/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /save changes/i })).not.toBeInTheDocument();
   expect(screen.getByText("Primaries")).toBeInTheDocument();
   expect(screen.getByText("203.0.113.9, ns2.example.net:5353")).toBeInTheDocument();
   expect(screen.getByText("Last refresh")).toBeInTheDocument();
@@ -1786,7 +1799,7 @@ async function openAllowTransferEdit(user: ReturnType<typeof userEvent.setup>) {
 
 test("shows who may transfer the zone, and editing seeds the field with it", async () => {
   const user = userEvent.setup();
-  renderZoneDetail({ zone: zone({ id: 1, allow_transfer: "10.0.0.0/24, key:ns2." }) });
+  renderTransfers({ zone: zone({ id: 1, allow_transfer: "10.0.0.0/24, key:ns2." }) });
   await screen.findByText("example.com");
 
   expect(screen.getByText("10.0.0.0/24, key:ns2.")).toBeInTheDocument();
@@ -1798,7 +1811,7 @@ test("shows who may transfer the zone, and editing seeds the field with it", asy
 
 test("says plainly when no peer may", async () => {
   const user = userEvent.setup();
-  renderZoneDetail({ zone: zone({ id: 1, allow_transfer: "" }) });
+  renderTransfers({ zone: zone({ id: 1, allow_transfer: "" }) });
   await screen.findByText("example.com");
 
   expect(screen.getByText("No peer may transfer this zone.")).toBeInTheDocument();
@@ -1810,7 +1823,7 @@ test("says plainly when no peer may", async () => {
 test("Cancel returns to read mode and writes nothing", async () => {
   const user = userEvent.setup();
   let patched = false;
-  renderZoneDetail({ zone: zone({ id: 1, allow_transfer: "10.0.0.0/24" }) });
+  renderTransfers({ zone: zone({ id: 1, allow_transfer: "10.0.0.0/24" }) });
   server.use(
     http.patch("/api/v1/zones/1", () => {
       patched = true;
@@ -1832,7 +1845,7 @@ test("Cancel returns to read mode and writes nothing", async () => {
 test("rejects a malformed entry before sending it", async () => {
   const user = userEvent.setup();
   let patched = false;
-  renderZoneDetail({ zone: zone({ id: 1, allow_transfer: "" }) });
+  renderTransfers({ zone: zone({ id: 1, allow_transfer: "" }) });
   server.use(
     http.patch("/api/v1/zones/1", () => {
       patched = true;
@@ -1858,7 +1871,7 @@ test("rejects a malformed entry before sending it", async () => {
 test("saving a valid allow transfer PATCHes the zone and returns to read mode", async () => {
   const user = userEvent.setup();
   let body: unknown;
-  renderZoneDetail({ zone: zone({ id: 1, allow_transfer: "" }) });
+  renderTransfers({ zone: zone({ id: 1, allow_transfer: "" }) });
   server.use(
     http.patch("/api/v1/zones/1", async ({ request }) => {
       body = await request.json();
@@ -1877,7 +1890,7 @@ test("saving a valid allow transfer PATCHes the zone and returns to read mode", 
 });
 
 test("shows the last peer served and when", async () => {
-  renderZoneDetail({
+  renderTransfers({
     zone: zone({
       id: 1,
       allow_transfer: "10.0.0.0/24",
@@ -1892,7 +1905,7 @@ test("shows the last peer served and when", async () => {
 });
 
 test("shows a refusal with its reason", async () => {
-  renderZoneDetail({
+  renderTransfers({
     zone: zone({
       id: 1,
       allow_transfer: "10.0.0.0/24",
@@ -1907,16 +1920,16 @@ test("shows a refusal with its reason", async () => {
 });
 
 test("says nothing has asked when last_xfr_at is 0", async () => {
-  renderZoneDetail({
+  renderTransfers({
     zone: zone({ id: 1, last_xfr_at: 0, last_xfr_peer: "", last_xfr_error: "" }),
   });
   await screen.findByText("example.com");
 
-  expect(screen.getByText("Never asked for.")).toBeInTheDocument();
+  expect(screen.getByText("No requests yet")).toBeInTheDocument();
 });
 
 test("shows the band for a secondary too", async () => {
-  renderZoneDetail({
+  renderTransfers({
     zone: secondary({
       allow_transfer: "key:ns2.",
       last_xfr_at: Date.now() - 5 * 60_000,
@@ -1926,7 +1939,7 @@ test("shows the band for a secondary too", async () => {
   });
   await screen.findByText("e412.in");
 
-  expect(screen.getByText("Primaries")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Records" })).toBeInTheDocument();
   expect(screen.getByText("key:ns2.")).toBeInTheDocument();
   expect(screen.getByText("Last served 5m ago to 203.0.113.20")).toBeInTheDocument();
 });
@@ -1939,7 +1952,7 @@ async function openNotifyEdit(user: ReturnType<typeof userEvent.setup>) {
 
 test("shows who is notified, and editing seeds the field with it", async () => {
   const user = userEvent.setup();
-  renderZoneDetail({ zone: zone({ id: 1, notify_to: "10.0.0.2:53, key:ns2." }) });
+  renderTransfers({ zone: zone({ id: 1, notify_to: "10.0.0.2:53, key:ns2." }) });
   await screen.findByText("example.com");
 
   expect(screen.getByText("10.0.0.2:53, key:ns2.")).toBeInTheDocument();
@@ -1950,7 +1963,7 @@ test("shows who is notified, and editing seeds the field with it", async () => {
 });
 
 test("says plainly when nobody is notified, with no disclosure to click", async () => {
-  renderZoneDetail({ zone: zone({ id: 1, notify_to: "" }) });
+  renderTransfers({ zone: zone({ id: 1, notify_to: "" }) });
   await screen.findByText("example.com");
 
   expect(screen.getByText("No targets are notified.")).toBeInTheDocument();
@@ -1965,7 +1978,7 @@ test("all targets current rolls up to one line, with no rows shown by default", 
     notifyRow({ target: "10.0.0.2:53", state: "current" }),
     notifyRow({ target: "10.0.0.3:53", state: "current" }),
   ]);
-  renderZoneDetail({ zone: zone({ id: 1, notify_to: "10.0.0.2, 10.0.0.3" }) });
+  renderTransfers({ zone: zone({ id: 1, notify_to: "10.0.0.2, 10.0.0.3" }) });
   await screen.findByText("example.com");
 
   expect(await screen.findByText("all 2 current")).toBeInTheDocument();
@@ -1982,7 +1995,7 @@ test("a never-notified target with nothing behind is named, not folded into curr
     notifyRow({ target: "10.0.0.4:53", state: "current" }),
     notifyRow({ target: "10.0.0.5:53", state: "never" }),
   ]);
-  renderZoneDetail({ zone: zone({ id: 1, notify_to: "10.0.0.2, 10.0.0.3, 10.0.0.4, 10.0.0.5" }) });
+  renderTransfers({ zone: zone({ id: 1, notify_to: "10.0.0.2, 10.0.0.3, 10.0.0.4, 10.0.0.5" }) });
   await screen.findByText("example.com");
 
   expect(await screen.findByText("3 of 4 current, 1 never notified")).toBeInTheDocument();
@@ -2007,7 +2020,7 @@ test("only the behind target gets a row by default; the caret expands the rest",
       last_error: "connection refused",
     }),
   ]);
-  renderZoneDetail({ zone: zone({ id: 1, notify_to: "10.0.0.2, 10.0.0.3" }) });
+  renderTransfers({ zone: zone({ id: 1, notify_to: "10.0.0.2, 10.0.0.3" }) });
   await screen.findByText("example.com");
 
   expect(await screen.findByText("1 of 2 behind")).toBeInTheDocument();
@@ -2032,7 +2045,7 @@ test("the collapsed hint names a never-notified target among the rest, not just 
     notifyRow({ target: "10.0.0.3:53", state: "current" }),
     notifyRow({ target: "10.0.0.4:53", state: "never" }),
   ]);
-  renderZoneDetail({ zone: zone({ id: 1, notify_to: "10.0.0.2, 10.0.0.3, 10.0.0.4" }) });
+  renderTransfers({ zone: zone({ id: 1, notify_to: "10.0.0.2, 10.0.0.3, 10.0.0.4" }) });
   await screen.findByText("example.com");
 
   expect(await screen.findByText("1 of 3 behind")).toBeInTheDocument();
@@ -2052,7 +2065,7 @@ test("retrying shows its attempt count, and a never-notified target shows — an
       created_at: addedAt,
     }),
   ]);
-  renderZoneDetail({ zone: zone({ id: 1, notify_to: "10.0.0.2, 10.0.0.3" }) });
+  renderTransfers({ zone: zone({ id: 1, notify_to: "10.0.0.2, 10.0.0.3" }) });
   await screen.findByText("example.com");
 
   // never doesn't count as behind, so only the retrying target earns a row
@@ -2073,7 +2086,7 @@ test("retrying with no attempts yet drops the try counter", async () => {
   mockNotifies(1, [
     notifyRow({ target: "10.0.0.2:53", state: "retrying", attempts: 0, max_attempts: 5 }),
   ]);
-  renderZoneDetail({ zone: zone({ id: 1, notify_to: "10.0.0.2" }) });
+  renderTransfers({ zone: zone({ id: 1, notify_to: "10.0.0.2" }) });
   await screen.findByText("example.com");
 
   const row = await screen.findByTestId("notify-target-row");
@@ -2084,7 +2097,7 @@ test("retrying with no attempts yet drops the try counter", async () => {
 test("Cancel returns to read mode and writes nothing", async () => {
   const user = userEvent.setup();
   let patched = false;
-  renderZoneDetail({ zone: zone({ id: 1, notify_to: "10.0.0.2" }) });
+  renderTransfers({ zone: zone({ id: 1, notify_to: "10.0.0.2" }) });
   server.use(
     http.patch("/api/v1/zones/1", () => {
       patched = true;
@@ -2106,7 +2119,7 @@ test("Cancel returns to read mode and writes nothing", async () => {
 test("rejects a malformed entry before sending it", async () => {
   const user = userEvent.setup();
   let patched = false;
-  renderZoneDetail({ zone: zone({ id: 1, notify_to: "" }) });
+  renderTransfers({ zone: zone({ id: 1, notify_to: "" }) });
   server.use(
     http.patch("/api/v1/zones/1", () => {
       patched = true;
@@ -2132,7 +2145,7 @@ test("rejects a malformed entry before sending it", async () => {
 test("saving a valid notify_to PATCHes the zone and returns to read mode", async () => {
   const user = userEvent.setup();
   let body: unknown;
-  renderZoneDetail({ zone: zone({ id: 1, notify_to: "" }) });
+  renderTransfers({ zone: zone({ id: 1, notify_to: "" }) });
   server.use(
     http.patch("/api/v1/zones/1", async ({ request }) => {
       body = await request.json();
@@ -2152,7 +2165,7 @@ test("saving a valid notify_to PATCHes the zone and returns to read mode", async
 
 test("shows the row for a secondary too", async () => {
   mockNotifies(1, [notifyRow({ target: "10.0.0.9:53", state: "current" })]);
-  renderZoneDetail({ zone: secondary({ notify_to: "10.0.0.9" }) });
+  renderTransfers({ zone: secondary({ notify_to: "10.0.0.9" }) });
   await screen.findByText("e412.in");
 
   expect(screen.getByText("10.0.0.9")).toBeInTheDocument();
@@ -2195,8 +2208,8 @@ test("a forwarder has no SOA band, no records grid and no record controls", asyn
   renderZoneDetail({ zone: forwarder(), records: [record({ id: 1, name: "bifrost" })] });
   await screen.findByText("Forward to");
 
-  expect(screen.queryByRole("button", { name: /^soa$/i })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /^save soa$/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^settings$/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^save changes$/i })).not.toBeInTheDocument();
   // No grid at all — not an empty one. Even a record that somehow exists on
   // the row is not listed, because a forwarder serves nothing from records.
   expect(screen.queryByTestId("zone-record-list")).not.toBeInTheDocument();
@@ -2214,10 +2227,11 @@ test("a forwarder offers neither Refresh now nor Export, but keeps the zone acti
   await screen.findByText("Forward to");
 
   expect(screen.queryByRole("button", { name: /refresh now/i })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /^export$/i })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /^import$/i })).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /disable zone/i })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /delete zone/i })).toBeInTheDocument();
+  await openZoneMenu();
+  expect(screen.queryByRole("menuitem", { name: /^export$/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: /^import$/i })).not.toBeInTheDocument();
+  expect(screen.getByRole("menuitem", { name: /disable zone/i })).toBeInTheDocument();
+  expect(screen.getByRole("menuitem", { name: /delete zone/i })).toBeInTheDocument();
 });
 
 test("editing the FORWARD TO row PATCHes forward_to and returns to read mode", async () => {
@@ -2307,10 +2321,9 @@ test("a stub lists its NS set, read-only", async () => {
   expect(rows).toHaveLength(2);
   expect(within(rows[0]).getByText("dc01.ad.corp.example.")).toBeInTheDocument();
   expect(within(rows[0]).queryByRole("button", { name: /^edit/i })).not.toBeInTheDocument();
-  expect(within(rows[0]).queryByRole("button", { name: /^delete/i })).not.toBeInTheDocument();
+  expect(within(rows[0]).queryByRole("button", { name: /^actions for/i })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /add record/i })).not.toBeInTheDocument();
   expect(screen.queryByTestId("record-form-row")).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /^import$/i })).not.toBeInTheDocument();
   expect(screen.getByText(/fetched · read-only/i)).toBeInTheDocument();
 });
 
@@ -2318,7 +2331,7 @@ test("a stub has no SOA band, no record filter, no allow-transfer row and no not
   renderZoneDetail({ zone: stub(), records: NS_SET });
   await screen.findByText("ad.corp.example");
 
-  expect(screen.queryByRole("button", { name: /^soa$/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^settings$/i })).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/filter by name/i)).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/filter by record type/i)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^edit allow transfer$/i })).not.toBeInTheDocument();
@@ -2332,7 +2345,9 @@ test("a stub can be refreshed and exported", async () => {
   await screen.findByText("ad.corp.example");
 
   expect(screen.getByRole("button", { name: /refresh now/i })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /^export$/i })).toBeInTheDocument();
+  await openZoneMenu();
+  expect(screen.queryByRole("menuitem", { name: /^import$/i })).not.toBeInTheDocument();
+  expect(screen.getByRole("menuitem", { name: /^export$/i })).toBeInTheDocument();
 });
 
 test("Refresh now on a stub fetches, and reports it as a fetch rather than a transfer", async () => {
@@ -2633,6 +2648,18 @@ test("a zone that no longer exists says so, with the way back", async () => {
   expect(screen.queryByText(/try refreshing/i)).not.toBeInTheDocument();
 });
 
+test("a temporary failure keeps the way back and can be retried in place", async () => {
+  server.use(
+    http.get("/api/v1/zones/1", () => HttpResponse.json({ error: "unavailable" }, { status: 503 })),
+  );
+  renderDetail();
+  const retry = await screen.findByRole("button", { name: "Try again" }, { timeout: 3000 });
+  expect(screen.getByRole("link", { name: "Back to zones" })).toHaveAttribute("href", "/zones");
+  mockZone(zone({ id: 1, name: "recovered.example" }));
+  await userEvent.click(retry);
+  expect(await screen.findByRole("heading", { name: "recovered.example" })).toBeVisible();
+});
+
 // /zones/NaN is a URL that never named a zone, so it is the catch-all's
 // question rather than a failed fetch — and nothing is requested for it.
 test("a non-numeric id is the not-found screen, and asks the API for nothing", async () => {
@@ -2666,7 +2693,8 @@ test("a 404 on delete drops the row rather than leaving it", async () => {
   await waitFor(() => expect(recordRows()).toHaveLength(1));
   const before = listReads;
 
-  await user.click(screen.getByRole("button", { name: /delete bifrost a 10\.0\.0\.1/i }));
+  await user.click(screen.getByRole("button", { name: /actions for bifrost a 10\.0\.0\.1/i }));
+  await user.click(await screen.findByRole("menuitem", { name: "Delete record" }));
   await user.click(screen.getByRole("button", { name: /^delete$/i }));
 
   await waitFor(() => expect(recordRows()).toHaveLength(0));
@@ -2693,7 +2721,7 @@ test("a 404 on save closes the edit and refetches instead of blaming the data", 
   const data = await screen.findByLabelText(/^data$/i);
   await user.clear(data);
   await user.type(data, "10.0.0.9");
-  await user.click(screen.getByRole("button", { name: /^save$/i }));
+  await user.click(screen.getByRole("button", { name: /^save changes$/i }));
 
   await waitFor(() => expect(screen.queryByTestId("record-form-row")).not.toBeInTheDocument());
   expect(screen.queryByText("record not found")).not.toBeInTheDocument();
@@ -2707,11 +2735,11 @@ test("a rejected SOA field is announced, not only coloured", async () => {
   renderZoneDetail({ zone: zone({ id: 1, name: "e412.in" }) });
   await screen.findByText("e412.in");
 
-  await user.click(screen.getByRole("button", { name: /^soa$/i }));
+  await user.click(screen.getByRole("button", { name: /^settings$/i }));
   const refresh = await screen.findByLabelText("Refresh");
   await user.clear(refresh);
   await user.type(refresh, "abc");
-  await user.click(screen.getByRole("button", { name: /save soa/i }));
+  await user.click(screen.getByRole("button", { name: /save changes/i }));
 
   expect(await screen.findByText("Whole number of seconds")).toBeInTheDocument();
   expect(refresh).toHaveAttribute("aria-invalid", "true");
@@ -2720,7 +2748,7 @@ test("a rejected SOA field is announced, not only coloured", async () => {
 
 test("a rejected allow transfer is announced on the field itself", async () => {
   const user = userEvent.setup();
-  renderZoneDetail({ zone: zone({ id: 1, allow_transfer: "" }) });
+  renderTransfers({ zone: zone({ id: 1, allow_transfer: "" }) });
   await screen.findByText("example.com");
 
   await user.click(await screen.findByRole("button", { name: /^edit allow transfer$/i }));
@@ -2769,7 +2797,7 @@ test("a very long TXT value stays on one row with the full value in reach", asyn
 
   const cell = within(row).getByTitle(long);
   expect(cell).toHaveTextContent(long);
-  expect(cell).toHaveClass("truncate");
+  expect(cell).toHaveClass("sm:truncate");
 });
 
 // Save is disabled for the whole flight of the request, which is the only
@@ -2798,7 +2826,7 @@ test("a double-clicked Save sends one request", async () => {
   await user.clear(data);
   await user.type(data, "10.0.0.9");
 
-  const save = screen.getByRole("button", { name: /^save$/i });
+  const save = screen.getByRole("button", { name: /^save changes$/i });
   await user.click(save);
   await waitFor(() => expect(save).toBeDisabled());
   fireEvent.click(save);
@@ -2955,15 +2983,15 @@ test("the SOA band's names and serial carry copy buttons", async () => {
   await screen.findByText("example.com");
 
   // The fields live inside the collapsed SOA section.
-  await user.click(screen.getByRole("button", { name: /^soa$/i }));
+  await user.click(screen.getByRole("button", { name: /^settings$/i }));
 
-  expect(screen.getByRole("button", { name: /copy primary ns/i })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /copy primary name server/i })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /copy responsible/i })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /copy serial/i })).toBeInTheDocument();
 });
 
 test("allow_transfer and notify_to carry copy buttons when they have a value", async () => {
-  renderZoneDetail({
+  renderTransfers({
     zone: zone({ allow_transfer: "10.0.0.0/24, key:ns2.", notify_to: "10.0.0.2:53" }),
   });
   await screen.findByText("example.com");
@@ -2975,7 +3003,7 @@ test("allow_transfer and notify_to carry copy buttons when they have a value", a
 // Nothing to copy is not a button that copies nothing — the same rule the
 // primaries row already follows for an empty value.
 test("an empty allow_transfer and notify_to carry no copy button", async () => {
-  renderZoneDetail({ zone: zone({ allow_transfer: "", notify_to: "" }) });
+  renderTransfers({ zone: zone({ allow_transfer: "", notify_to: "" }) });
   await screen.findByText("example.com");
 
   expect(screen.queryByRole("button", { name: /copy allow transfer/i })).not.toBeInTheDocument();
@@ -3068,10 +3096,19 @@ test("a replica says who manages it and leaves a primary zone read-only", async 
   expect(await screen.findByText("Managed by the main")).toBeInTheDocument();
 
   expect(screen.queryByRole("button", { name: /add record/i })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /^import$/i })).not.toBeInTheDocument();
   expect(within(recordRows()[0]).queryByRole("button", { name: /^edit/i })).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Delete zone" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Disable zone" })).toBeDisabled();
+  await openZoneMenu();
+  expect(screen.queryByRole("menuitem", { name: /^import$/i })).not.toBeInTheDocument();
+  expect(screen.getByRole("menuitem", { name: "Delete zone" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  expect(screen.getByRole("menuitem", { name: "Disable zone" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  expect(screen.getByRole("menuitem", { name: /^export$/i })).toBeEnabled();
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(await screen.findByRole("button", { name: /^transfers/i }));
   expect(screen.getByRole("button", { name: "Edit allow transfer" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: /^export$/i })).toBeEnabled();
 });

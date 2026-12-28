@@ -68,15 +68,10 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
 
   await topNav.getByRole("button", { name: "Zones", exact: true }).click();
   await page.getByRole("menuitem", { name: "Zones" }).click();
-  // The list page carries no heading of its own — the chrome names it, so
-  // row 2's marked tab is both the label and the proof we landed here.
-  await expect(
-    topNav.getByRole("navigation", { name: "Zones" }).getByRole("link", { name: "Zones" }),
-  ).toHaveAttribute("aria-current", "page");
-
+  await expect(page.getByRole("heading", { name: "Zones" })).toBeVisible();
   await page.getByRole("button", { name: "New zone" }).first().click();
   await page.getByLabel("Zone name").fill("home.lan");
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Create zone", exact: true }).click();
 
   await page.getByRole("link", { name: "home.lan", exact: true }).click();
 
@@ -92,7 +87,7 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   await page.getByRole("button", { name: "Add record" }).click();
   await page.getByLabel("Zone record name").fill("bifrost");
   await page.getByLabel("Data", { exact: true }).fill("10.0.0.9");
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Add record", exact: true }).click();
 
   // Rows are a CSS grid rather than a table, so they are found by the slot
   // the page marks them with.
@@ -102,6 +97,7 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   // Adding leaves the row empty and ready for the next record.
   await expect(page.getByLabel("Zone record name")).toHaveValue("");
 
+  await page.getByRole("button", { name: /^Transfers/i }).click();
   await expect(page.getByText("No peer may transfer this zone.")).toBeVisible();
   await page.getByRole("button", { name: "Edit allow transfer" }).click();
   await page.getByLabel("Allow transfer", { exact: true }).fill("10.0.0.0/24");
@@ -114,19 +110,27 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   await page.getByLabel("Notify to", { exact: true }).fill("10.0.0.6:5353");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("No targets are notified.")).toBeHidden();
-  await expect(page.getByTestId("configured-notify-targets")).toHaveText("10.0.0.6:5353");
+  await expect(page.getByText("10.0.0.6:5353", { exact: true }).first()).toBeVisible();
   await expect(
-    page.getByText(/^(no targets|all 1 current|1 of 1 behind|0 of 1 current, 1 never notified)$/),
+    page.getByText(
+      /^(no targets|all 1 current|1 notification is behind|1 of 1 behind|0 of 1 current, 1 never notified)$/,
+    ),
   ).toBeVisible();
 
+  await page.getByRole("button", { name: "Zone actions" }).click();
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("button", { name: "Export" }).click(),
+    page.getByRole("menuitem", { name: "Export" }).click(),
   ]);
   expect(download.suggestedFilename()).toBe("home.lan.zone");
   const exported = await download.path();
 
-  await page.getByLabel("Zone file").setInputFiles(exported);
+  await page.getByRole("button", { name: "Zone actions" }).click();
+  const [picker] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("menuitem", { name: "Import" }).click(),
+  ]);
+  await picker.setFiles(exported);
   const importDialog = page.getByRole("dialog");
   await expect(importDialog).toBeVisible();
 
@@ -148,9 +152,8 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   await page.keyboard.press("Escape"); // the toggle deliberately stays open
 
   await page.reload();
-  await expect(
-    topNav.getByRole("navigation", { name: "Zones" }).getByRole("link", { name: "Zones" }),
-  ).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "home.lan" })).toBeVisible();
+  await page.getByRole("button", { name: /^Records$/i }).click();
   await expect(page.locator("html")).toHaveClass(/dark/);
   await page.route("**/assets/*.js", (route) => route.abort());
   await page.reload({ waitUntil: "commit" });
@@ -160,9 +163,10 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   await expect(page.locator("html")).toHaveClass(/dark/);
 
   await expect(row).toBeVisible(); // the record survived the reload too
+  await page.getByRole("button", { name: /^Transfers/i }).click();
   await expect(page.getByText("10.0.0.0/24")).toBeVisible();
   // …and the notify target too, on the same terms.
-  await expect(page.getByTestId("configured-notify-targets")).toHaveText("10.0.0.6:5353");
+  await expect(page.getByText("10.0.0.6:5353", { exact: true }).first()).toBeVisible();
 
   await systemMenu.click();
   await page.getByRole("menuitem", { name: "TSIG keys" }).click();
@@ -197,13 +201,13 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   await topNav.getByRole("button", { name: "Zones", exact: true }).click();
   await page.getByRole("menuitem", { name: "Zones" }).click();
   await page.getByRole("button", { name: "New zone" }).first().click();
-  await page.getByLabel("Zone type").selectOption("secondary");
+  await page.getByLabel("Zone type", { exact: true }).selectOption("secondary");
   await page.getByLabel("Zone name").fill("branch.e412.in");
   await page.getByLabel("Primary servers").fill("127.0.0.1:1");
   // By label, like the algorithm above: what reaches the server is whatever
   // the option was valued with, and only an id is accepted there.
   await page.getByLabel("TSIG key").selectOption({ label: "xfer.e412.in." });
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Create zone", exact: true }).click();
 
   const secondaryRow = page.locator('[data-testid="zone-row"]', { hasText: "branch.e412.in" });
   await expect(secondaryRow).toBeVisible();
@@ -225,7 +229,12 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   await expect(page.getByText("xfer.e412.in.", { exact: true })).toBeVisible();
   // Read-only, because every write route answers 409 for a secondary.
   await expect(page.getByRole("button", { name: /add record/i })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /^import$/i })).toHaveCount(0);
+  await page.getByRole("button", { name: "Zone actions" }).click();
+  const secondaryMenu = page.getByRole("menu", { name: "Zone actions" });
+  await expect(secondaryMenu.getByRole("menuitem", { name: "Export" })).toBeVisible();
+  await expect(secondaryMenu.getByRole("menuitem", { name: /^import$/i })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(secondaryMenu).toBeHidden();
 
   await page.getByRole("button", { name: "Refresh now" }).click();
   // The transfer's own error, from the server, in the band — on two lines: what
@@ -246,10 +255,10 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   await topNav.getByRole("button", { name: "Zones", exact: true }).click();
   await page.getByRole("menuitem", { name: "Zones" }).click();
   await page.getByRole("button", { name: "New zone" }).first().click();
-  await page.getByLabel("Zone type").selectOption("stub");
+  await page.getByLabel("Zone type", { exact: true }).selectOption("stub");
   await page.getByLabel("Zone name").fill("ad.corp.e412.in");
   await page.getByLabel("Primary servers").fill("127.0.0.1:1");
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Create zone", exact: true }).click();
 
   const stubRow = page.locator('[data-testid="zone-row"]', { hasText: "ad.corp.e412.in" });
   await expect(stubRow).toBeVisible();
@@ -273,10 +282,10 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   await topNav.getByRole("button", { name: "Zones", exact: true }).click();
   await page.getByRole("menuitem", { name: "Zones" }).click();
   await page.getByRole("button", { name: "New zone" }).first().click();
-  await page.getByLabel("Zone type").selectOption("forwarder");
+  await page.getByLabel("Zone type", { exact: true }).selectOption("forwarder");
   await page.getByLabel("Zone name").fill("corp.example");
   await page.getByLabel("Forward to").fill("10.0.0.1, 10.0.0.2:5353");
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Create zone", exact: true }).click();
 
   const forwarderRow = page.locator('[data-testid="zone-row"]', { hasText: "corp.example" });
   await expect(forwarderRow).toBeVisible();
@@ -291,9 +300,14 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   await expect(page.getByText(/queries for it get SERVFAIL/)).toBeVisible();
   // Nothing that assumes authored data: no SOA form, no records grid, and no Export
   // (there is nothing under the apex to render into a file).
-  await expect(page.getByRole("button", { name: "SOA", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Settings", exact: true })).toHaveCount(0);
   await expect(page.getByTestId("zone-record-list")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Export" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Zone actions" }).click();
+  const forwarderMenu = page.getByRole("menu", { name: "Zone actions" });
+  await expect(forwarderMenu.getByRole("menuitem", { name: "Delete zone" })).toBeVisible();
+  await expect(forwarderMenu.getByRole("menuitem", { name: "Export" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(forwarderMenu).toBeHidden();
   await expect(page.getByRole("button", { name: "Refresh now" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Edit upstreams" }).click();

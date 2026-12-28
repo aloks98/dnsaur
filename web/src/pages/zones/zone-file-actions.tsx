@@ -1,8 +1,13 @@
-import { useRef, useState } from "react";
-import { Download, TriangleAlert, Upload, X } from "lucide-react";
+import { type ReactNode, useRef, useState } from "react";
+import { Ellipsis, Download, TriangleAlert, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   Button,
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
   cn,
   Dialog,
   DialogClose,
@@ -121,14 +126,17 @@ function DiffGroup({
       {rows.map((row) => (
         <div
           key={row.key}
-          className="grid grid-cols-[16px_196px_64px_1fr] items-baseline gap-3 border-b border-border-muted px-4 py-[5px]"
+          className="grid grid-cols-[16px_minmax(0,1fr)_56px] sm:grid-cols-[16px_minmax(0,196px)_64px_minmax(0,1fr)] items-baseline gap-3 border-b border-border-muted px-4 py-[5px]"
         >
           <span className={cn("font-mono text-[12.5px] font-semibold", text)}>{sign}</span>
           <span className="truncate font-mono text-[12.5px]" title={row.name}>
             {row.name}
           </span>
           <span className="font-mono text-[11.5px] text-muted-foreground">{row.type}</span>
-          <span className="truncate font-mono text-[12.5px]" title={row.rdata}>
+          <span
+            className="wrap-anywhere font-mono text-[12.5px] max-sm:col-span-2 max-sm:col-start-2"
+            title={row.rdata}
+          >
             <span className="text-muted-foreground">{row.rdata}</span>
             {row.transition && <span className="text-foreground"> {row.transition}</span>}
           </span>
@@ -156,7 +164,7 @@ function ImportFooter({
   onCancel: () => void;
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-3 border-t border-border px-4 py-3">
+    <div className="flex shrink-0 flex-wrap items-center gap-3 border-t border-border px-4 py-3">
       <span className="flex items-center gap-1.5 text-[12.5px] text-destructive-foreground">
         <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
         Anything not in the file is deleted.
@@ -180,10 +188,10 @@ function ImportFooter({
 }
 
 /**
- * Export and import for one zone: the two header buttons, the file input behind
+ * Export and import for one zone: the zone actions menu, the file input behind
  * Import, and the dialog that makes a destructive replace legible before it happens.
  */
-export function ZoneFileActions({ zone }: { zone: Zone }) {
+export function ZoneActions({ zone, children }: { zone: Zone; children: ReactNode }) {
   const [phase, setPhase] = useState<ImportPhase>({ kind: "idle" });
   const fileInput = useRef<HTMLInputElement>(null);
   const exportFile = useExportZoneFile();
@@ -292,46 +300,51 @@ export function ZoneFileActions({ zone }: { zone: Zone }) {
 
   return (
     <>
-      {canExport && (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={onExport}
-          disabled={exportFile.isPending}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Zone actions"
+              className="size-11"
+            />
+          }
         >
-          <Download />
-          Export
-        </Button>
-      )}
-
+          <Ellipsis />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {canExport && (
+            <DropdownMenuItem onClick={onExport} disabled={exportFile.isPending}>
+              <Download />
+              Export
+            </DropdownMenuItem>
+          )}
+          {canImport && (
+            <DropdownMenuItem
+              onClick={() => fileInput.current?.click()}
+              disabled={phase.kind !== "idle"}
+            >
+              <Upload />
+              Import
+            </DropdownMenuItem>
+          )}
+          {children && canExport && <DropdownMenuSeparator />}
+          {children}
+        </DropdownMenuContent>
+      </DropdownMenu>
       {canImport && (
-        <>
-          {/* Disabled for as long as the dialog is up, which now starts the moment a
-              file is chosen. */}
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => fileInput.current?.click()}
-            disabled={phase.kind !== "idle"}
-          >
-            <Upload />
-            Import
-          </Button>
-          {/* Visually hidden rather than `display:none`: the button above is
-              what's seen and clicked, but the input stays a real, focusable,
-              labelled control so it is reachable without a pointer. */}
-          <input
-            ref={fileInput}
-            type="file"
-            accept=".zone,text/dns,text/plain"
-            aria-label="Zone file"
-            className="sr-only"
-            disabled={requestInFlight}
-            onChange={onFileChosen}
-          />
-        </>
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".zone,text/dns,text/plain"
+          aria-label="Zone file"
+          className="sr-only"
+          tabIndex={-1}
+          disabled={requestInFlight}
+          onChange={onFileChosen}
+        />
       )}
 
       <Dialog
@@ -340,11 +353,9 @@ export function ZoneFileActions({ zone }: { zone: Zone }) {
           if (!open) closeDialog();
         }}
       >
-        {/* Override the dialog defaults to match the zone file panel's dimensions.
-            Override the dialog defaults to match the zone file panel's dimensions. */}
         <DialogContent
           showCloseButton={false}
-          className="flex max-h-[calc(100%-5rem)] w-[900px] max-w-[calc(100%-5rem)] flex-col gap-0 rounded-none border border-border bg-card p-0 ring-0 shadow-[0_18px_50px_rgba(0,0,0,0.34)] sm:max-w-[calc(100%-5rem)]"
+          className="flex max-sm:h-dvh max-sm:w-screen max-sm:max-w-none sm:max-h-[calc(100%-5rem)] sm:w-[900px] flex-col gap-0 rounded-none border border-border bg-card p-0 ring-0 shadow-[0_18px_50px_rgba(0,0,0,0.34)] sm:max-w-[calc(100%-5rem)]"
         >
           {phase.kind !== "idle" && (
             <>

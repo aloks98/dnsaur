@@ -31,7 +31,7 @@ export function AppShell() {
               </output>
             }
           >
-            <Outlet />
+            <Outlet context={() => setPaletteOpen(true)} />
           </Suspense>
         </ErrorBoundary>
       </main>

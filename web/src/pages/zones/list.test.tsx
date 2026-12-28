@@ -10,7 +10,7 @@ import { server } from "../../test/msw-server";
 import { replicaHandlers } from "../../test/msw-handlers";
 import { renderWithProviders } from "../../test/render";
 import type { Zone, ZoneRecord } from "../../api/types";
-import { CreateRowHint, TSIGKeyField, UpstreamField, ZonesList, type AddZoneValues } from "./list";
+import { TSIGKeyField, UpstreamField, ZonesList, type AddZoneValues } from "./list";
 
 function zone(overrides: Partial<Zone> = {}): Zone {
   return {
@@ -118,7 +118,6 @@ function TypeAwareFieldsHarness({
     <Form {...form}>
       <UpstreamField type={type} control={form.control} />
       <TSIGKeyField type={type} control={form.control} />
-      <CreateRowHint type={type} control={form.control} />
     </Form>
   );
 }
@@ -187,7 +186,7 @@ test("the header count and the empty state ignore built-in zones — a list of o
   );
   renderWithProviders(<ZonesList />);
 
-  expect(await screen.findByText("No authoritative zones configured")).toBeInTheDocument();
+  expect(await screen.findByText("No custom zones configured")).toBeInTheDocument();
   expect(screen.getByText("0 zones")).toBeInTheDocument();
   expect(screen.queryByText("15 zones")).not.toBeInTheDocument();
   // The 15 built-ins still exist — just behind their own disclosure, not
@@ -285,7 +284,7 @@ test("the create row posts the typed name and closes", async () => {
   renderWithProviders(<ZonesList />);
   await openCreateRow(user);
   await user.type(screen.getByLabelText(/zone name/i), "  Nexus.Example.com  ");
-  await user.click(screen.getByRole("button", { name: /^add$/i }));
+  await user.click(screen.getByRole("button", { name: /^create zone$/i }));
 
   // Trimmed, and nothing but the name — the type select defaults to
   // primary, which the server already treats a missing type as.
@@ -308,7 +307,7 @@ test("an invalid zone name is rejected client-side and never posted", async () =
   renderWithProviders(<ZonesList />);
   await openCreateRow(user);
   await user.type(screen.getByLabelText(/zone name/i), "has spaces.example.com");
-  await user.click(screen.getByRole("button", { name: /^add$/i }));
+  await user.click(screen.getByRole("button", { name: /^create zone$/i }));
 
   expect(await screen.findByText(/enter a domain name/i)).toBeInTheDocument();
   await new Promise((resolve) => setTimeout(resolve, 30));
@@ -319,7 +318,7 @@ test("shows an empty state with the artboard's exact copy and a New zone action"
   mockZones([]);
   renderWithProviders(<ZonesList />);
 
-  expect(await screen.findByText("No authoritative zones configured")).toBeInTheDocument();
+  expect(await screen.findByText("No custom zones configured")).toBeInTheDocument();
   expect(screen.getAllByRole("button", { name: /new zone/i }).length).toBeGreaterThan(0);
 });
 
@@ -454,7 +453,7 @@ test("creating a primary posts the name alone — no type, no transfer fields", 
 
   const row = document.querySelector<HTMLElement>('[data-slot="add-zone-row"]')!;
   await user.type(within(row).getByPlaceholderText("home.lan"), "e412.in");
-  await user.click(within(row).getByRole("button", { name: "Add" }));
+  await user.click(within(row).getByRole("button", { name: "Create zone" }));
 
   await waitFor(() => expect(body).toEqual({ name: "e412.in" }));
 });
@@ -487,7 +486,7 @@ test("creating a secondary posts primaries and the TSIG key's id, not its name",
   await user.type(screen.getByLabelText(/zone name/i), "e412.in");
   await user.type(screen.getByLabelText(/primary servers/i), "203.0.113.9, ns2.example.net:5353");
   await user.selectOptions(await screen.findByLabelText(/tsig key/i), "4");
-  await user.click(screen.getByRole("button", { name: "Add" }));
+  await user.click(screen.getByRole("button", { name: "Create zone" }));
 
   await waitFor(() =>
     expect(body).toEqual({
@@ -515,7 +514,7 @@ test("a secondary with no TSIG key omits tsig_key_id entirely", async () => {
   await user.selectOptions(screen.getByLabelText("Zone type"), "secondary");
   await user.type(screen.getByLabelText(/zone name/i), "e412.in");
   await user.type(screen.getByLabelText(/primary servers/i), "203.0.113.9");
-  await user.click(screen.getByRole("button", { name: "Add" }));
+  await user.click(screen.getByRole("button", { name: "Create zone" }));
 
   await waitFor(() =>
     expect(body).toEqual({ name: "e412.in", type: "secondary", primaries: "203.0.113.9" }),
@@ -539,7 +538,7 @@ test("a secondary with no primaries is rejected client-side and never posted", a
 
   await user.selectOptions(screen.getByLabelText("Zone type"), "secondary");
   await user.type(screen.getByLabelText(/zone name/i), "e412.in");
-  await user.click(screen.getByRole("button", { name: "Add" }));
+  await user.click(screen.getByRole("button", { name: "Create zone" }));
 
   expect(await screen.findByText(/where to pull from/i)).toBeInTheDocument();
   await new Promise((resolve) => setTimeout(resolve, 30));
@@ -557,7 +556,7 @@ test("the extra field's label and placeholder follow the type, and only the mast
     );
     expect(screen.getByLabelText(/tsig key/i)).toBeInTheDocument();
     expect(screen.getByText("Primary servers, comma separated.")).toBeInTheDocument();
-    expect(screen.getByText("Optional.")).toBeInTheDocument();
+    expect(screen.getByText("TSIG key (optional)")).toBeInTheDocument();
     view.unmount();
   }
 
@@ -613,7 +612,7 @@ test("creating a stub posts primaries and the TSIG key's id, like a secondary", 
   await user.type(screen.getByLabelText(/zone name/i), "ad.corp.example");
   await user.type(screen.getByLabelText(/primary servers/i), "10.0.0.9");
   await user.selectOptions(await screen.findByLabelText(/tsig key/i), "4");
-  await user.click(screen.getByRole("button", { name: "Add" }));
+  await user.click(screen.getByRole("button", { name: "Create zone" }));
 
   await waitFor(() =>
     expect(body).toEqual({
@@ -640,7 +639,7 @@ test("a stub with no primaries is rejected client-side and never posted", async 
 
   await user.selectOptions(screen.getByLabelText("Zone type"), "stub");
   await user.type(screen.getByLabelText(/zone name/i), "ad.corp.example");
-  await user.click(screen.getByRole("button", { name: "Add" }));
+  await user.click(screen.getByRole("button", { name: "Create zone" }));
 
   expect(await screen.findByText(/where to pull from/i)).toBeInTheDocument();
   await new Promise((resolve) => setTimeout(resolve, 30));
@@ -663,7 +662,7 @@ test("creating a forwarder posts forward_to and never primaries", async () => {
   await user.selectOptions(screen.getByLabelText("Zone type"), "forwarder");
   await user.type(screen.getByLabelText(/zone name/i), "corp.example");
   await user.type(screen.getByLabelText(/^forward to$/i), "10.0.0.1, 10.0.0.2:5353");
-  await user.click(screen.getByRole("button", { name: "Add" }));
+  await user.click(screen.getByRole("button", { name: "Create zone" }));
 
   await waitFor(() =>
     expect(body).toEqual({
@@ -691,19 +690,19 @@ test("a forwarder with no upstreams is accepted and posts no forward_to at all",
 
   await user.selectOptions(screen.getByLabelText("Zone type"), "forwarder");
   await user.type(screen.getByLabelText(/zone name/i), "corp.example");
-  await user.click(screen.getByRole("button", { name: "Add" }));
+  await user.click(screen.getByRole("button", { name: "Create zone" }));
 
   await waitFor(() => expect(body).toEqual({ name: "corp.example", type: "forwarder" }));
 });
 
-test("the create row shows an em dash for serial, records and modified", async () => {
+test("the create editor labels its fields independently of the list columns", async () => {
   const user = userEvent.setup();
-  mockZones([]);
   renderWithProviders(<ZonesList />);
-  await openCreateRow(user);
-
-  const addRow = document.querySelector<HTMLElement>('[data-slot="add-zone-row"]')!;
-  expect(within(addRow).getAllByText("—")).toHaveLength(3);
+  await user.click(await screen.findByRole("button", { name: "New zone" }));
+  const form = screen.getByRole("form", { name: "New zone" });
+  expect(within(form).getByText("Zone name")).toBeVisible();
+  expect(within(form).getByText("Zone type")).toBeVisible();
+  expect(within(form).queryByText("—")).toBeNull();
 });
 
 test("an expired secondary shows the EXPIRED sub-line and a Retry transfer item", async () => {
@@ -1610,7 +1609,15 @@ test("a row's record count is not requested until the row is on screen", async (
   );
 
   const paths = trackFetchedPaths();
-  mockZones([zone({ id: 1, name: "a.example" }), zone({ id: 2, name: "b.example" })]);
+  mockZones([
+    zone({ id: 1, name: "a.example", notify_to: "192.0.2.8:53" }),
+    zone({ id: 2, name: "b.example" }),
+  ]);
+  server.use(
+    http.get("/api/v1/zones/1/notifies", () =>
+      HttpResponse.json([{ state: "retrying", target: "192.0.2.8:53" }]),
+    ),
+  );
   mockZoneRecords(1, [zoneRecord(1, 1), zoneRecord(1, 2)]);
   mockZoneRecords(2, [zoneRecord(2, 3)]);
 
@@ -1623,8 +1630,13 @@ test("a row's record count is not requested until the row is on screen", async (
   expect(reads(paths, "/api/v1/zones/2/records")).toBe(0);
   expect(screen.getAllByText("—").length).toBeGreaterThan(0);
 
-  // The first row scrolls into view; only its own count is fetched.
+  expect(reads(paths, "/api/v1/zones/1/notifies")).toBe(0);
+  // The first visible row loads its count and delivery status.
   act(() => shown[0]());
+  expect(await screen.findByRole("link", { name: "1 notification behind" })).toHaveAttribute(
+    "href",
+    "/zones/1?tab=transfers",
+  );
   await waitFor(() => expect(screen.getByText("2")).toBeInTheDocument());
   expect(reads(paths, "/api/v1/zones/1/records")).toBe(1);
   expect(reads(paths, "/api/v1/zones/2/records")).toBe(0);
@@ -1711,7 +1723,7 @@ test("a replica says who manages it and leaves only the pull action live", async
   renderWithProviders(<ZonesList />);
 
   expect(await screen.findByText("Managed by the main")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /new zone/i })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: /new zone/i })).not.toBeInTheDocument();
 
   const menu = await rowMenu(zoneRows()[0], "e412.in");
   expect(within(menu).getByRole("menuitem", { name: "Clone" })).toHaveAttribute(

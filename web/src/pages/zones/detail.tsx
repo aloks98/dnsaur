@@ -3,16 +3,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link, useNavigate, useParams } from "react-router";
 import {
   AlertCircle,
-  ArrowDownToLine,
-  ChevronLeft,
+  ArrowLeft,
+  Ellipsis,
   ChevronRight,
   Lock,
-  Pencil,
   Plus,
   RotateCw,
-  Trash2,
   TriangleAlert,
-  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useForm, useWatch, type Control, type UseFormReturn } from "react-hook-form";
@@ -30,12 +27,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertTitle,
-  Badge,
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  FormLabel,
   Button,
   cn,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
   CopyButton,
   Form,
   FormControl,
@@ -50,7 +48,6 @@ import {
   Skeleton,
   Textarea,
   useFormField,
-  type BadgeProps,
 } from "@e412/rnui-react";
 import { ApiError } from "../../api/client";
 import type { Zone, ZoneRecord } from "../../api/types";
@@ -76,10 +73,12 @@ import { useSharedReadOnly } from "../../hooks/use-sync";
 import { ManagedNotice } from "../../components/managed-notice";
 import { StaleDataAlert } from "../../components/stale-data-alert";
 import { NotFound } from "../not-found";
-import { ZONE_TYPE_VARIANT } from "./zone-type-variant";
+import { useMediaQuery, PHONE } from "../../hooks/use-media-query";
+import { ZoneEditor, fieldStyle, selectStyle } from "./editor";
+import { useZoneFilters, ZoneFilters } from "./filters";
 import { formatDuration, relativeTime } from "../../lib/format";
 import { RenameDialog } from "../dialogs";
-import { ZoneFileActions } from "./zone-file-actions";
+import { ZoneActions } from "./zone-file-actions";
 import {
   forwardTargets,
   isServing,
@@ -141,8 +140,8 @@ function clipApex(apex: string): string {
  * sharing one border and one focus ring so the pair reads as a single control.
  */
 const FIELD_SHELL = cn(
-  "flex h-8 min-w-0 items-stretch rounded-lg border border-input bg-transparent transition-colors",
-  "focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30",
+  "flex min-h-12 sm:min-h-10 min-w-0 items-stretch rounded-none border border-input bg-white transition-colors",
+  "focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-card",
 );
 
 /** The invalid state moves to the shell with the border — same tones rnui's
@@ -152,28 +151,13 @@ const FIELD_SHELL_INVALID =
 
 /** Strips the box off the input so the shell above can draw it once. */
 const FIELD_INPUT = cn(
-  "h-full flex-1 rounded-none border-0 bg-transparent font-mono shadow-none dark:bg-transparent",
+  "h-auto min-w-0 flex-1 rounded-none border-0 bg-transparent font-mono shadow-none dark:bg-transparent",
   "focus-visible:ring-0 aria-invalid:ring-0",
 );
 
-/** The muted chip both fields end in, divided from the input by a rule. */
-const FIELD_CHIP =
-  "flex shrink-0 items-center border-l border-input bg-muted px-2 font-mono whitespace-nowrap text-muted-foreground";
-
-/** Badge color identifies record type, independent of health. */
-const RECORD_TYPE_VARIANT: Record<RecordType, NonNullable<BadgeProps["variant"]>> = {
-  A: "primary-light",
-  AAAA: "info-light",
-  CNAME: "secondary",
-  TXT: "warning-light",
-  MX: "info-light",
-  SRV: "secondary",
-  NS: "primary-light",
-  CAA: "warning-light",
-  PTR: "secondary",
-};
-
-const GRID = "grid grid-cols-[224px_96px_84px_1fr_92px] items-center gap-3.5 px-4";
+/** Match the editor columns, with the two action buttons sharing the final track. */
+const GRID =
+  "grid items-center gap-x-4 px-4 sm:px-6 sm:grid-cols-[minmax(0,1fr)_68px_minmax(0,1.15fr)_94px_100px] lg:grid-cols-[minmax(0,1.4fr)_minmax(95px,0.58fr)_minmax(0,1.56fr)_minmax(112px,0.63fr)_228px]";
 
 /** RFC 2181 §8: the largest TTL a resolver reads back as typed, mirroring
  * maxRecordTTL in internal/api/zonerecords_handlers.go. */
@@ -266,6 +250,7 @@ function RecordFormRow({
   zoneId,
   apex,
   editing,
+  onDelete,
   onDone,
 }: {
   zoneId: number;
@@ -274,6 +259,7 @@ function RecordFormRow({
    * only ever mounted from a loaded zone. */
   apex: string;
   editing: ZoneRecord | null;
+  onDelete?: () => void;
   onDone: () => void;
 }) {
   const createRecord = useCreateZoneRecord();
@@ -282,6 +268,8 @@ function RecordFormRow({
     resolver: zodResolver(recordFormSchema),
     defaultValues: recordFormDefaults(editing),
   });
+  const phone = useMediaQuery(PHONE);
+  const ttl = useWatch({ control: form.control, name: "ttl" });
   const isEdit = editing !== null;
   const busy = createRecord.isPending || updateRecord.isPending;
 
@@ -301,6 +289,7 @@ function RecordFormRow({
   const longRdata = LONG_RDATA_TYPES.has(type);
 
   function onSubmit(values: RecordFormValues) {
+    if (busy) return;
     const payload = {
       name: values.name.trim(),
       type: values.type,
@@ -337,6 +326,10 @@ function RecordFormRow({
         onSuccess: () => {
           toast.success("Record added");
           // Only what identifies the record just written.
+          if (phone) {
+            onDone();
+            return;
+          }
           form.reset({ ...values, name: "", rdata: "" });
           form.setFocus("name");
         },
@@ -345,171 +338,183 @@ function RecordFormRow({
     );
   }
 
-  // Show client-side TTL errors alongside server validation failures.
   const rdataError = form.formState.errors.rdata?.message;
 
   return (
     <Form {...form}>
-      <form
-        onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
-        noValidate
-        data-slot="zone-record-form-row"
-        data-testid="record-form-row"
-        // Keep the active editor distinct from adjacent rows in either placement.
-        className="shrink-0 border-b border-border bg-card shadow-[inset_3px_0_0_var(--primary)]"
+      <ZoneEditor
+        record
+        title={isEdit ? "Edit record" : "Add record"}
+        submit={isEdit ? "Save changes" : "Add record"}
+        pending={busy}
+        onClose={onDone}
+        onDelete={onDelete}
+        onSubmit={form.handleSubmit(onSubmit)}
       >
-        {/* Keep each validation message in its field's grid column. */}
-        <div className={cn(GRID, "items-start py-2.5")}>
-          <FormField
-            control={form.control}
-            name="name"
-            render={({ field }) => (
-              <FormItem className="gap-1">
-                {/* The shell sits inside FormItem rather than replacing it,
+        <FormField
+          control={form.control}
+          name="name"
+          render={({ field }) => (
+            <FormItem className="min-w-0 gap-1.5">
+              <FormLabel>Name</FormLabel>
+              {/* The shell sits inside FormItem rather than replacing it,
                     so FormControl still slots onto the input itself — the
                     id, the label association and aria-invalid all stay
                     where a form control's belong. */}
-                <div className={FIELD_SHELL}>
-                  <FormControl>
-                    <Input
-                      {...field}
-                      aria-label="Zone record name"
-                      placeholder="@ or bifrost"
-                      autoComplete="off"
-                      className={cn(FIELD_INPUT, atApex && "text-muted-foreground")}
-                    />
-                  </FormControl>
-                  {/* Hidden from assistive tech because what it shows may be clipped;
+              <div className={FIELD_SHELL}>
+                <FormControl>
+                  <Input
+                    {...field}
+                    aria-label="Zone record name"
+                    placeholder="@ or bifrost"
+                    autoComplete="off"
+                    className={cn(
+                      FIELD_INPUT,
+                      "w-auto flex-initial field-sizing-content pr-0",
+                      atApex && "text-muted-foreground",
+                    )}
+                  />
+                </FormControl>
+                {/* Hidden from assistive tech because what it shows may be clipped;
                       the unclipped apex is next to it, and that is what gets
                       announced. */}
-                  <span
-                    data-testid="zone-name-suffix"
-                    aria-hidden="true"
-                    title={suffixFull}
-                    className={cn(FIELD_CHIP, "max-w-[126px] overflow-hidden text-xs")}
-                  >
-                    {suffixShown}
-                  </span>
-                  {/* The suffix is context, not part of the value being typed, so it
-                      reaches assistive tech as this field's description* — the
-                      accessible name is untouched. */}
-                  <FormDescription className="sr-only">{suffixFull}</FormDescription>
-                </div>
-                <FormMessage className="text-xs" />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="type"
-            render={({ field }) => (
-              <FormItem className="gap-1">
-                <FormControl>
-                  <NativeSelect {...field} aria-label="Record type">
-                    {recordTypeOptions(editing?.type).map((t) => (
-                      <NativeSelectOption key={t} value={t}>
-                        {t}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                </FormControl>
-                <FormMessage className="text-xs" />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="ttl"
-            render={({ field }) => (
-              <FormItem className="gap-1">
-                <FormControl>
-                  <Input {...field} aria-label="TTL" inputMode="numeric" />
-                </FormControl>
-                <FormMessage className="text-xs" />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="rdata"
-            render={({ field }) => (
-              <FormItem className="gap-1">
-                <div
-                  className={cn(
-                    FIELD_SHELL,
-                    longRdata && "h-auto",
-                    rdataError && FIELD_SHELL_INVALID,
-                  )}
+                <FormLabel
+                  data-testid="zone-name-suffix"
+                  aria-hidden="true"
+                  title={suffixFull}
+                  className="flex min-w-fit flex-1 cursor-text items-center pr-2 font-mono text-sm font-normal whitespace-nowrap text-muted-foreground max-sm:text-base"
                 >
-                  <FormControl>
-                    {longRdata ? (
-                      <Textarea
-                        {...field}
-                        rows={1}
-                        onChange={(e) => {
-                          field.onChange(e);
-                          if (form.formState.errors.rdata) form.clearErrors("rdata");
-                        }}
-                        aria-label="Data"
-                        placeholder={DATA_PLACEHOLDER[type as RecordType]}
-                        autoComplete="off"
-                        spellCheck={false}
-                        // field-sizing-content comes with rnui's Textarea, so
-                        // the box grows with a DKIM key instead of scrolling
-                        // it; min-h-16 does not belong on a grid row.
-                        className={cn(FIELD_INPUT, "min-h-8 resize-none py-1.5 text-sm")}
-                      />
-                    ) : (
-                      <Input
-                        {...field}
-                        onChange={(e) => {
-                          field.onChange(e);
-                          // A fresh attempt deserves a fresh read of the parser,
-                          // not last submit's stale rejection sitting under it.
-                          if (form.formState.errors.rdata) form.clearErrors("rdata");
-                        }}
-                        aria-label="Data"
-                        placeholder={DATA_PLACEHOLDER[type as RecordType]}
-                        autoComplete="off"
-                        className={FIELD_INPUT}
-                      />
-                    )}
-                  </FormControl>
-                  {dataIsName && (
-                    // Described by the chip itself, not a hidden twin: this one is
-                    // never clipped, so its own text is the whole of what it says.
-                    <FormDescription
-                      data-testid="record-data-suffix"
-                      className={cn(FIELD_CHIP, "text-xs tracking-widest uppercase")}
-                    >
-                      Full name
-                    </FormDescription>
+                  {suffixShown}
+                </FormLabel>
+
+                <FormDescription className="sr-only">{suffixFull}</FormDescription>
+              </div>
+              {phone && !isEdit && (
+                <span className="text-[13px] text-muted-foreground">Use @ for the zone root.</span>
+              )}
+              <FormMessage className="text-xs" />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="type"
+          render={({ field }) => (
+            <FormItem className="min-w-0 gap-1.5">
+              <FormLabel>Type</FormLabel>
+              <FormControl>
+                <NativeSelect {...field} aria-label="Record type" className={selectStyle}>
+                  {recordTypeOptions(editing?.type).map((t) => (
+                    <NativeSelectOption key={t} value={t}>
+                      {t}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </FormControl>
+              <FormMessage className="text-xs" />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="rdata"
+          render={({ field }) => (
+            <FormItem className="min-w-0 gap-1.5">
+              <FormLabel>
+                {(phone || isEdit) && type === "A"
+                  ? "IPv4 address"
+                  : (phone || isEdit) && type === "AAAA"
+                    ? "IPv6 address"
+                    : "Value"}
+              </FormLabel>
+              <div
+                className={cn(
+                  FIELD_SHELL,
+                  longRdata && "h-auto",
+                  rdataError && FIELD_SHELL_INVALID,
+                )}
+              >
+                <FormControl>
+                  {longRdata ? (
+                    <Textarea
+                      {...field}
+                      rows={1}
+                      onChange={(e) => {
+                        field.onChange(e);
+                        if (form.formState.errors.rdata) form.clearErrors("rdata");
+                      }}
+                      aria-label="Data"
+                      placeholder={DATA_PLACEHOLDER[type as RecordType]}
+                      autoComplete="off"
+                      spellCheck={false}
+                      // field-sizing-content comes with rnui's Textarea, so
+                      // the box grows with a DKIM key instead of scrolling
+                      // it; min-h-16 does not belong on a grid row.
+                      className={cn(FIELD_INPUT, "min-h-16 py-2 text-sm")}
+                    />
+                  ) : (
+                    <Input
+                      {...field}
+                      onChange={(e) => {
+                        field.onChange(e);
+                        // A fresh attempt deserves a fresh read of the parser,
+                        // not last submit's stale rejection sitting under it.
+                        if (form.formState.errors.rdata) form.clearErrors("rdata");
+                      }}
+                      aria-label="Data"
+                      placeholder={DATA_PLACEHOLDER[type as RecordType]}
+                      autoComplete="off"
+                      className={FIELD_INPUT}
+                    />
                   )}
-                </div>
-                {/* Keep the DNS parser's message next to the record data. */}
-                {rdataError && <RdataErrorLine message={rdataError} />}
-              </FormItem>
-            )}
-          />
-          <div className="flex items-center justify-end gap-1">
-            <Button type="submit" size="sm" disabled={busy}>
-              {busy ? "Saving…" : isEdit ? "Save" : "Add"}
-            </Button>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              aria-label={isEdit ? "Cancel editing" : "Close"}
-              onClick={() => {
-                form.reset(recordFormDefaults(null));
-                onDone();
-              }}
-            >
-              <X />
-            </Button>
-          </div>
-        </div>
-      </form>
+                </FormControl>
+                {dataIsName && (
+                  // Described by the chip itself, not a hidden twin: this one is
+                  // never clipped, so its own text is the whole of what it says.
+                  <FormDescription
+                    data-testid="record-data-suffix"
+                    className="self-center px-2 text-xs text-muted-foreground"
+                  >
+                    Full name
+                  </FormDescription>
+                )}
+              </div>
+              {/* Keep the DNS parser's message next to the record data. */}
+              {phone && editing && (
+                <span className="wrap-anywhere text-[13px] text-muted-foreground">
+                  Current value {editing.rdata}
+                </span>
+              )}
+              {rdataError && <RdataErrorLine message={rdataError} />}
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="ttl"
+          render={({ field }) => (
+            <FormItem className="min-w-0 gap-1.5">
+              <FormLabel>TTL (seconds)</FormLabel>
+              <FormControl>
+                <Input
+                  {...field}
+                  aria-label="TTL"
+                  className={cn(fieldStyle, "font-mono")}
+                  inputMode="numeric"
+                />
+              </FormControl>
+              {phone && /^\d+$/.test(ttl) && Number(ttl) > 0 && Number(ttl) <= MAX_TTL && (
+                <span className="text-[13px] text-muted-foreground">
+                  {Number(ttl) % 60 === 0 && Number(ttl) < 3600
+                    ? Number(ttl) / 60 + " minute" + (Number(ttl) === 60 ? "" : "s")
+                    : formatDuration(Number(ttl) * 1000)}
+                </span>
+              )}
+              <FormMessage className="text-xs" />
+            </FormItem>
+          )}
+        />
+      </ZoneEditor>
     </Form>
   );
 }
@@ -518,6 +523,8 @@ function RecordRow({
   record,
   readOnly,
   actionsInert,
+  selected = false,
+  phone,
   onEdit,
   onDelete,
 }: {
@@ -525,70 +532,84 @@ function RecordRow({
   readOnly: boolean;
   /** Some other row is being edited. */
   actionsInert: boolean;
+  selected?: boolean;
+  phone: boolean;
   onEdit: () => void;
   onDelete: () => void;
 }) {
-  const variant = RECORD_TYPE_VARIANT[record.type as RecordType] ?? "secondary";
   const label = `${record.name} ${record.type} ${record.rdata}`;
-  /**
-   * A disabled record is dropped when the zone's served snapshot is built (NewZone),
-   * so it is not being answered — indistinguishable from never having been written.
-   */
   const off = !record.enabled;
   return (
     <div
       data-testid="zone-record-row"
-      data-enabled={record.enabled ? "true" : "false"}
-      className={cn(GRID, "border-b border-border-muted py-2", off && "bg-muted/30")}
+      data-enabled={record.enabled}
+      className={cn(
+        GRID,
+        selected && "bg-accent",
+        "relative min-h-[70px] grid-cols-[minmax(0,1fr)_44px] border-b py-2 sm:min-h-[46px] sm:py-0 hover:bg-card",
+        off && "bg-muted/30",
+      )}
     >
-      <span className="flex min-w-0 items-center gap-2">
-        <RecordName name={record.name} dimmed={off} />
-        {off && (
-          <span className="shrink-0 font-mono text-[9.5px] tracking-[0.12em] text-muted-foreground uppercase">
-            Disabled
-          </span>
-        )}
-      </span>
-      <span>
-        <Badge variant={off ? "secondary" : variant}>{record.type}</Badge>
-      </span>
-      <span className="text-right font-mono text-sm text-muted-foreground">
-        {record.ttl.toLocaleString()}
-      </span>
+      <div className="flex min-w-0 items-center gap-2 sm:contents">
+        <div className="flex min-w-0 items-center gap-2 max-sm:w-[33%] max-sm:flex-wrap">
+          <RecordName name={record.name} dimmed={off} />
+          {off && <span className="text-xs text-muted-foreground">Disabled</span>}
+        </div>
+        <span className="text-[13px] sm:text-sm">{record.type}</span>
+        <span className="min-w-0 wrap-anywhere text-[13px] text-muted-foreground sm:font-mono sm:text-sm sm:col-start-4 sm:row-start-1">
+          <span className="font-sans text-[13px] sm:hidden">TTL </span>
+          {record.ttl.toLocaleString()}
+          <span className="sm:hidden"> s</span>
+        </span>
+      </div>
       <span
-        className={cn("truncate font-mono text-sm", off && "text-muted-foreground")}
+        className={cn(
+          "font-mono text-[13px] max-sm:col-start-1 max-sm:row-start-2 max-sm:wrap-anywhere max-sm:text-muted-foreground sm:col-start-3 sm:row-start-1 sm:truncate sm:text-sm",
+          off && "text-muted-foreground",
+        )}
         title={record.rdata}
       >
         {record.rdata}
       </span>
-      {/* A built-in zone's records are readable but not editable — the
-          server 409s every write to one (see ZoneDetail's own comment), so
-          these icons are omitted rather than left to fail on click. */}
-      {!readOnly && (
-        <div className="flex items-center justify-end gap-1">
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            aria-label={`Edit ${label}`}
-            className="disabled:opacity-30"
-            disabled={actionsInert}
-            onClick={onEdit}
-          >
-            <Pencil />
-          </Button>
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            aria-label={`Delete ${label}`}
-            className="disabled:opacity-30"
-            disabled={actionsInert}
-            onClick={onDelete}
-          >
-            <Trash2 />
-          </Button>
-        </div>
+      {selected ? (
+        <span className="text-right text-sm text-muted-foreground">Editing</span>
+      ) : (
+        !readOnly && (
+          <div className="flex items-center justify-end gap-2 max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1">
+            <button
+              type="button"
+              className="flex min-h-11 min-w-11 items-center justify-center text-sm font-medium text-primary hover:underline disabled:opacity-40 max-sm:after:absolute max-sm:after:inset-0"
+              disabled={actionsInert}
+              aria-label={`Edit ${label}`}
+              onClick={onEdit}
+            >
+              {phone ? <ChevronRight size={16} /> : "Edit"}
+            </button>
+            {!phone && (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  disabled={actionsInert}
+                  render={
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-11"
+                      aria-label={`Actions for ${label}`}
+                    />
+                  }
+                >
+                  <Ellipsis />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem variant="destructive" onClick={onDelete}>
+                    Delete record
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </div>
+        )
       )}
     </div>
   );
@@ -621,32 +642,13 @@ function soaDefaults(zone: Zone): SoaFormValues {
   };
 }
 
-function SoaFieldShell({
-  label,
-  unit,
-  children,
-}: {
-  label: string;
-  unit?: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="text-xs text-muted-foreground">
-        {label}
-        {unit && <span className="ml-1 text-muted-foreground/70">{unit}</span>}
-      </span>
-      {children}
-    </div>
-  );
-}
-
 function SoaField({
   control,
   name,
   label,
   unit,
   copyable = false,
+  readOnly,
 }: {
   control: Control<SoaFormValues>;
   name: keyof SoaFormValues;
@@ -656,41 +658,46 @@ function SoaField({
   unit?: string;
   /** Whether the field's current value gets a copy button beside it. */
   copyable?: boolean;
+  readOnly: boolean;
 }) {
   return (
     <FormField
       control={control}
       name={name}
       render={({ field }) => (
-        <FormItem className="contents">
-          <SoaFieldShell label={label} unit={unit}>
-            <div className="flex min-w-0 items-center gap-1">
-              <FormControl>
-                <Input
-                  {...field}
-                  aria-label={label}
-                  inputMode={unit === undefined ? undefined : "numeric"}
-                  className="font-mono"
-                />
-              </FormControl>
-              {/* The value being edited, not the saved one: what is on screen
+        <FormItem className={cn("min-w-0 gap-1.5", !unit && "max-sm:col-span-2")}>
+          <FormLabel>
+            {label}
+            {unit && " (s)"}
+          </FormLabel>
+          <div className="relative flex min-w-0 items-center gap-1">
+            <FormControl>
+              <Input
+                {...field}
+                aria-label={label}
+                readOnly={readOnly}
+                inputMode={unit === undefined ? undefined : "numeric"}
+                className={cn(fieldStyle, "h-11 sm:h-11 font-mono", copyable && "pr-9")}
+              />
+            </FormControl>
+            {/* The value being edited, not the saved one: what is on screen
                   is what the button should hand over, and an unsaved edit is
                   still the thing the operator is looking at. */}
-              {copyable && field.value !== "" && (
+            {copyable && field.value !== "" && (
+              <span className="absolute right-1 flex">
                 <CopyButton value={field.value} label={`Copy ${label.toLowerCase()}`} />
-              )}
-            </div>
-            <FormMessage />
-          </SoaFieldShell>
+              </span>
+            )}
+          </div>
+          <FormMessage />
         </FormItem>
       )}
     />
   );
 }
 
-/** The SOA band — collapsible, collapsed by default. */
+/** The server owns the serial. Only the SOA fields are writable. */
 function SoaBand({ zone }: { zone: Zone }) {
-  const [open, setOpen] = useState(false);
   const updateZone = useUpdateZone();
   const sharedReadOnly = useSharedReadOnly();
   const form = useForm<SoaFormValues>({
@@ -729,81 +736,73 @@ function SoaBand({ zone }: { zone: Zone }) {
     );
   }
 
-  const summary = `${zone.soa_ns} · ${zone.soa_mbox} · ${zone.soa_refresh}/${zone.soa_retry}/${zone.soa_expire}/${zone.soa_minimum}`;
-
-  const closesGroup = zone.type !== "primary";
-
+  const readOnly = sharedReadOnly || zone.type !== "primary";
   return (
     <Form {...form}>
-      <form
-        onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
-        noValidate
-        className={cn("shrink-0 bg-card", closesGroup && "border-b border-border")}
-      >
-        <Collapsible open={open} onOpenChange={setOpen}>
-          {/* Align the label with the transfer ACL row. */}
-          <div className="grid grid-cols-[152px_1fr]">
-            <div className="flex items-start border-r border-border-muted px-3.5 py-[11px]">
-              <CollapsibleTrigger
-                type="button"
-                // cursor-pointer explicitly: Tailwind v4 preflight sets no
-                // cursor on <button>.
-                className="flex min-w-0 cursor-pointer items-center gap-1 text-left"
-              >
-                <ChevronRight
-                  aria-hidden="true"
-                  className={cn(
-                    "size-3.5 shrink-0 text-muted-foreground transition-transform",
-                    open && "rotate-90",
-                  )}
-                />
-                <span className="shrink-0 font-mono text-[9.5px] tracking-[0.14em] text-muted-foreground uppercase">
-                  SOA
-                </span>
-              </CollapsibleTrigger>
-            </div>
-            <div className="min-w-0 px-4 py-[10px]">
-              {!open && (
-                <span className="truncate font-mono text-xs text-muted-foreground">{summary}</span>
-              )}
-              <CollapsibleContent>
-                <div className="flex items-center justify-end pb-2.5">
-                  <Button
-                    type="submit"
-                    size="sm"
-                    variant="ghost"
-                    disabled={!form.formState.isDirty || updateZone.isPending || sharedReadOnly}
-                  >
-                    {updateZone.isPending ? "Saving…" : "Save SOA"}
-                  </Button>
-                </div>
-                <div className="grid grid-cols-4 gap-x-[18px] gap-y-4 pb-4">
-                  <SoaField control={form.control} name="soa_ns" label="Primary NS" copyable />
-                  <SoaField control={form.control} name="soa_mbox" label="Responsible" copyable />
-                  {/* Display the generated serial even though it is read-only. */}
-                  <SoaFieldShell label="Serial">
-                    <div className="flex h-8 items-center rounded-lg border border-input bg-muted px-2.5">
-                      <span className="font-mono text-sm text-muted-foreground">
-                        {zone.soa_serial}
-                      </span>
-                      <span className="ml-auto font-mono text-[9.5px] tracking-[0.14em] text-muted-foreground/70 uppercase">
-                        AUTO
-                      </span>
-                      {/* The one SOA value an operator reads *out* of this
-                          page rather than into it: it is what a `dig` against
-                          a secondary is compared with. */}
-                      <CopyButton value={String(zone.soa_serial)} label="Copy serial" />
-                    </div>
-                  </SoaFieldShell>
-                  <SoaField control={form.control} name="soa_refresh" label="Refresh" unit="s" />
-                  <SoaField control={form.control} name="soa_retry" label="Retry" unit="s" />
-                  <SoaField control={form.control} name="soa_expire" label="Expire" unit="s" />
-                  <SoaField control={form.control} name="soa_minimum" label="Minimum" unit="s" />
-                </div>
-              </CollapsibleContent>
-            </div>
+      <form className="px-4 pb-8 sm:px-6" onSubmit={form.handleSubmit(onSubmit)} noValidate>
+        <div className="flex flex-wrap items-center justify-between sm:min-h-16">
+          <h2 className="flex min-h-12 items-center text-lg font-bold">Start of authority</h2>
+          <div className="flex min-h-11 items-center gap-2 text-sm max-sm:w-full max-sm:justify-between">
+            <span className="text-muted-foreground">Serial number</span>
+            <span className="flex items-center gap-2 font-mono">
+              {zone.soa_serial}
+              <CopyButton value={String(zone.soa_serial)} label="Copy serial" />
+            </span>
           </div>
-        </Collapsible>
+        </div>
+        <div className="grid max-w-[752px] grid-cols-2 gap-4 pt-3 sm:gap-x-5 sm:gap-y-6 sm:pt-1">
+          <SoaField
+            control={form.control}
+            name="soa_ns"
+            label="Primary name server"
+            copyable
+            readOnly={readOnly}
+          />
+          <SoaField
+            control={form.control}
+            name="soa_mbox"
+            label="Responsible mailbox"
+            copyable
+            readOnly={readOnly}
+          />
+          <SoaField
+            control={form.control}
+            name="soa_refresh"
+            label="Refresh"
+            unit="s"
+            readOnly={readOnly}
+          />
+          <SoaField
+            control={form.control}
+            name="soa_retry"
+            label="Retry"
+            unit="s"
+            readOnly={readOnly}
+          />
+          <SoaField
+            control={form.control}
+            name="soa_expire"
+            label="Expire"
+            unit="s"
+            readOnly={readOnly}
+          />
+          <SoaField
+            control={form.control}
+            name="soa_minimum"
+            label="Minimum TTL"
+            unit="s"
+            readOnly={readOnly}
+          />
+        </div>
+        {!readOnly && (
+          <Button
+            className="mt-6 h-11 max-sm:w-full sm:w-[142px]"
+            type="submit"
+            disabled={!form.formState.isDirty || updateZone.isPending}
+          >
+            {updateZone.isPending ? "Saving…" : "Save changes"}
+          </Button>
+        )}
       </form>
     </Form>
   );
@@ -901,10 +900,6 @@ function TransferBand({ zone, asOf }: { zone: Zone; asOf: number }) {
 
   return (
     <div
-      // No trailing border: the primaries row always follows a secondary's
-      // TransferBand and the allow-transfer band follows that, so the rule
-      // that closes the group is theirs — the same reason SoaBand's own
-      // border is conditional.
       className={cn(
         "shrink-0",
         bad
@@ -914,12 +909,10 @@ function TransferBand({ zone, asOf }: { zone: Zone; asOf: number }) {
             : "bg-card",
       )}
     >
-      <div className="grid grid-cols-3 gap-[18px] px-4 py-3">
+      <div className="grid gap-3 px-4 py-3 sm:grid-cols-3 sm:px-6">
         {fields.map((field) => (
-          <div key={field.label} className="flex min-w-0 flex-col gap-1">
-            <span className="font-mono text-[9.5px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-              {field.label}
-            </span>
+          <div key={field.label} className="flex min-w-0 gap-1 max-sm:justify-between sm:flex-col">
+            <span className="text-sm text-muted-foreground">{field.label}</span>
             <span
               className={cn(
                 "truncate font-mono text-sm",
@@ -942,14 +935,7 @@ function TransferBand({ zone, asOf }: { zone: Zone; asOf: number }) {
                 here, the error is not, so when the two cannot share a line the
                 note drops to its own rather than being pushed off the end. */}
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5">
-              <span
-                className={cn(
-                  "shrink-0 font-mono text-[9.5px] font-semibold tracking-[0.14em] uppercase",
-                  noteTone,
-                )}
-              >
-                {noteLabel}
-              </span>
+              <span className={cn("shrink-0 text-[13px] font-medium", noteTone)}>{noteLabel}</span>
               {/* The innermost part of the transfer's own words — see
                   transferErrorLead. */}
               {failure && (
@@ -967,7 +953,7 @@ function TransferBand({ zone, asOf }: { zone: Zone; asOf: number }) {
                   exactly what would have crowded it out. */}
               <span
                 data-testid="transfer-note"
-                className="shrink-0 text-[12.5px] text-muted-foreground"
+                className="max-w-full text-sm text-muted-foreground"
               >
                 {note}
               </span>
@@ -976,7 +962,7 @@ function TransferBand({ zone, asOf }: { zone: Zone; asOf: number }) {
               {scheduled !== "" && (
                 <span
                   data-testid="scheduler-note"
-                  className="shrink-0 font-mono text-[11px] text-muted-foreground"
+                  className="min-w-0 wrap-anywhere text-[13px] text-muted-foreground"
                 >
                   {scheduled}
                 </span>
@@ -989,7 +975,7 @@ function TransferBand({ zone, asOf }: { zone: Zone; asOf: number }) {
               <span
                 data-testid="transfer-error-raw"
                 title={failure.message}
-                className="truncate font-mono text-[11px] text-muted-foreground/70"
+                className="wrap-anywhere font-mono text-xs text-muted-foreground"
               >
                 {failure.message}
               </span>
@@ -1091,11 +1077,7 @@ function useInlineValueEdit({
   };
 }
 
-/**
- * The shell those three rows share: SoaBand's own 152px label gutter, a caption in
- * it, and one line that is either the saved value with a pencil or the field with
- * Save and X.
- */
+/** Transfer policy and upstream editors share the same phone and desktop behavior. */
 function InlineValueRow({
   edit,
   caption,
@@ -1103,119 +1085,94 @@ function InlineValueRow({
   editLabel,
   cancelLabel,
   placeholder,
-  inputClassName,
   read,
+  warning,
   editExtra,
   footer,
-  topRule = false,
-  closesGroup = true,
 }: {
   edit: InlineValueEdit;
-  caption: ReactNode;
+  caption: string;
   inputLabel: string;
   editLabel: string;
   cancelLabel: string;
   placeholder: string;
-  inputClassName?: string;
   read: ReactNode;
-  /** A second control beside the field, saved by the same button. */
+  warning?: string;
   editExtra?: ReactNode;
   footer?: ReactNode;
-  /** An internal divider from the band above, where one sits above. */
-  topRule?: boolean;
-  /** Whether this row carries the header group's bottom rule — false when
-   * the row below it supplies one, which would otherwise double it. */
-  closesGroup?: boolean;
 }) {
-  // Every row built on this — the transfer ACL, a copy's primaries, the notify
-  // targets — is a field on the zone, and a zone belongs to the main on a replica.
-  const sharedReadOnly = useSharedReadOnly();
+  const readOnly = useSharedReadOnly();
   return (
-    <Form {...edit.form}>
-      <form
-        onSubmit={edit.onSubmit}
-        noValidate
-        className={cn(
-          "grid shrink-0 grid-cols-[152px_1fr] bg-card",
-          topRule && "border-t border-border-muted",
-          closesGroup && "border-b border-border",
+    <section className="border-b">
+      <div className="flex min-h-[60px] items-center justify-between gap-2 px-4 sm:px-6">
+        <h2 className="text-lg font-bold tracking-tight">{caption}</h2>
+        {!edit.editing && (
+          <Button
+            type="button"
+            variant="ghost"
+            className="h-11 text-primary"
+            disabled={readOnly}
+            aria-label={editLabel}
+            onClick={edit.start}
+          >
+            {editLabel === "Edit notify targets" ? "Edit targets" : "Edit"}
+          </Button>
         )}
-      >
-        <div className="flex items-start border-r border-border-muted px-3.5 py-[9px]">
-          <span className="grid grid-cols-[12px_auto] items-center gap-[7px] font-mono text-[9.5px] leading-[1.3] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-            <span aria-hidden="true" />
-            <span>{caption}</span>
-          </span>
+      </div>
+      {edit.editing && !readOnly ? (
+        <Form {...edit.form}>
+          <ZoneEditor
+            single
+            title={editLabel}
+            submit="Save"
+            pending={edit.pending}
+            onClose={edit.cancel}
+            cancelLabel={cancelLabel}
+            onSubmit={edit.onSubmit}
+          >
+            <FormField
+              control={edit.form.control}
+              name="value"
+              render={({ field }) => (
+                <FormItem className="min-w-0 gap-1.5">
+                  <FormLabel>{inputLabel}</FormLabel>
+                  <FormControl>
+                    <Input
+                      {...field}
+                      aria-label={inputLabel}
+                      placeholder={placeholder}
+                      autoComplete="off"
+                      spellCheck={false}
+                      className={cn(fieldStyle, "font-mono")}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            {editExtra && (
+              <div className="grid min-w-0 gap-1.5">
+                <span className="text-sm font-medium">TSIG key</span>
+                {editExtra}
+              </div>
+            )}
+          </ZoneEditor>
+        </Form>
+      ) : warning ? (
+        <div className="flex min-h-11 items-center gap-2 border-t bg-card px-4 text-[13px] sm:px-6">
+          <TriangleAlert size={15} className="text-warning-foreground" />
+          {warning}
         </div>
-        <FormField
-          control={edit.form.control}
-          name="value"
-          render={({ field }) => (
-            <div className="min-w-0">
-              {/* `contents` so the FormItem provides its id to both the
-                  control and the message without adding a box between them
-                  and this column's own layout. */}
-              <FormItem className="contents">
-                <div className="flex min-w-0 items-center gap-2.5 px-4 py-2">
-                  {edit.editing ? (
-                    <>
-                      <FormControl>
-                        <Input
-                          {...field}
-                          aria-label={inputLabel}
-                          placeholder={placeholder}
-                          autoComplete="off"
-                          spellCheck={false}
-                          className={cn("h-7 font-mono", inputClassName)}
-                        />
-                      </FormControl>
-                      {editExtra}
-                      <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                        <Button type="submit" size="sm" disabled={edit.pending}>
-                          {edit.pending ? "Saving…" : "Save"}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="icon-sm"
-                          variant="ghost"
-                          aria-label={cancelLabel}
-                          onClick={edit.cancel}
-                        >
-                          <X />
-                        </Button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      {read}
-                      <Button
-                        type="button"
-                        size="icon-sm"
-                        variant="ghost"
-                        title={editLabel}
-                        aria-label={editLabel}
-                        className="ml-auto shrink-0"
-                        disabled={sharedReadOnly}
-                        onClick={edit.start}
-                      >
-                        <Pencil />
-                      </Button>
-                    </>
-                  )}
-                </div>
-                {/* Show validation failures next to the malformed entry. */}
-                {edit.editing && (
-                  <div className="px-4 pb-2">
-                    <FormMessage />
-                  </div>
-                )}
-              </FormItem>
-              {footer}
-            </div>
+      ) : (
+        <div className="flex min-h-[46px] flex-wrap items-center gap-2 border-t px-4 py-2 text-sm sm:px-6">
+          {inputLabel !== caption && (
+            <span className="w-[124px] text-muted-foreground sm:w-[184px]">{inputLabel}</span>
           )}
-        />
-      </form>
-    </Form>
+          {read}
+        </div>
+      )}
+      {footer}
+    </section>
   );
 }
 
@@ -1229,7 +1186,7 @@ const allowTransferSchema = z.object({
 });
 
 function xfrServedLine(zone: Zone): string {
-  if (zone.last_xfr_at === 0) return "Never asked for.";
+  if (zone.last_xfr_at === 0) return "No requests yet";
   if (zone.last_xfr_error === "") {
     return `Last served ${relativeTime(zone.last_xfr_at)} to ${zone.last_xfr_peer}`;
   }
@@ -1251,19 +1208,12 @@ function AllowTransferBand({ zone }: { zone: Zone }) {
   return (
     <InlineValueRow
       edit={edit}
-      caption={
-        <>
-          Transfers
-          <br />
-          out
-        </>
-      }
+      caption="Outgoing transfers"
       inputLabel="Allow transfer"
       editLabel="Edit allow transfer"
       cancelLabel="Cancel editing allow transfer"
       placeholder="10.0.0.0/24, key:ns2"
-      inputClassName="w-[236px] shrink-0"
-      topRule
+
       read={
         <>
           {/* The saved value, mono — muted when there is none, so an empty
@@ -1271,7 +1221,7 @@ function AllowTransferBand({ zone }: { zone: Zone }) {
               be filled in. */}
           <span
             className={cn(
-              "min-w-0 shrink truncate font-mono text-[12.5px]",
+              "min-w-0 wrap-anywhere font-mono text-sm",
               hasAcl ? "text-foreground" : "text-muted-foreground",
             )}
             title={hasAcl ? zone.allow_transfer : undefined}
@@ -1281,15 +1231,12 @@ function AllowTransferBand({ zone }: { zone: Zone }) {
           {/* Only with something to copy — an empty ACL is a stated fact, not
               a value. Same rule the primaries row follows. */}
           {hasAcl && <CopyButton value={zone.allow_transfer} label="Copy allow transfer" />}
-          {/* What the last inbound *request* did — independent of the ACL
-              beside it: a peer can be refused today under a value that used
-              to admit it, so the history stays on screen either way. */}
-          <span
-            className="min-w-0 shrink truncate font-mono text-[11px] text-muted-foreground"
-            title={xfrServedLine(zone)}
-          >
-            {xfrServedLine(zone)}
-          </span>
+          <div className="flex min-h-10 w-full items-center gap-2 border-t pt-2">
+            <span className="w-[124px] shrink-0 text-muted-foreground sm:w-[184px]">
+              Last transfer
+            </span>
+            <span className="min-w-0 wrap-anywhere">{xfrServedLine(zone)}</span>
+          </div>
         </>
       }
     />
@@ -1352,7 +1299,7 @@ function UpstreamRow({ zone }: { zone: Zone }) {
    * The note beside the value, and for a zone that pulls it is the state of the last
    * fetch.
    */
-  const failure = forwarder ? null : lastTransferError(zone);
+  const failure = zone.type === "stub" ? lastTransferError(zone) : null;
   const scheduled = zone.type === "stub" ? schedulerNote(zone) : "";
   const upstreams = forwardTargets(saved);
   let note = "";
@@ -1379,17 +1326,12 @@ function UpstreamRow({ zone }: { zone: Zone }) {
       editLabel={forwarder ? "Edit upstreams" : "Edit primaries"}
       cancelLabel={forwarder ? "Cancel editing upstreams" : "Cancel editing primaries"}
       placeholder={forwarder ? "10.0.0.1, 10.0.0.2:5353" : "192.168.150.1:53"}
-      inputClassName="w-[280px] shrink-0"
-      // A secondary's row is followed by the allow-transfer band, which
-      // supplies the group's bottom rule itself; for the two routing types
-      // this row is the last of the header group and carries it.
-      closesGroup={zone.type !== "secondary"}
       editExtra={signs && <TSIGKeySelect keys={keys} value={keyId} onChange={setKeyId} />}
       read={
         <>
           <span
             className={cn(
-              "min-w-0 shrink truncate font-mono text-[12.5px]",
+              "min-w-0 wrap-anywhere font-mono text-sm",
               saved === "" ? "text-muted-foreground" : "text-foreground",
             )}
             title={saved === "" ? undefined : saved}
@@ -1402,7 +1344,7 @@ function UpstreamRow({ zone }: { zone: Zone }) {
             <span
               data-testid="upstream-note"
               className={cn(
-                "shrink-0 font-mono text-[11px]",
+                "min-w-0 wrap-anywhere text-[13px]",
                 // A stale set is a warning about what is being routed to,
                 // not a neutral fact about it.
                 failure && zone.refreshed_at !== 0
@@ -1424,17 +1366,17 @@ function UpstreamRow({ zone }: { zone: Zone }) {
           <div className="grid grid-cols-[13px_1fr] gap-x-2 border-t border-border-muted px-4 pt-[7px] pb-2">
             <AlertCircle aria-hidden="true" className="mt-0.5 size-3.5 text-warning-foreground" />
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5">
-              <span className="shrink-0 font-mono text-[9.5px] font-semibold tracking-[0.14em] text-warning-foreground uppercase">
+              <span className="shrink-0 text-[13px] font-medium text-warning-foreground">
                 Last fetch · {relativeTime(failure.at)}
               </span>
               <span
                 data-testid="stub-fetch-error"
                 title={failure.message}
-                className="min-w-0 truncate font-mono text-[12.5px] text-warning-foreground"
+                className="min-w-0 wrap-anywhere font-mono text-[13px] text-warning-foreground"
               >
                 {failure.message}
               </span>
-              <span className="shrink-0 font-mono text-[11.5px] text-muted-foreground">
+              <span className="min-w-0 wrap-anywhere text-[13px] text-muted-foreground">
                 {zone.refreshed_at === 0
                   ? "Answering nothing until the first fetch succeeds."
                   : `serving what arrived ${relativeTime(zone.refreshed_at)}`}
@@ -1444,7 +1386,7 @@ function UpstreamRow({ zone }: { zone: Zone }) {
               {scheduled !== "" && (
                 <span
                   data-testid="scheduler-note"
-                  className="shrink-0 font-mono text-[11px] text-muted-foreground"
+                  className="min-w-0 wrap-anywhere text-[13px] text-muted-foreground"
                 >
                   {scheduled}
                 </span>
@@ -1459,12 +1401,12 @@ function UpstreamRow({ zone }: { zone: Zone }) {
 
 /** The key a pulling zone signs with, at rest. */
 function TSIGKeyReadout({ keys, keyId }: { keys: ReturnType<typeof useTSIGKeys>; keyId: number }) {
-  if (keyId === 0) return <span className="shrink-0 font-mono text-[11px]">unsigned</span>;
+  if (keyId === 0) return <span className="min-w-0 wrap-anywhere text-[13px]">unsigned</span>;
   const named = keys.data?.find((k) => k.id === keyId);
   const label = named ? named.name : keys.isSuccess ? `#${keyId} (missing)` : `#${keyId}`;
   return (
     <span className="flex min-w-0 shrink items-center gap-1.5">
-      <span className="min-w-0 truncate font-mono text-[11px]" title={label}>
+      <span className="min-w-0 truncate font-mono text-[13px]" title={label}>
         {label}
       </span>
       {named && <CopyButton value={named.name} label="Copy the TSIG key name" />}
@@ -1491,7 +1433,7 @@ function TSIGKeySelect({
       aria-label="TSIG key"
       value={String(value)}
       onChange={(e) => onChange(Number(e.target.value))}
-      className="h-7 w-[172px] shrink-0 font-mono"
+      className={cn(selectStyle, "font-mono")}
     >
       <NativeSelectOption value="0">unsigned</NativeSelectOption>
       {known.map((k) => (
@@ -1533,41 +1475,6 @@ const notifyToSchema = z.object({
   }),
 });
 
-/**
- * Presentation for one target's delivery state — the state column is the only column
- * carrying colour, so this table is the whole of the row's colour budget and the
- * reason a glance down it is the scan path.
- */
-const NOTIFY_STATE_STYLES: Record<
-  ZoneNotify["state"],
-  { text: string; weight: string; dot: string }
-> = {
-  current: {
-    text: "text-muted-foreground",
-    weight: "font-normal",
-    dot: "border-success bg-success",
-  },
-  never: {
-    text: "text-muted-foreground",
-    weight: "font-normal",
-    dot: "border-border bg-transparent",
-  },
-  retrying: {
-    text: "text-warning-foreground",
-    weight: "font-semibold",
-    dot: "border-warning bg-warning",
-  },
-  gave_up: {
-    text: "text-warning-foreground",
-    weight: "font-semibold",
-    dot: "border-warning bg-transparent",
-  },
-};
-
-/**
- * The word a target's row shows for its state — never "gave up" (see
- * NOTIFY_STATE_STYLES's own comment on why).
- */
 function notifyStateLabel(row: ZoneNotify): string {
   switch (row.state) {
     case "current":
@@ -1597,47 +1504,47 @@ function notifyWhen(row: ZoneNotify): string {
 }
 
 function NotifyTargetRow({ row }: { row: ZoneNotify }) {
-  const style = NOTIFY_STATE_STYLES[row.state];
+  const behind = isNotifyBehind(row.state);
   return (
-    <div
-      data-testid="notify-target-row"
-      className="grid grid-cols-[minmax(0,1fr)_176px_104px_116px_minmax(0,150px)] items-baseline gap-3 py-[3px]"
-    >
-      <span
-        title={row.target}
-        className={cn(
-          "min-w-0 truncate font-mono text-xs",
-          row.state === "never" ? "text-muted-foreground" : "text-foreground",
-        )}
-      >
-        {row.target}
-      </span>
-      <span className="flex min-w-0 items-center gap-1.5">
-        <span aria-hidden="true" className={cn("size-1.5 shrink-0 border", style.dot)} />
-        <span className={cn("min-w-0 truncate font-mono text-[11.5px]", style.text, style.weight)}>
-          {notifyStateLabel(row)}
-        </span>
-      </span>
-      <span className="font-mono text-[11.5px] whitespace-nowrap text-muted-foreground">
-        {notifySerial(row)}
-      </span>
-      <span className="truncate font-mono text-[11px] text-muted-foreground">
-        {notifyWhen(row)}
-      </span>
-      <span
-        title={row.last_error || undefined}
-        className={cn("min-w-0 truncate text-right font-mono text-[11.5px]", style.text)}
-      >
-        {row.last_error}
-      </span>
-    </div>
+    <dl data-testid="notify-target-row" className="border-b text-sm">
+      {[
+        ["Target", row.target],
+        ["Last serial", notifySerial(row)],
+        [row.state === "never" ? "Created" : "Last success", notifyWhen(row)],
+        ["Status", notifyStateLabel(row)],
+        ["Last error", row.last_error],
+      ].map(
+        ([key, value]) =>
+          value && (
+            <div key={key} className="flex min-h-[46px] items-center gap-2 border-t py-2">
+              <dt className="w-[124px] shrink-0 text-muted-foreground sm:w-[184px]">{key}</dt>
+              <dd
+                className={cn(
+                  "flex min-w-0 items-center gap-2 wrap-anywhere font-mono",
+                  (key === "Status" || key === "Last error") &&
+                    (behind ? "text-warning-foreground" : "text-muted-foreground"),
+                )}
+              >
+                {value}
+                {key === "Target" && <CopyButton value={row.target} label="Copy target" />}
+              </dd>
+            </div>
+          ),
+      )}
+    </dl>
   );
 }
 
 /** Show delivery status for each NOTIFY target. */
-function NotifyBand({ zone }: { zone: Zone }) {
+function NotifyBand({
+  zone,
+  notifies,
+}: {
+  zone: Zone;
+  notifies: ReturnType<typeof useZoneNotifies>;
+}) {
   const [showAll, setShowAll] = useState(false);
-  const notifies = useZoneNotifies(zone.id);
+
   const edit = useInlineValueEdit({
     zoneId: zone.id,
     saved: zone.notify_to,
@@ -1661,31 +1568,26 @@ function NotifyBand({ zone }: { zone: Zone }) {
       : rollup.label;
   const behindRows = rows.filter((r) => isNotifyBehind(r.state));
   const restRows = rows.filter((r) => !isNotifyBehind(r.state));
+  // Don't repeat a single target above its own expanded delivery details.
+  const singleFailure =
+    !notifies.isError && rows.length === 1 && behindRows[0]?.target === zone.notify_to;
 
   return (
     <InlineValueRow
       edit={edit}
-      caption={
-        <>
-          Notify
-          <br />
-          out
-        </>
-      }
+      caption="Notifications"
       inputLabel="Notify to"
       editLabel="Edit notify targets"
       cancelLabel="Cancel editing notify targets"
       placeholder="10.0.0.2, 10.0.0.3 key:ns2"
-      inputClassName="flex-1"
-      topRule
+      warning={singleFailure ? "1 notification is behind" : undefined}
       read={
         <>
           <span
             className={cn(
-              "min-w-0 shrink truncate font-mono text-[12.5px]",
+              "min-w-0 wrap-anywhere font-mono text-sm",
               hasValue ? "text-foreground" : "text-muted-foreground",
             )}
-            data-testid="configured-notify-targets"
             title={hasValue ? zone.notify_to : undefined}
           >
             {hasValue ? zone.notify_to : "No targets are notified."}
@@ -1695,14 +1597,14 @@ function NotifyBand({ zone }: { zone: Zone }) {
               button (Enter/Space-operable, aria-expanded carries the state);
               with nothing to show it is inert text rather than a control
               that does nothing on click. */}
-          {rollup.total > 0 ? (
+          {restRows.length > 0 ? (
             <button
               type="button"
               onClick={() => setShowAll((v) => !v)}
               aria-expanded={showAll}
               title={showAll ? "Show only targets behind" : "Show every target"}
               className={cn(
-                "flex shrink-0 cursor-pointer items-center gap-1 font-mono text-[11px] whitespace-nowrap hover:text-foreground",
+                "ml-auto flex min-h-9 cursor-pointer items-center gap-1 text-sm hover:text-foreground",
                 rollup.behind > 0 ? "text-warning-foreground" : "text-muted-foreground",
               )}
             >
@@ -1713,7 +1615,12 @@ function NotifyBand({ zone }: { zone: Zone }) {
               {summaryLabel}
             </button>
           ) : (
-            <span className="shrink-0 font-mono text-[11px] whitespace-nowrap text-muted-foreground">
+            <span
+              className={cn(
+                "ml-auto text-[13px]",
+                rollup.behind > 0 ? "text-warning-foreground" : "text-muted-foreground",
+              )}
+            >
               {summaryLabel}
             </span>
           )}
@@ -1721,9 +1628,9 @@ function NotifyBand({ zone }: { zone: Zone }) {
       }
       footer={
         /* Behind targets always show; the rest sit behind the caret above. */
-        <div className="px-4">
+        <div className="px-4 sm:px-6">
           {behindRows.length > 0 && (
-            <div className="mt-1.5 border-t border-border-muted pt-1 pb-2">
+            <div>
               {behindRows.map((row) => (
                 <NotifyTargetRow key={row.target} row={row} />
               ))}
@@ -1731,7 +1638,7 @@ function NotifyBand({ zone }: { zone: Zone }) {
                 <button
                   type="button"
                   onClick={() => setShowAll(true)}
-                  className="cursor-pointer py-[3px] font-mono text-[11px] text-muted-foreground hover:text-foreground"
+                  className="min-h-11 cursor-pointer text-sm text-muted-foreground hover:text-foreground"
                 >
                   {notifyRestLabel(restRows)}
                 </button>
@@ -1739,12 +1646,7 @@ function NotifyBand({ zone }: { zone: Zone }) {
             </div>
           )}
           {showAll && restRows.length > 0 && (
-            <div
-              className={cn(
-                "pb-2",
-                behindRows.length === 0 && "mt-1.5 border-t border-border-muted pt-1",
-              )}
-            >
+            <div>
               {restRows.map((row) => (
                 <NotifyTargetRow key={row.target} row={row} />
               ))}
@@ -1787,9 +1689,27 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
 
   /** The filter field, so `/` can put the caret in it. */
   const filterRef = useRef<HTMLInputElement>(null);
-  const [nameFilter, setNameFilter] = useState("");
-  const [typeFilter, setTypeFilter] = useState<"" | RecordType>("");
-  /** The record whose own row in the list has become the form. */
+  const phone = useMediaQuery(PHONE);
+  const filters = useZoneFilters(RECORD_TYPES);
+  const { name: nameFilter, type: typeFilter } = filters;
+  const hasTransfers = zone.data?.type === "primary" || zone.data?.type === "secondary";
+  const hasSettings = zone.data?.type === "primary" || zone.data?.type === "internal";
+  const notifies = useZoneNotifies(zoneId, hasTransfers);
+  const tab =
+    filters.tab === "settings" && hasSettings
+      ? "settings"
+      : filters.tab === "transfers" && hasTransfers
+        ? "transfers"
+        : "records";
+  const behind = notifyRollup(notifies.data ?? []).behind;
+  const notification =
+    behind === 1 ? "1 notification is behind" : behind + " notifications are behind";
+  function selectTab(next: string) {
+    setAddOpen(false);
+    setEditingId(null);
+    filters.change("tab", next === "records" ? "" : next);
+  }
+  /** Open the editor directly below this record on larger screens. */
   const [editingId, setEditingId] = useState<number | null>(null);
   /**
    * Whether the add band — the form in its other placement, above the list — is
@@ -1865,10 +1785,17 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
    */
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (
+        event.defaultPrevented ||
+        tab !== "records" ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        document.querySelector("[role=dialog],[role=alertdialog],[role=menu]")
+      )
+        return;
 
       if (event.key === "Escape") {
-        if (document.querySelector("[role='dialog'],[role='alertdialog']")) return;
         setAddOpen(false);
         setEditingId(null);
         return;
@@ -1895,7 +1822,7 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [openAdd, readOnly]);
+  }, [openAdd, readOnly, tab]);
 
   /** Either filter changing closes an in-progress edit, discarding it. */
   function onFiltersTouched() {
@@ -1996,13 +1923,21 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
             {deleted ? "This zone no longer exists" : "Couldn't load this zone"}
           </AlertTitle>
           <AlertDescription>
-            {deleted ? (
+            <div className="flex flex-wrap items-center gap-4">
               <Link to="/zones" className="underline underline-offset-2">
                 Back to zones
               </Link>
-            ) : (
-              "Try refreshing the page."
-            )}
+              {!deleted && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={zone.isFetching}
+                  onClick={() => void zone.refetch()}
+                >
+                  Try again
+                </Button>
+              )}
+            </div>
           </AlertDescription>
         </Alert>
       </div>
@@ -2020,7 +1955,30 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
   const isForwarder = z.type === "forwarder";
   const isStub = z.type === "stub";
   const isRouting = isForwarder || isStub;
-  const recordsReadOnly = recordsAreReadOnly(z.type, sharedReadOnly);
+  const recordsReadOnly = readOnly;
+  const canAdd = !readOnly && tab === "records" && !addOpen;
+  const addButton = canAdd && (
+    <Button
+      type="button"
+      className="h-11 shrink-0 gap-2 px-3 text-sm max-[360px]:px-2 max-[360px]:[&>svg]:hidden sm:h-10 sm:px-4"
+      onClick={openAdd}
+    >
+      <Plus />
+      Add record
+    </Button>
+  );
+  const refresh = (isSecondary || isStub) && (
+    <Button
+      type="button"
+      onClick={onRefreshNow}
+      disabled={viewer || refreshZone.isPending}
+      className="h-10 shrink-0"
+    >
+      <RotateCw />
+      {refreshZone.isPending ? (isStub ? "Fetching…" : "Transferring…") : "Refresh now"}
+    </Button>
+  );
+  const status = !z.enabled ? "Disabled" : isServing(z) ? "Enabled" : "Not answering";
 
   let body: ReactNode;
   if (records.isPending) {
@@ -2064,261 +2022,235 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
       </p>
     );
   } else {
-    body = shownRecords.map((record) =>
-      record.id === editingRecord?.id ? (
-        <RecordFormRow
-          key={record.id}
-          zoneId={z.id}
-          apex={z.name}
-          editing={record}
-          onDone={() => setEditingId(null)}
-        />
-      ) : (
-        <RecordRow
-          key={record.id}
-          record={record}
-          readOnly={recordsReadOnly}
-          actionsInert={editingRecord !== null}
-          onEdit={() => openEdit(record)}
-          onDelete={() => setDeleteRecordTarget(record)}
-        />
-      ),
-    );
-  }
-
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      {/* Header band */}
-      <div className="flex shrink-0 items-center gap-3 border-b border-border bg-card px-4 py-2.5">
-        <Link
-          to="/zones"
-          className="flex items-center gap-1 font-mono text-[10.5px] tracking-[0.08em] text-muted-foreground uppercase hover:text-foreground"
-        >
-          <ChevronLeft className="size-3.5" aria-hidden="true" />
-          Zones
-        </Link>
-        <span aria-hidden="true" className="h-4 w-px bg-border" />
-        <span className="truncate font-mono text-[17px] font-semibold">{z.name}</span>
-        <Badge variant={ZONE_TYPE_VARIANT[z.type]}>{z.type}</Badge>
-        {/* Three states, not two. A secondary that has never transferred, or
-            whose data has expired, is `enabled` in the database and answering
-            SERVFAIL to everything (Zone.Serving) — so an "Enabled" badge on
-            one would be the screen's single most misleading element. See
-            lib/zones.ts's isServing. */}
-        {!z.enabled ? (
-          <Badge variant="secondary">Disabled</Badge>
-        ) : isServing(z) ? (
-          <Badge variant="success-light">Enabled</Badge>
-        ) : (
-          <Badge variant="destructive-light">Not answering</Badge>
-        )}
-        {/* Keep the status marker with the badges. */}
-        {isInternal && (
-          <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[9.5px] tracking-[0.12em] text-muted-foreground uppercase">
-            <Lock className="size-3" aria-hidden="true" />
-            Built-in · Read-only
-          </span>
-        )}
-        {isSecondary && (
-          <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[9.5px] tracking-[0.12em] text-muted-foreground uppercase">
-            <ArrowDownToLine className="size-3" aria-hidden="true" />
-            Pulled · Read-only
-          </span>
-        )}
-        {/* Fetched rather than pulled, because the difference is the whole
-            type: a stub asks two ordinary questions instead of transferring,
-            and so needs no allow_transfer permission on the master. A
-            forwarder gets no marker of its own — it has no records for the
-            word "read-only" to be about. */}
-        {isStub && (
-          <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[9.5px] tracking-[0.12em] text-muted-foreground uppercase">
-            <ArrowDownToLine className="size-3" aria-hidden="true" />
-            Fetched · Read-only
-          </span>
-        )}
-        <div className="ml-auto flex shrink-0 items-center gap-3">
-          {sharedReadOnly && <ManagedNotice />}
-          {!recordsReadOnly && (
-            <Button type="button" size="sm" onClick={openAdd}>
-              <Plus />
-              Add record
-            </Button>
-          )}
-          {/* The primary action for a zone that pulls: not "write a record", which it
-              cannot do, but "go and get the current version now". */}
-          {(isSecondary || isStub) && (
-            <Button
-              type="button"
-              size="sm"
-              onClick={onRefreshNow}
-              disabled={viewer || refreshZone.isPending}
-            >
-              <RotateCw />
-              {refreshZone.isPending ? (isStub ? "Fetching…" : "Transferring…") : "Refresh now"}
-            </Button>
-          )}
-          {/* Export is read-only, so it remains available on zones that cannot be
-              edited. */}
-          <ZoneFileActions zone={z} />
-          {!isInternal && (
-            <>
-              <span aria-hidden="true" className="h-5 w-px bg-border" />
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={onToggleEnabled}
-                disabled={updateZone.isPending || sharedReadOnly}
-              >
-                {z.enabled ? "Disable zone" : "Enable zone"}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={sharedReadOnly}
-                onClick={() => setDeleteZoneOpen(true)}
-              >
-                Delete zone
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* SOA band, or — for a copy, whose SOA is its primary's and is overwritten by
-          every transfer — the transfer band in its place. */}
-      {isSecondary ? (
-        <TransferBand zone={z} asOf={zone.dataUpdatedAt} />
-      ) : isRouting ? null : (
-        <SoaBand zone={z} />
-      )}
-
-      {/* Where this zone goes to get what it serves, and what it signs the asking
-          with — one row for all three types that have somewhere to go, its caption
-          switching between FORWARD TO and PRIMARIES. */}
-      {(isRouting || isSecondary) && <UpstreamRow zone={z} />}
-
-      {/* …and, for a forwarder, what happens when none of them answers. Not
-          decoration: see ForwarderConsequence. */}
-      {isForwarder && <ForwarderConsequence zone={z} />}
-
-      {/* Who may transfer this zone, and who last did — applies to both a primary and
-          a secondary (a secondary re-serves what it pulled), so it is mounted for
-          both rather than folded into either band above. */}
-      {(z.type === "primary" || isSecondary) && <AllowTransferBand zone={z} />}
-
-      {/* Who this zone tells when it changes, and how each of them is doing. */}
-      {(z.type === "primary" || isSecondary) && <NotifyBand zone={z} />}
-
-      {/* Filter bar — dropped for both routing types, a stub included. */}
-      {!isRouting && (
-        <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-2.5">
-          <Input
-            ref={filterRef}
-            value={nameFilter}
-            onChange={(e) => {
-              setNameFilter(e.target.value);
-              onFiltersTouched();
-            }}
-            placeholder="filter by name…"
-            aria-label="Filter by name"
-            className="w-[236px] shrink-0 grow-0 font-mono"
+    body = shownRecords.map((record) => {
+      const selected = !recordsReadOnly && record.id === editingRecord?.id;
+      return (
+        <div key={record.id}>
+          <RecordRow
+            phone={phone}
+            record={record}
+            selected={selected && !phone}
+            readOnly={recordsReadOnly}
+            actionsInert={editingRecord !== null}
+            onEdit={() => openEdit(record)}
+            onDelete={() => setDeleteRecordTarget(record)}
           />
-          <div className="flex items-center gap-1.5">
-            <span className="font-mono text-[9.5px] tracking-[0.14em] text-muted-foreground uppercase">
-              Type
-            </span>
-            <NativeSelect
-              value={typeFilter}
-              onChange={(e) => {
-                setTypeFilter(e.target.value as "" | RecordType);
-                onFiltersTouched();
-              }}
-              aria-label="Filter by record type"
-            >
-              <NativeSelectOption value="">All types</NativeSelectOption>
-              {RECORD_TYPES.map((t) => (
-                <NativeSelectOption key={t} value={t}>
-                  {t}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </div>
-          {/* Plain, and only for the keys that actually do something here: a
-              zone whose records are read-only has no add band for `n` to
-              open. */}
-          <span
-            data-testid="record-shortcuts"
-            className="ml-auto flex shrink-0 items-center gap-1.5 text-[10.5px] text-muted-foreground"
-          >
-            <Kbd>/</Kbd> filter
-            {!recordsReadOnly && (
-              <>
-                <Kbd>n</Kbd> add record
-              </>
-            )}
-          </span>
-          <span className="font-mono text-[10.5px] text-muted-foreground">
-            {shownRecords.length} {shownRecords.length === 1 ? "record" : "records"}
-          </span>
-          {/* Only while a filter is on, and only where records may be written. */}
-          {!recordsReadOnly && filtered && shownRecords.length > 0 && (
-            <Button type="button" size="sm" variant="ghost" onClick={() => setTTLOpen(true)}>
-              Set TTL for {shownRecords.length} filtered{" "}
-              {shownRecords.length === 1 ? "record" : "records"}
-            </Button>
-          )}
-        </div>
-      )}
-
-      {/* Forwarders have no local records to display. */}
-      {!isForwarder && (
-        <>
-          {records.isError && records.data !== undefined && (
-            <div className="shrink-0 border-b border-border p-3">
-              <StaleDataAlert
-                what="records"
-                onRetry={() => void records.refetch()}
-                isRetrying={records.isFetching}
-              />
-            </div>
-          )}
-
-          {/* Keep the create row outside the scrolling record list. */}
-          <div
-            className={cn(
-              GRID,
-              "shrink-0 border-b border-border py-2",
-              "font-mono text-xs tracking-widest text-muted-foreground uppercase",
-            )}
-          >
-            <span>Name</span>
-            <span>Type</span>
-            <span className="text-right">TTL</span>
-            <span>Data</span>
-            <span className="text-right">Actions</span>
-          </div>
-
-          {/* The add band — the one placement that is still a band, because a record
-              that doesn't exist yet has no row to become. */}
-          {!recordsReadOnly && addOpen && (
+          {selected && (
             <RecordFormRow
-              key={addCue}
               zoneId={z.id}
               apex={z.name}
-              editing={null}
-              onDone={() => setAddOpen(false)}
+              editing={record}
+              onDelete={() => setDeleteRecordTarget(record)}
+              onDone={() => setEditingId(null)}
             />
           )}
-
-          <div data-testid="zone-record-list" className="min-h-0 flex-1 overflow-y-auto">
-            {body}
+        </div>
+      );
+    });
+  }
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex min-h-[72px] shrink-0 items-center gap-1 px-1.5 sm:min-h-[76px] sm:gap-3 sm:px-6">
+        <Link
+          to="/zones"
+          className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-3 text-sm font-medium text-primary"
+        >
+          {phone ? <ArrowLeft aria-hidden size={21} /> : null}
+          <span className="max-sm:sr-only">Zones</span>
+          <ChevronRight aria-hidden size={16} className="hidden text-muted-foreground sm:block" />
+        </Link>
+        <div className="min-w-0 sm:flex sm:items-center sm:gap-3">
+          <h1 title={z.name} className="truncate text-xl font-bold tracking-tight sm:text-[22px]">
+            {z.name}
+          </h1>
+          <div className="flex shrink-0 items-center gap-3 text-[13px] sm:text-sm">
+            <span className="capitalize text-muted-foreground">{z.type}</span>
+            <span
+              className={cn(
+                "flex items-center gap-1.5 font-medium",
+                !z.enabled && "text-muted-foreground",
+                status === "Not answering" && "text-destructive-foreground",
+              )}
+            >
+              {status === "Not answering" ? (
+                <TriangleAlert size={14} />
+              ) : (
+                <span
+                  aria-hidden
+                  className={cn("size-[7px]", z.enabled ? "bg-success" : "bg-muted-foreground")}
+                />
+              )}
+              {status}
+            </span>
           </div>
-        </>
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {!phone && addButton}
+          {!phone && refresh}
+          <ZoneActions zone={z}>
+            {!isInternal && (
+              <>
+                <DropdownMenuItem
+                  onClick={onToggleEnabled}
+                  disabled={updateZone.isPending || sharedReadOnly}
+                >
+                  {z.enabled ? "Disable zone" : "Enable zone"}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  variant="destructive"
+                  disabled={sharedReadOnly}
+                  onClick={() => setDeleteZoneOpen(true)}
+                >
+                  Delete zone
+                </DropdownMenuItem>
+              </>
+            )}
+          </ZoneActions>
+        </div>
+      </div>
+      {(hasSettings || hasTransfers) && (
+        <nav aria-label="Zone sections" className="flex h-[46px] shrink-0 border-b bg-card sm:px-3">
+          {[
+            "records",
+            ...(hasSettings ? ["settings"] : []),
+            ...(hasTransfers ? ["transfers"] : []),
+          ].map((name) => (
+            <button
+              type="button"
+              key={name}
+              aria-pressed={name === tab}
+              onClick={() => {
+                if (tab !== name) selectTab(name);
+              }}
+              className={cn(
+                "flex flex-1 items-center justify-center gap-1.5 border-b-2 text-sm font-medium capitalize sm:w-[118px] sm:flex-none",
+                tab === name
+                  ? "border-primary font-bold text-primary"
+                  : "border-transparent text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {name[0].toUpperCase() + name.slice(1)}
+              {name === "transfers" && behind > 0 && (
+                <span title={notification} className="sm:hidden">
+                  <span className="sr-only">{notification}</span>
+                  <TriangleAlert size={15} className="text-warning-foreground" />
+                </span>
+              )}
+            </button>
+          ))}
+        </nav>
       )}
-
+      <div key={tab} className="min-h-0 flex-1 overflow-y-auto">
+        {(sharedReadOnly || isInternal || isSecondary || isStub) && (
+          <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 text-sm text-muted-foreground sm:px-6">
+            {(isInternal || isSecondary || isStub) && (
+              <span className="flex items-center gap-2">
+                <Lock size={14} />
+                {isInternal ? "Built-in" : isSecondary ? "Pulled" : "Fetched"} · Read-only
+              </span>
+            )}
+            {sharedReadOnly && <ManagedNotice />}
+            {phone && <div className="ml-auto">{refresh}</div>}
+          </div>
+        )}
+        {tab === "settings" ? (
+          <SoaBand zone={z} />
+        ) : tab === "transfers" ? (
+          <>
+            <AllowTransferBand zone={z} />
+            <NotifyBand zone={z} notifies={notifies} />
+          </>
+        ) : (
+          <>
+            {isSecondary && <TransferBand zone={z} asOf={zone.dataUpdatedAt} />}
+            {(isRouting || isSecondary) && <UpstreamRow zone={z} />}
+            {isForwarder && <ForwarderConsequence zone={z} />}
+            {behind > 0 && (
+              <div className="hidden h-11 items-center gap-2 border-b bg-card px-6 text-[13px] sm:flex">
+                <TriangleAlert size={15} className="text-warning-foreground" />
+                {notification}
+                <button
+                  type="button"
+                  className="ml-auto h-10 font-medium text-primary"
+                  onClick={() => selectTab("transfers")}
+                >
+                  Review
+                </button>
+              </div>
+            )}
+            {!isRouting && (
+              <div className="flex min-h-16 flex-wrap items-center gap-2 px-4 py-2 sm:min-h-[62px] sm:gap-3 sm:px-6">
+                <ZoneFilters
+                  filters={filters}
+                  record
+                  inputRef={filterRef}
+                  onChange={onFiltersTouched}
+                />
+                {phone && addButton}
+                <span data-testid="record-shortcuts" className="sr-only">
+                  <Kbd>/</Kbd> filter{" "}
+                  {!recordsReadOnly && (
+                    <>
+                      <Kbd>n</Kbd> add record
+                    </>
+                  )}
+                </span>
+                <span className="text-[13px] text-muted-foreground max-sm:sr-only">
+                  {shownRecords.length} {shownRecords.length === 1 ? "record" : "records"}
+                </span>
+                {!recordsReadOnly && filtered && shownRecords.length > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="max-sm:w-full"
+                    onClick={() => setTTLOpen(true)}
+                  >
+                    Set TTL for {shownRecords.length} filtered{" "}
+                    {shownRecords.length === 1 ? "record" : "records"}
+                  </Button>
+                )}
+              </div>
+            )}
+            {!isForwarder && (
+              <>
+                {records.isError && records.data !== undefined && (
+                  <StaleDataAlert
+                    what="records"
+                    onRetry={() => void records.refetch()}
+                    isRetrying={records.isFetching}
+                  />
+                )}
+                {(!addOpen || recordsReadOnly) && (
+                  <div
+                    className={cn(
+                      GRID,
+                      "hidden min-h-9 border-b bg-card text-[13px] text-muted-foreground sm:grid",
+                    )}
+                  >
+                    <span>Name</span>
+                    <span>Type</span>
+                    <span>Value</span>
+                    <span>TTL (seconds)</span>
+                  </div>
+                )}
+                {!recordsReadOnly && addOpen && (
+                  <RecordFormRow
+                    key={addCue}
+                    zoneId={z.id}
+                    apex={z.name}
+                    editing={null}
+                    onDone={() => setAddOpen(false)}
+                  />
+                )}
+                <div data-testid="zone-record-list">{body}</div>
+              </>
+            )}
+          </>
+        )}
+      </div>
       <RenameDialog
+        fullScreenOnPhone
         targetId={ttlOpen ? z.id : null}
         title="Set TTL"
         description={`Every one of the ${shownRecords.length} records this filter shows gets this TTL. Records outside the filter keep theirs.`}

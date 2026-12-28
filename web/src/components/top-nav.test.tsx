@@ -210,15 +210,12 @@ test("the redirecting /filtering index still lights the Filtering group", async 
 
 // The group is named for the one thing behind it. "Network" promised DHCP,
 // interfaces and encrypted DNS, none of which exist.
-test("a group with a single page still gets its row-2 tab", async () => {
+test("Zones highlights its group without repeating the single destination in a second row", async () => {
   renderTopNav({ route: "/zones" });
 
   expect(screen.getByRole("button", { name: "Zones" })).toHaveAttribute("data-active", "true");
   expect(screen.queryByRole("button", { name: "Network" })).not.toBeInTheDocument();
-  expect(within(tabs("Zones")).getByRole("link", { name: "Zones" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  expect(screen.queryByRole("navigation", { name: "Zones" })).not.toBeInTheDocument();
 });
 
 test("a group menu lists its pages as menu items and navigates to them", async () => {

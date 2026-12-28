@@ -12,6 +12,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   Button,
+  cn,
   Dialog,
   DialogClose,
   DialogContent,
@@ -38,6 +39,7 @@ interface RenameValues {
 /** Ask for one name and do something with it — rename a group, clone a zone. */
 export function RenameDialog({
   targetId,
+  fullScreenOnPhone = false,
   title,
   description,
   label = "Name",
@@ -53,6 +55,7 @@ export function RenameDialog({
 }: {
   /** The thing being renamed; `null` closes the dialog. */
   targetId: number | null;
+  fullScreenOnPhone?: boolean;
   title: string;
   description?: ReactNode;
   label?: string;
@@ -87,14 +90,20 @@ export function RenameDialog({
 
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
-      <DialogContent>
+      <DialogContent
+        className={
+          fullScreenOnPhone
+            ? "max-sm:flex max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:flex-col max-sm:overflow-auto max-sm:rounded-none max-sm:border-0 max-sm:bg-background max-sm:p-5"
+            : undefined
+        }
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description !== undefined && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
         <Form {...form}>
           <form
-            className="flex flex-col gap-4"
+            className={cn("flex flex-col gap-4", fullScreenOnPhone && "max-sm:flex-1")}
             onSubmit={(e) => void form.handleSubmit((values) => onSubmit(values.name.trim()))(e)}
             noValidate
           >
@@ -105,14 +114,25 @@ export function RenameDialog({
                 <FormItem>
                   <FormLabel>{label}</FormLabel>
                   <FormControl>
-                    <Input {...field} placeholder={placeholder} autoComplete="off" />
+                    <Input
+                      {...field}
+                      placeholder={placeholder}
+                      autoComplete="off"
+                      className={
+                        fullScreenOnPhone
+                          ? "max-sm:h-12 max-sm:rounded-none max-sm:text-base"
+                          : undefined
+                      }
+                    />
                   </FormControl>
                   {hint !== undefined && <FormDescription>{hint}</FormDescription>}
                   <FormMessage />
                 </FormItem>
               )}
             />
-            <DialogFooter>
+            <DialogFooter
+              className={fullScreenOnPhone ? "max-sm:mt-auto max-sm:[&_button]:h-12" : undefined}
+            >
               <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
               <Button type="submit" disabled={isPending}>
                 {isPending ? pendingLabel : submitLabel}
