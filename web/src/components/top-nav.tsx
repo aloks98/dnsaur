@@ -47,14 +47,12 @@ import {
   DHCP_CLASSES_PATH,
   DHCP_LEASES_PATH,
   DHCP_RESERVATIONS_PATH,
-  FILTERING_BASE,
   findActiveGroup,
   isNavItemActive,
   navGroups,
   QUERY_LOG_PATH,
   type NavGroup,
 } from "../lib/nav";
-import { useLists } from "../hooks/use-filters";
 import {
   useClasses,
   useDHCPEnabled,
@@ -100,22 +98,22 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
   const activeGroup = findActiveGroup(pathname);
   const onDashboard = pathname === DASHBOARD_PATH;
   const onQueryLog = pathname === QUERY_LOG_PATH;
-  const onFilterLists = pathname === `${FILTERING_BASE}/lists`;
+  const filtering = activeGroup?.id === "filtering";
   const groups = navGroups(useDHCPEnabled());
   const zones = activeGroup?.id === "network";
   const monitor = onDashboard || onQueryLog;
   const system = activeGroup?.id === "system";
-  const compact = monitor || zones || system;
+  const compact = monitor || zones || system || filtering;
   const phone = useMediaQuery(PHONE);
   if (compact && phone) {
-    // Zones and System supply their own phone titles and contextual actions.
+    // Zones, System and Filtering supply their own phone titles and contextual actions.
     const warnings = (
       <div className="flex shrink-0 flex-wrap justify-center empty:hidden [&>*]:min-h-11">
         <PauseControl variant="warning" />
         <StatusCell compact warningsOnly />
       </div>
     );
-    if (zones || system) return warnings;
+    if (zones || system || filtering) return warnings;
     return (
       <header data-slot="top-nav" className="shrink-0 bg-background">
         <div className="flex h-16 items-center gap-1 px-1">
@@ -219,7 +217,7 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
         <div
           className={cn(
             "flex items-stretch border-b border-border bg-card",
-            monitor ? "h-11 pl-3 pr-6" : system ? "h-12.5 pl-4" : "h-10",
+            monitor ? "h-11 pl-3 pr-6" : system || filtering ? "h-12.5 pl-4" : "h-10",
           )}
         >
           <nav
@@ -232,11 +230,13 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
                 to={item.to}
                 end={item.end}
                 className={cn(
-                  system
-                    ? "flex min-w-29.5 items-center justify-center border-b-2 border-b-transparent text-sm font-medium"
-                    : monitor
-                      ? COMPACT_TAB
-                      : CELL,
+                  filtering
+                    ? "flex min-w-[110px] items-center justify-center border-b-2 border-b-transparent px-7 text-sm font-medium last:px-11"
+                    : system
+                      ? "flex min-w-29.5 items-center justify-center border-b-2 border-b-transparent text-sm font-medium"
+                      : monitor
+                        ? COMPACT_TAB
+                        : CELL,
                   CELL_QUIET,
                   isNavItemActive(pathname, item) && CELL_ACTIVE,
                 )}
@@ -249,12 +249,7 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
           {onDashboard && <WindowCells />}
           {onQueryLog && <QueryLogCells />}
 
-          {onFilterLists && <FilterListsCell />}
-
-          {/* DHCP's four screens each get their own readout, on the same
-              terms as Filtering › Lists above: the page below already has
-              the query, so this is a subscription rather than a second
-              fetch, and no other screen pays for it. */}
+          {/* Each readout shares the query already used by its DHCP page. */}
           {pathname === DHCP_BASE && <ScopesCell />}
           {pathname === DHCP_LEASES_PATH && <LeasesPollCell />}
           {pathname === DHCP_RESERVATIONS_PATH && <ReservationsCell />}
@@ -336,29 +331,6 @@ function QueryLogCells({ phone = false }: { phone?: boolean }) {
         {!phone && action}
       </button>
     </div>
-  );
-}
-
-/**
- * Filtering › Lists' row-2 readout: how many lists exist, and how many domains they
- * are actually enforcing between them.
- */
-function FilterListsCell() {
-  const lists = useLists();
-  if (!lists.data) return null;
-
-  const total = lists.data.length;
-  const entries = lists.data
-    .filter((l) => l.enabled && (l.last_status === "ok" || l.last_status === "stale"))
-    .reduce((sum, l) => sum + l.entry_count, 0);
-
-  return (
-    <output
-      aria-label="Filter lists"
-      className={cn(CELL, "ml-auto border-l border-l-border text-muted-foreground")}
-    >
-      {total} {total === 1 ? "list" : "lists"} · {entries.toLocaleString()} enforcing
-    </output>
   );
 }
 

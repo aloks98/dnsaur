@@ -1,6 +1,5 @@
-import { useReadOnly } from "../../hooks/use-auth";
 import { useMemo, useState, type ReactNode } from "react";
-import { Pencil, Plus, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
+import { Pencil, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -9,31 +8,34 @@ import {
   Alert,
   AlertDescription,
   AlertTitle,
-  Badge,
   Button,
   cn,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
   Form,
   FormControl,
-  FormDescription,
   FormField,
   FormItem,
   FormLabel,
   FormMessage,
   Input,
   NativeSelect,
-  NativeSelectOption,
   Skeleton,
   Switch,
-  type BadgeProps,
 } from "@e412/rnui-react";
+import { useReadOnly } from "../../hooks/use-auth";
+import { PHONE, useMediaQuery } from "../../hooks/use-media-query";
+import {
+  COMPACT_TOOLBAR,
+  AddButton,
+  FilterButton,
+  heading,
+  RowActions,
+  SearchField,
+  selectStyle,
+  toggleStyle,
+  toolbar,
+} from "./controls";
+import { Editor, editorSelect, inputStyle, RenameEditor } from "./editor";
+import { ListHealth, listStatus, needsAttention } from "./list-status";
 import { ApiError } from "../../api/client";
 import type { List, ListStatus } from "../../api/types";
 import {
@@ -50,52 +52,7 @@ import { formatDuration, relativeTime } from "../../lib/format";
 import { deriveListName } from "../../lib/list-name";
 import { ManagedNotice } from "../../components/managed-notice";
 import { StaleDataAlert } from "../../components/stale-data-alert";
-import { ConfirmDeleteDialog, RenameDialog } from "../dialogs";
-
-/** Block/allow, as a colour pair rather than words in a sentence. */
-const KIND_VARIANT: Record<List["kind"], NonNullable<BadgeProps["variant"]>> = {
-  block: "destructive-light",
-  allow: "primary-light",
-};
-
-const STATUS_META: Record<ListStatus, { label: string; dot: string; text: string }> = {
-  pending: { label: "Pending", dot: "bg-muted-foreground", text: "text-muted-foreground" },
-  ok: { label: "OK", dot: "bg-success", text: "text-success-foreground" },
-  stale: { label: "Stale", dot: "bg-warning", text: "text-warning-foreground" },
-  failed: { label: "Failed", dot: "bg-destructive", text: "text-destructive-foreground" },
-  empty: { label: "No entries", dot: "bg-destructive", text: "text-destructive-foreground" },
-};
-
-/** The two states in which a list enforces nothing at all. Grouped because
- * that — not the cause — is what makes them worth interrupting the page for. */
-function isIdle(list: List): boolean {
-  return list.last_status === "failed" || list.last_status === "empty";
-}
-
-/** Falls back to `pending` for a server predating last_status, so an older
- * API can never make a row render `undefined`. */
-function statusMeta(list: List) {
-  return STATUS_META[list.last_status] ?? STATUS_META.pending;
-}
-
-/** The status cell's second line: what this state means, in the admin's terms. */
-function statusDetail(list: List): string {
-  switch (list.last_status) {
-    case "ok":
-      return `Refreshed ${relativeTime(list.last_refreshed)}. Enforcing now.`;
-    case "stale":
-      return `Refresh failed — still enforcing the copy from ${relativeTime(list.last_refreshed)}. Last tried ${relativeTime(list.last_attempt)}: ${list.last_error}`;
-    case "failed":
-      return `Download failed — ${list.last_error}. Blocking nothing.`;
-    case "empty":
-      // last_error carries *why* the parser produced nothing, which is the
-      // only actionable part — without it this says "no entries" twice and
-      // sends the admin looking at their network, which is not the problem.
-      return `No usable entries — ${list.last_error}. Blocking nothing.`;
-    default:
-      return "Added but not yet fetched.";
-  }
-}
+import { ConfirmDeleteDialog } from "../dialogs";
 
 function schedule(list: List): string {
   const checked = list.last_attempt
@@ -104,10 +61,6 @@ function schedule(list: List): string {
   if (!list.next_refresh_at) return checked;
   return `${checked} · next in ${formatDuration(list.next_refresh_at - Date.now())}`;
 }
-
-/** One declaration of the column geometry, shared by the header and every
- * row. Two copies of a six-column template is how they drift apart. */
-const GRID = "grid grid-cols-[1fr_96px_84px_96px_316px_116px] items-center gap-3.5 px-4";
 
 /** Mirrors the server's own check (net/url.Parse + scheme/host, see
  * internal/api/filters_handlers.go's handleListCreate) so a bad URL never
@@ -142,248 +95,246 @@ const addListSchema = z.object({
 type AddListValues = z.infer<typeof addListSchema>;
 const ADD_LIST_DEFAULTS: AddListValues = { url: "", kind: "block", name: "" };
 
-/** Blank is a legitimate submission — the server reads it as "go back to the
- * URL-derived default" — so the field is never required. */
-const renameListSchema = z.object({
-  name: z.string().trim().max(120, "Name is too long (max 120)"),
-});
-
-function AddListDialog() {
-  const [open, setOpen] = useState(false);
-  const addList = useAddList();
-  const sharedReadOnly = useSharedReadOnly();
+function AddList({ onClose }: { onClose: () => void }) {
+  const add = useAddList();
   const form = useForm<AddListValues>({
     resolver: zodResolver(addListSchema),
     defaultValues: ADD_LIST_DEFAULTS,
   });
-
-  function onOpenChange(next: boolean) {
-    setOpen(next);
-    if (!next) form.reset(ADD_LIST_DEFAULTS);
-  }
-
-  // Recomputed as the URL changes, so the Name placeholder always shows the
-  // default that leaving it blank would actually produce.
-  const urlSoFar = useWatch({ control: form.control, name: "url" });
-  const derivedNamePreview = urlSoFar.trim() ? deriveListName(urlSoFar) : "a name from the URL";
-
-  function onSubmit(values: AddListValues) {
-    addList.mutate(
-      { url: values.url.trim(), kind: values.kind, name: values.name.trim() },
-      {
-        onSuccess: () => {
-          toast.success("List added — refreshing now");
-          onOpenChange(false);
-        },
-        onError: (err) =>
-          toast.error(err instanceof ApiError ? err.message : "Couldn't add the list"),
-      },
-    );
-  }
+  const url = useWatch({ control: form.control, name: "url" }).trim();
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogTrigger disabled={sharedReadOnly} render={<Button type="button" size="sm" />}>
-        <Plus />
-        Add list
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Add a filter list</DialogTitle>
-          <DialogDescription>
-            dnsaur fetches this URL now and refreshes it automatically from then on.
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            className="flex flex-col gap-4"
-            onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
-            noValidate
-          >
-            <FormField
-              control={form.control}
-              name="url"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>URL</FormLabel>
-                  <FormControl>
-                    <Input
-                      {...field}
-                      placeholder="https://example.com/hosts"
-                      autoComplete="off"
-                      className="font-mono"
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            {/* The placeholder is the live derivation, so it is obvious both
-                what the list will be called if this is left blank, and that
-                the name is derived rather than authoritative. */}
-            <FormField
-              control={form.control}
-              name="name"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Name</FormLabel>
-                  <FormControl>
-                    <Input
-                      {...field}
-                      placeholder={derivedNamePreview}
-                      autoComplete="off"
-                      aria-describedby={undefined}
-                    />
-                  </FormControl>
-                  <FormDescription>Optional. Blank uses {derivedNamePreview}.</FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="kind"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Kind</FormLabel>
-                  <FormControl>
-                    <NativeSelect {...field}>
-                      <NativeSelectOption value="block">Block</NativeSelectOption>
-                      <NativeSelectOption value="allow">Allow</NativeSelectOption>
-                    </NativeSelect>
-                  </FormControl>
-                  <FormDescription>Allow lists are checked before block lists.</FormDescription>
-                </FormItem>
-              )}
-            />
-            <DialogFooter>
-              <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
-              <Button type="submit" disabled={addList.isPending}>
-                {addList.isPending ? "Adding…" : "Add list"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/** Rename an existing list. */
-function RenameListDialog({ list, onClose }: { list: List | null; onClose: () => void }) {
-  const renameList = useRenameList();
-
-  return (
-    <RenameDialog
-      targetId={list?.id ?? null}
-      title="Rename this list"
-      // Blank, not the current name: blank is what the server reads as "go back to
-      // the URL-derived default", so the field has to be able to mean it.
-      initialName=""
-      placeholder={list?.name}
-      hint={list && `Blank goes back to ${deriveListName(list.url)}.`}
-      schema={renameListSchema}
-      isPending={renameList.isPending}
-      onClose={onClose}
-      onSubmit={(name) => {
-        if (!list) return;
-        const target = list;
-        renameList.mutate(
-          { id: target.id, name },
-          {
+    <Form {...form}>
+      <Editor
+        title="Add list"
+        columns="lg:grid-cols-[1.45fr_1fr_0.77fr_214px]"
+        onClose={onClose}
+        pending={add.isPending}
+        hint="Applies to all existing groups. Change assignments in Groups & clients."
+        onSubmit={form.handleSubmit((values) =>
+          add.mutate(values, {
             onSuccess: () => {
-              toast.success("List renamed");
+              toast.success("List added — refreshing now");
               onClose();
             },
             onError: (err) =>
-              toast.error(err instanceof ApiError ? err.message : `Couldn't rename ${target.name}`),
-          },
-        );
-      }}
-    />
+              toast.error(err instanceof ApiError ? err.message : "Couldn't add the list"),
+          }),
+        )}
+      >
+        <FormField
+          control={form.control}
+          name="url"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>List URL</FormLabel>
+              <FormControl>
+                <Input
+                  {...field}
+                  inputMode="url"
+                  autoComplete="off"
+                  placeholder="https://example.com/hosts"
+                  className={cn(inputStyle, "font-mono")}
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="name"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Name (optional)</FormLabel>
+              <FormControl>
+                <Input
+                  {...field}
+                  autoComplete="off"
+                  placeholder={url ? deriveListName(url) : "Use name from URL"}
+                  className={inputStyle}
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="kind"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Kind</FormLabel>
+              <FormControl>
+                <NativeSelect {...field} className={editorSelect}>
+                  <option value="block">Block</option>
+                  <option value="allow">Allow</option>
+                </NativeSelect>
+              </FormControl>
+            </FormItem>
+          )}
+        />
+      </Editor>
+    </Form>
   );
 }
 
-type StatusFilter = "" | "attention" | ListStatus;
+const grid =
+  "lg:grid lg:grid-cols-[minmax(0,1fr)_8%_8%_minmax(224px,21%)_11%_60px_44px] items-center gap-4 px-4 sm:px-6";
 
+function ListRow({
+  list,
+  onRename,
+  onDelete,
+  editing,
+}: {
+  list: List;
+  onRename: () => void;
+  onDelete: () => void;
+  editing: boolean;
+}) {
+  const readOnly = useSharedReadOnly();
+  const viewer = useReadOnly();
+  const toggle = useToggleList();
+  const refresh = useRefreshList();
+  const retry = needsAttention(list) && !viewer;
+  const kind = list.kind === "allow" ? "Allow" : "Block";
+  const entries = list.last_status === "pending" ? "—" : list.entry_count.toLocaleString();
+  const checked = list.last_attempt ? relativeTime(list.last_attempt) : "Never";
+  function refreshOne() {
+    refresh.mutate(list.id, {
+      onSuccess: (updated) => {
+        if (needsAttention(updated)) toast.error(`${list.name} · ${listStatus(updated).label}`);
+        else toast.success(`Refreshed ${list.name}`);
+      },
+      onError: () => toast.error(`Couldn't refresh ${list.name}`),
+    });
+  }
+  return (
+    <div
+      data-slot="list-row"
+      className={cn(
+        grid,
+        "grid min-h-[74px] grid-cols-[minmax(0,1fr)_44px_44px] gap-x-1 gap-y-0 border-b py-2 text-sm lg:gap-x-4 lg:py-3",
+      )}
+    >
+      <div className="min-w-0">
+        <p className="text-[15px] font-medium [overflow-wrap:anywhere]">{list.name}</p>
+        <p
+          className="mt-0.5 truncate font-mono text-[13px] text-muted-foreground max-lg:hidden"
+          title={list.url}
+        >
+          {list.url}
+        </p>
+        <p className="text-[13px] text-muted-foreground lg:hidden">
+          {kind} · {entries} {list.entry_count === 1 ? "entry" : "entries"}
+        </p>
+      </div>
+      <span className="max-lg:hidden">{kind}</span>
+      <span className="text-right font-mono max-lg:hidden lg:pr-4">{entries}</span>
+      <div className="flex items-start justify-between gap-2 max-lg:col-span-3 max-lg:row-start-2 max-lg:text-[13px] lg:items-center">
+        <ListHealth list={list} />
+        {retry ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className="relative h-auto shrink-0 px-1 py-0 text-primary after:absolute after:inset-x-0 after:top-0 after:h-10 lg:after:-top-2"
+            aria-label={`Retry ${list.name}`}
+            disabled={refresh.isPending}
+            onClick={refreshOne}
+          >
+            {refresh.isPending ? "Retrying…" : "Retry"}
+          </Button>
+        ) : (
+          <span className="shrink-0 text-muted-foreground lg:hidden">{checked}</span>
+        )}
+      </div>
+      <span className="text-muted-foreground max-lg:hidden" title={schedule(list)}>
+        {checked}
+      </span>
+      <Switch
+        checked={list.enabled}
+        disabled={toggle.isPending || readOnly}
+        className={cn(toggleStyle, "justify-self-center")}
+        onCheckedChange={(enabled) =>
+          toggle.mutate(
+            { id: list.id, enabled },
+            {
+              onError: () => toast.error(`Couldn't ${enabled ? "enable" : "disable"} ${list.name}`),
+            },
+          )
+        }
+        aria-label={`${list.enabled ? "Disable" : "Enable"} ${list.name}`}
+      />
+      <RowActions
+        name={list.name}
+        actions={[
+          {
+            label: "Refresh",
+            icon: RefreshCw,
+            disabled: viewer || refresh.isPending || !list.enabled,
+            onClick: refreshOne,
+          },
+          { label: "Rename", icon: Pencil, disabled: readOnly || editing, onClick: onRename },
+          {
+            label: "Delete",
+            icon: Trash2,
+            disabled: readOnly || editing,
+            destructive: true,
+            onClick: onDelete,
+          },
+        ]}
+      >
+        <span className="font-mono">{list.url}</span>
+        <span>{schedule(list)}</span>
+        {!!list.last_refreshed && <span>Refreshed {relativeTime(list.last_refreshed)}</span>}
+        {list.last_error && <span>{list.last_error}</span>}
+      </RowActions>
+    </div>
+  );
+}
+
+type StatusFilter = "" | "attention" | "disabled" | ListStatus;
 export function ListsTab() {
   const lists = useLists();
-  const toggleList = useToggleList();
   const deleteList = useDeleteList();
+  const rename = useRenameList();
   const refresh = useRefreshFilters();
-  const refreshList = useRefreshList();
-  // Lists are synced; a refresh is not.
   const viewer = useReadOnly();
   const sharedReadOnly = useSharedReadOnly();
-
+  const phone = useMediaQuery(PHONE);
+  const compact = useMediaQuery(COMPACT_TOOLBAR);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const [kindFilter, setKindFilter] = useState<"" | List["kind"]>("");
+  const [kindFilter, setKindFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("");
-  const [togglingId, setTogglingId] = useState<number | null>(null);
-  const [refreshingId, setRefreshingId] = useState<number | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<List | null>(null);
-  const [renameTarget, setRenameTarget] = useState<List | null>(null);
-
+  const [editor, setEditor] = useState<"add" | List | null>(null);
   const all = useMemo(() => lists.data ?? [], [lists.data]);
-  const idle = useMemo(() => all.filter(isIdle), [all]);
-
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     return all.filter((l) => {
-      if (kindFilter && l.kind !== kindFilter) return false;
-      // "Needs attention" is the union of every state that wants a human:
-      // enforcing nothing, or enforcing an ageing copy.
-      if (statusFilter === "attention" && !isIdle(l) && l.last_status !== "stale") return false;
-      if (statusFilter && statusFilter !== "attention" && l.last_status !== statusFilter) {
+      if (kindFilter && kindFilter !== l.kind) return false;
+      if (
+        statusFilter === "attention"
+          ? !needsAttention(l)
+          : statusFilter && statusFilter !== (l.enabled ? l.last_status : "disabled")
+      )
         return false;
-      }
-      if (q && !l.name.toLowerCase().includes(q) && !l.url.toLowerCase().includes(q)) return false;
-      return true;
+      return !q || l.name.toLowerCase().includes(q) || l.url.toLowerCase().includes(q);
     });
   }, [all, search, kindFilter, statusFilter]);
 
-  function onToggle(list: List, enabled: boolean) {
-    setTogglingId(list.id);
-    toggleList.mutate(
-      { id: list.id, enabled },
-      {
-        onError: () => toast.error(`Couldn't ${enabled ? "enable" : "disable"} ${list.name}`),
-        onSettled: () => setTogglingId(null),
-      },
-    );
-  }
-
   function onConfirmDelete() {
     if (!deleteTarget) return;
-    const target = deleteTarget;
-    deleteList.mutate(target.id, {
+    deleteList.mutate(deleteTarget.id, {
       onSuccess: () => {
         toast.success("List deleted");
         setDeleteTarget(null);
       },
-      onError: () => toast.error(`Couldn't delete ${target.name}`),
+      onError: () => toast.error(`Couldn't delete ${deleteTarget.name}`),
     });
   }
-
-  function onRefresh() {
-    refresh.mutate(undefined, {
-      onSuccess: () => toast.success("Refreshing filter lists…"),
-      onError: () => toast.error("Couldn't start a refresh — try again"),
-    });
-  }
-
-  // Past tense, unlike "Refresh all": the request does not come back until
-  // the download has finished, so by the time this toast shows there is a
-  // new row on screen behind it.
-  function onRefreshOne(list: List) {
-    setRefreshingId(list.id);
-    refreshList.mutate(list.id, {
-      onSuccess: () => toast.success(`Refreshed ${list.name}`),
-      onError: () => toast.error(`Couldn't refresh ${list.name}`),
-      onSettled: () => setRefreshingId(null),
-    });
-  }
-
   let body: ReactNode;
   if (lists.isPending) {
     body = (
@@ -424,221 +375,134 @@ export function ListsTab() {
       </p>
     );
   } else {
-    body = shown.map((list) => {
-      const status = statusMeta(list);
-      const dead = isIdle(list);
-      return (
-        <div
-          key={list.id}
-          data-slot="list-row"
-          className={cn(
-            "border-b border-border-muted py-3",
-            GRID,
-            // A tint and a left rule across the whole row, not just a badge
-            // in the fifth column: a list enforcing nothing has to be
-            // findable by scanning, not by reading every row to the end.
-            dead && "bg-destructive/5 shadow-[inset_2px_0_0_var(--destructive)]",
-          )}
-        >
-          <span className="flex min-w-0 flex-col gap-1">
-            <span className="truncate text-sm font-medium">{list.name}</span>
-            {/* The URL stays on screen rather than behind the name: the name
-                is derived unless the admin set one, so it has to stay
-                checkable against its source. */}
-            <span className="truncate font-mono text-xs text-muted-foreground" title={list.url}>
-              {list.url}
-            </span>
-          </span>
-          <span>
-            <Badge variant={KIND_VARIANT[list.kind]}>{list.kind}</Badge>
-          </span>
-          <span>
-            <Switch
-              checked={list.enabled}
-              disabled={togglingId === list.id || sharedReadOnly}
-              onCheckedChange={(checked) => onToggle(list, checked)}
-              aria-label={`${list.enabled ? "Disable" : "Enable"} ${list.name}`}
-            />
-          </span>
-          <span
-            className={cn(
-              "text-right font-mono text-sm",
-              list.entry_count === 0 && "text-muted-foreground",
-            )}
-          >
-            {list.last_status === "pending" ? "—" : list.entry_count.toLocaleString()}
-          </span>
-          <span className="flex min-w-0 flex-col gap-1.5">
-            <span className="flex items-center gap-2">
-              <span aria-hidden className={cn("size-1.5 shrink-0", status.dot)} />
-              <span
-                className={cn(
-                  "font-mono text-xs font-semibold tracking-widest uppercase",
-                  status.text,
-                )}
-              >
-                {status.label}
-              </span>
-            </span>
-            <span className="text-xs text-pretty text-muted-foreground">{statusDetail(list)}</span>
-            <span className="text-xs text-muted-foreground">{schedule(list)}</span>
-          </span>
-          <span className="flex items-center justify-end gap-1">
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              aria-label={`Refresh ${list.name}`}
-              disabled={viewer || refreshingId === list.id}
-              onClick={() => onRefreshOne(list)}
-            >
-              <RefreshCw className={refreshingId === list.id ? "animate-spin" : undefined} />
-            </Button>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              aria-label={`Rename ${list.name}`}
-              disabled={sharedReadOnly}
-              onClick={() => setRenameTarget(list)}
-            >
-              <Pencil />
-            </Button>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              aria-label={`Delete ${list.name}`}
-              disabled={sharedReadOnly}
-              onClick={() => setDeleteTarget(list)}
-            >
-              <Trash2 />
-            </Button>
-          </span>
-        </div>
-      );
-    });
+    body = shown.map((list) => (
+      <ListRow
+        key={list.id}
+        list={list}
+        editing={!!editor}
+        onRename={() => setEditor(list)}
+        onDelete={() => setDeleteTarget(list)}
+      />
+    ));
   }
-
-  return (
-    <div data-slot="h-scroll" className="flex h-full min-h-0 flex-col overflow-x-auto">
-      <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border px-4 py-2.5">
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="search lists…"
-          aria-label="Search lists"
-          className="w-60"
-        />
-        <div className="flex items-center gap-1.5">
-          <span className="font-mono text-xs tracking-widest text-muted-foreground uppercase">
-            Kind
-          </span>
-          <NativeSelect
-            value={kindFilter}
-            onChange={(e) => setKindFilter(e.target.value as "" | List["kind"])}
-            aria-label="Filter by kind"
-          >
-            <NativeSelectOption value="">All kinds</NativeSelectOption>
-            <NativeSelectOption value="block">block</NativeSelectOption>
-            <NativeSelectOption value="allow">allow</NativeSelectOption>
-          </NativeSelect>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="font-mono text-xs tracking-widest text-muted-foreground uppercase">
-            Status
-          </span>
-          <NativeSelect
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
-            aria-label="Filter by status"
-          >
-            <NativeSelectOption value="">Any status</NativeSelectOption>
-            <NativeSelectOption value="attention">Needs attention</NativeSelectOption>
-            <NativeSelectOption value="ok">ok</NativeSelectOption>
-            <NativeSelectOption value="stale">stale</NativeSelectOption>
-            <NativeSelectOption value="failed">failed</NativeSelectOption>
-            <NativeSelectOption value="empty">empty</NativeSelectOption>
-            <NativeSelectOption value="pending">pending</NativeSelectOption>
-          </NativeSelect>
-        </div>
-        <div className="ml-auto flex items-center gap-3">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onRefresh}
-            disabled={viewer || refresh.isPending}
-          >
-            <RefreshCw className={refresh.isPending ? "animate-spin" : undefined} />
-            {refresh.isPending ? "Refreshing…" : "Refresh all"}
-          </Button>
-          {sharedReadOnly && <ManagedNotice />}
-          <AddListDialog />
-        </div>
-      </div>
-
-      {/* The row badge alone is not enough: the table scrolls, a homelab can
-          carry a dozen lists, and "tell me if a list fetch failed" is a
-          question about the page, not about one row. */}
-      {idle.length > 0 && (
-        <div className="shrink-0 border-b border-border p-3">
-          <Alert variant="warning">
-            <TriangleAlert />
-            <AlertTitle>
-              {idle.length === 1
-                ? "A list is enabled but blocking nothing"
-                : `${idle.length} of ${all.length} lists are enabled but blocking nothing`}
-            </AlertTitle>
-            {/* Put each list on a separate line so long names remain readable. */}
-            <AlertDescription>
-              <ul className="flex flex-col gap-1">
-                {idle.map((l) => (
-                  <li key={l.id} className="text-pretty">
-                    <span className="font-medium text-foreground">{l.name}</span>
-                    {" — "}
-                    {l.last_error || l.last_status}
-                  </li>
-                ))}
-              </ul>
-            </AlertDescription>
-          </Alert>
-        </div>
-      )}
-
-      {lists.isError && lists.data !== undefined && (
-        <div className="shrink-0 border-b border-border p-3">
-          <StaleDataAlert
-            what="filter lists"
-            onRetry={() => void lists.refetch()}
-            isRetrying={lists.isFetching}
-          />
-        </div>
-      )}
-
-      <div
-        className={cn(
-          GRID,
-          "shrink-0 border-b border-border py-2",
-          "font-mono text-xs tracking-widest text-muted-foreground uppercase",
-        )}
+  const filters = (
+    <>
+      <NativeSelect
+        className={cn(selectStyle, "sm:w-[130px]")}
+        value={kindFilter}
+        onChange={(e) => setKindFilter(e.target.value)}
+        aria-label="Filter by kind"
       >
+        <option value="">All kinds</option>
+        <option value="block">Block</option>
+        <option value="allow">Allow</option>
+      </NativeSelect>
+      <NativeSelect
+        className={cn(selectStyle, "sm:w-[172px]")}
+        value={statusFilter}
+        onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+        aria-label="Filter by status"
+      >
+        <option value="">Any status</option>
+        <option value="attention">Needs attention</option>
+        <option value="ok">Active</option>
+        <option value="stale">Using saved copy</option>
+        <option value="failed">Download failed</option>
+        <option value="empty">No entries</option>
+        <option value="pending">Pending</option>
+        <option value="disabled">Disabled</option>
+      </NativeSelect>
+    </>
+  );
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto text-sm">
+      {editor === "add" ? (
+        <AddList onClose={() => setEditor(null)} />
+      ) : editor ? (
+        <RenameEditor
+          name={editor.name}
+          listDefault={deriveListName(editor.url)}
+          pending={rename.isPending}
+          onClose={() => setEditor(null)}
+          onSave={(name) =>
+            rename.mutate(
+              { id: editor.id, name },
+              {
+                onSuccess: () => {
+                  toast.success("List renamed");
+                  setEditor(null);
+                },
+                onError: (err) =>
+                  toast.error(
+                    err instanceof ApiError ? err.message : `Couldn't rename ${editor.name}`,
+                  ),
+              },
+            )
+          }
+        />
+      ) : (
+        <>
+          <div className={toolbar}>
+            <SearchField
+              label="Search lists"
+              placeholder={phone ? "Find a list" : "Find a list or URL"}
+              value={search}
+              onChange={setSearch}
+            />
+            {compact ? (
+              <FilterButton
+                active={!!(statusFilter || kindFilter)}
+                open={filtersOpen}
+                toggle={() => setFiltersOpen(!filtersOpen)}
+              />
+            ) : (
+              filters
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              aria-label="Refresh all"
+              disabled={viewer || refresh.isPending}
+              className="ml-auto h-11 shrink-0 text-primary max-sm:w-11 sm:h-10 sm:w-36 lg:mr-2"
+              onClick={() =>
+                refresh.mutate(undefined, {
+                  onSuccess: () => toast.success("Refreshing filter lists…"),
+                  onError: () => toast.error("Couldn't start a refresh — try again"),
+                })
+              }
+            >
+              <RefreshCw className={refresh.isPending ? "animate-spin" : undefined} />
+              {!phone && (refresh.isPending ? "Refreshing…" : "Refresh all")}
+            </Button>
+            {!compact && sharedReadOnly && <ManagedNotice />}
+            <AddButton label="Add list" onClick={() => setEditor("add")} />
+          </div>
+          {compact && filtersOpen && (
+            <div className="grid grid-cols-[2fr_3fr] gap-2 px-4 pb-3">{filters}</div>
+          )}
+          {compact && sharedReadOnly && (
+            <div className="px-4 pb-2">
+              <ManagedNotice />
+            </div>
+          )}
+        </>
+      )}
+      {lists.isError && lists.data !== undefined && (
+        <StaleDataAlert
+          what="filter lists"
+          onRetry={() => void lists.refetch()}
+          isRetrying={lists.isFetching}
+        />
+      )}
+      <div className={cn(grid, heading, "sticky top-0 z-10")}>
         <span>List</span>
         <span>Kind</span>
-        <span>Enabled</span>
-        <span className="text-right">Entries</span>
+        <span className="pr-4 text-right">Entries</span>
         <span>Status</span>
-        <span className="text-right">Actions</span>
+        <span>Last checked</span>
+        <span className="text-center">Enabled</span>
       </div>
-
-      {/* No footer bar. Everything it carried is already on screen and
-          closer to where it matters: the chrome's sub-tab cell counts what
-          is enforcing, the warning names each list that is not, and the
-          refresh button's own pending state says the refresh is in flight. */}
-      <div className="min-h-0 flex-1 overflow-y-auto">{body}</div>
-
-      <RenameListDialog list={renameTarget} onClose={() => setRenameTarget(null)} />
-
+      {body}
       <ConfirmDeleteDialog
         open={deleteTarget !== null}
         onOpenChange={(open) => !open && setDeleteTarget(null)}

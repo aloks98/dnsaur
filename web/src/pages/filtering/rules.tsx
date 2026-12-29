@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { CircleHelp, Plus, TriangleAlert, X } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
+import { Info, Trash2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -8,7 +8,7 @@ import {
   Alert,
   AlertDescription,
   AlertTitle,
-  Badge,
+  FormLabel,
   Button,
   cn,
   Form,
@@ -18,14 +18,23 @@ import {
   FormMessage,
   Input,
   NativeSelect,
-  NativeSelectOption,
   Popover,
   PopoverContent,
   PopoverTrigger,
   Skeleton,
-  Switch,
-  type BadgeProps,
 } from "@e412/rnui-react";
+import { PHONE, useMediaQuery } from "../../hooks/use-media-query";
+import {
+  COMPACT_TOOLBAR,
+  AddButton,
+  FilterButton,
+  heading,
+  RowActions,
+  SearchField,
+  selectStyle,
+  toolbar,
+} from "./controls";
+import { Editor, inputStyle, editorSelect } from "./editor";
 import { ApiError } from "../../api/client";
 import type { Rule } from "../../api/types";
 import { useAddRule, useDeleteRule, useRules } from "../../hooks/use-filters";
@@ -50,14 +59,6 @@ function inV8Spelling(pattern: string): string {
     .replaceAll("(?P<", "(?<");
 }
 
-/** Same red/green thread as the Lists tab's block/allow badges — an action
- * reads the same way wherever it appears, even though this is a distinct
- * vocabulary (rule action, not list kind or query decision). */
-const ACTION_VARIANT: Record<Rule["action"], NonNullable<BadgeProps["variant"]>> = {
-  block: "destructive-light",
-  allow: "primary-light",
-};
-
 /** Evaluation order, which is the thing people get wrong about this screen. */
 const EVAL_ORDER = [
   { label: "literal allow", rule: true },
@@ -72,11 +73,13 @@ const EVAL_ORDER = [
 function MatchOrderPopover() {
   return (
     <Popover>
-      <PopoverTrigger render={<Button type="button" size="sm" variant="outline" />}>
-        <CircleHelp />
+      <PopoverTrigger
+        render={<Button type="button" className="h-10 text-primary" variant="ghost" />}
+      >
+        <Info />
         Match order
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-88 p-0">
+      <PopoverContent align="end" className="w-88 max-w-[calc(100vw-2rem)] p-0">
         <p className="border-b border-border px-3 py-2.5 font-mono text-xs font-semibold tracking-widest text-muted-foreground uppercase">
           First match wins
         </p>
@@ -107,7 +110,7 @@ function MatchOrderPopover() {
 }
 
 /**
- * The pattern's rules depend on the regex switch beside it, so the check lives at
+ * The pattern's rules depend on the chosen match type, so the check lives at
  * the object level (with an explicit `path`) where the refinement can see both
  * fields at once.
  */
@@ -135,15 +138,21 @@ const addRuleSchema = z
 type AddRuleValues = z.infer<typeof addRuleSchema>;
 const ADD_RULE_DEFAULTS: AddRuleValues = { action: "block", pattern: "", is_regex: false };
 
-/** Header and data rows. */
-const GRID = "grid grid-cols-[104px_1fr_116px_96px] items-center gap-4 px-4";
-const FORM_GRID = "grid grid-cols-[104px_1fr_220px_96px] items-center gap-4 px-4";
+const grid =
+  "sm:grid sm:grid-cols-[minmax(0,2fr)_minmax(178px,1fr)_minmax(64px,0.7fr)_44px] items-center sm:gap-4 px-4 sm:px-6";
 
-/**
- * The add row: one band under the header rather than a dialog, so a rule is
- * written on the same line the existing ones are read on.
- */
-function AddRuleRow({ groupId, onClose }: { groupId: number; onClose: () => void }) {
+function AddRuleRow({
+  groupId,
+  groupPicker,
+  onClose,
+  disabled,
+}: {
+  groupId: number;
+  groupPicker: ReactNode;
+  onClose: () => void;
+  disabled: boolean;
+}) {
+  const phone = useMediaQuery(PHONE);
   const addRule = useAddRule();
   const form = useForm<AddRuleValues>({
     resolver: zodResolver(addRuleSchema),
@@ -151,9 +160,7 @@ function AddRuleRow({ groupId, onClose }: { groupId: number; onClose: () => void
   });
   const isRegex = useWatch({ control: form.control, name: "is_regex" });
 
-  useEffect(() => {
-    form.setFocus("pattern");
-  }, [form]);
+  const pattern = useWatch({ control: form.control, name: "pattern" }).trim();
 
   function onSubmit(values: AddRuleValues) {
     addRule.mutate(
@@ -161,6 +168,7 @@ function AddRuleRow({ groupId, onClose }: { groupId: number; onClose: () => void
       {
         onSuccess: () => {
           toast.success("Rule added");
+          if (phone) return onClose();
           // Stays open, cleared: adding one rule is usually adding several,
           // and the action/regex choice is normally the same for each — so
           // only the pattern resets.
@@ -175,113 +183,79 @@ function AddRuleRow({ groupId, onClose }: { groupId: number; onClose: () => void
 
   return (
     <Form {...form}>
-      <form
-        onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
-        noValidate
-        className="shrink-0 border-b border-border bg-card shadow-[inset_3px_0_0_var(--primary)]"
+      <Editor
+        title="Add rule"
+        columns="sm:max-lg:[&>div:last-child]:col-span-2 sm:max-lg:[&>div:last-child]:pt-0 lg:grid-cols-[minmax(110px,0.8fr)_minmax(96px,0.63fr)_minmax(210px,1.1fr)_minmax(0,1.8fr)_214px]"
+        pending={addRule.isPending}
+        onClose={onClose}
+        onSubmit={form.handleSubmit(onSubmit)}
+        disabled={disabled}
+        hint={
+          isRegex
+            ? "RE2 syntax, unanchored, matched against the lowercased query name. Max 512 bytes."
+            : `Matches ${pattern || "this domain"} and all its subdomains.`
+        }
       >
-        <div className={cn(FORM_GRID, "py-2.5")}>
-          <FormField
-            control={form.control}
-            name="action"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <NativeSelect {...field} aria-label="Rule action">
-                    <NativeSelectOption value="block">block</NativeSelectOption>
-                    <NativeSelectOption value="allow">allow</NativeSelectOption>
-                  </NativeSelect>
-                </FormControl>
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="pattern"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    {...field}
-                    aria-label="Pattern"
-                    placeholder={isRegex ? "^ads?[0-9]*\\." : "doubleclick.net"}
-                    autoComplete="off"
-                    className="font-mono"
-                  />
-                </FormControl>
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="is_regex"
-            render={({ field }) => (
-              <FormItem className="flex flex-row items-center gap-2.5">
-                <FormControl>
-                  <Switch
-                    checked={field.value}
-                    onCheckedChange={(next) => {
-                      field.onChange(next);
-                      // The pattern's rules change with this switch, so a
-                      // shown error has to be re-judged against the new mode
-                      // rather than waiting for the next submit.
-                      if (form.getFieldState("pattern").invalid) void form.trigger("pattern");
-                    }}
-                    aria-label="Regular expression"
-                  />
-                </FormControl>
-                <span
-                  className={cn(
-                    "font-mono text-xs",
-                    field.value ? "text-foreground" : "text-muted-foreground",
-                  )}
+        <label className="grid gap-1.5 font-medium leading-4">Group{groupPicker}</label>
+        <FormField
+          control={form.control}
+          name="action"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Action</FormLabel>
+              <FormControl>
+                <NativeSelect {...field} aria-label="Rule action" className={editorSelect}>
+                  <option value="block">Block</option>
+                  <option value="allow">Allow</option>
+                </NativeSelect>
+              </FormControl>
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="is_regex"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Match</FormLabel>
+              <FormControl>
+                <NativeSelect
+                  {...field}
+                  value={field.value ? "regex" : "domain"}
+                  className={editorSelect}
+                  onChange={(e) => {
+                    field.onChange(e.target.value === "regex");
+                    if (form.getFieldState("pattern").invalid) void form.trigger("pattern");
+                  }}
                 >
-                  regular expression
-                </span>
-              </FormItem>
-            )}
-          />
-          <div className="flex items-center justify-end gap-1.5">
-            <Button type="submit" size="sm" disabled={addRule.isPending}>
-              {addRule.isPending ? "Adding…" : "Add"}
-            </Button>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Close the add-rule row"
-              onClick={onClose}
-            >
-              <X />
-            </Button>
-          </div>
-        </div>
-
-        {/* Under the pattern field, because it describes what that field
-            will accept — and it changes with the switch. */}
-        <div className={cn(FORM_GRID, "items-start pb-2.5")}>
-          <span />
-          <span className="text-xs text-pretty text-muted-foreground">
-            <FormField
-              control={form.control}
-              name="pattern"
-              render={() =>
-                form.formState.errors.pattern ? (
-                  <FormMessage />
-                ) : (
-                  <FormItem>
-                    {isRegex
-                      ? "RE2 syntax, unanchored, matched against the lowercased query name. Max 512 bytes."
-                      : "Matches this domain and every subdomain, on label boundaries. No length limit."}
-                  </FormItem>
-                )
-              }
-            />
-          </span>
-          <span />
-          <span />
-        </div>
-      </form>
+                  <option value="domain">Domain and subdomains</option>
+                  <option value="regex">Regex</option>
+                </NativeSelect>
+              </FormControl>
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="pattern"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Pattern</FormLabel>
+              <FormControl>
+                <Input
+                  {...field}
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  placeholder={isRegex ? "^ads?[0-9]*\\." : "example.net"}
+                  className={cn(inputStyle, "font-mono")}
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      </Editor>
     </Form>
   );
 }
@@ -291,6 +265,9 @@ function AddRuleRow({ groupId, onClose }: { groupId: number; onClose: () => void
  * a time.
  */
 export function RulesTab() {
+  const phone = useMediaQuery(PHONE);
+  const compact = useMediaQuery(COMPACT_TOOLBAR);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const groups = useGroups();
   const [selectedId, setSelectedId] = useState<number>(DEFAULT_GROUP_ID);
 
@@ -361,17 +338,6 @@ export function RulesTab() {
         {/* The one thing empty does not mean here: that the group filters
             nothing. */}
         <p className="text-sm text-muted-foreground">Lists still apply.</p>
-        {!addOpen && (
-          <Button
-            type="button"
-            size="sm"
-            disabled={sharedReadOnly}
-            onClick={() => setAddOpen(true)}
-          >
-            <Plus />
-            Add rule
-          </Button>
-        )}
       </div>
     );
   } else if (shown.length === 0) {
@@ -392,128 +358,155 @@ export function RulesTab() {
       </p>
     );
   } else {
-    body = shown.map((rule) => (
-      <div
-        key={rule.id}
-        data-slot="rule-row"
-        className={cn(GRID, "border-b border-border-muted py-2")}
-      >
-        <span>
-          <Badge variant={ACTION_VARIANT[rule.action]}>{rule.action}</Badge>
-        </span>
-        <span className="truncate font-mono text-sm" title={rule.pattern}>
-          {rule.pattern}
-        </span>
-        <span>
-          {/* Warning-toned for regex, not because it is worse, but because
-              it is the one that can match far more than it looks like it
-              will. */}
-          <Badge variant={rule.is_regex ? "warning-outline" : "outline"}>
-            {rule.is_regex ? "regex" : "literal"}
-          </Badge>
-        </span>
-        <span className="flex items-center justify-end">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            aria-label={`Delete rule ${rule.pattern}`}
-            disabled={sharedReadOnly}
-            onClick={() => setDeleteTarget(rule)}
+    body = shown.map((rule) => {
+      const match = rule.is_regex ? "Regex" : "Domain and subdomains";
+      return (
+        <div
+          key={rule.id}
+          data-slot="rule-row"
+          className={cn(
+            grid,
+            "grid min-h-[74px] grid-cols-[auto_minmax(0,1fr)_44px] gap-x-3 gap-y-1 border-b py-3 text-[13px] sm:min-h-[58px] sm:py-1.5 sm:text-sm",
+          )}
+        >
+          <span className="font-mono text-sm [overflow-wrap:anywhere] max-sm:col-span-2 max-sm:self-end">
+            {rule.pattern}
+          </span>
+          <span className="text-muted-foreground max-sm:col-start-2 max-sm:row-start-2 max-sm:self-start">
+            {match}
+          </span>
+          <span
+            className={cn(
+              "font-medium max-sm:col-start-1 max-sm:row-start-2 max-sm:self-start",
+              rule.action === "allow" && "text-primary",
+            )}
           >
-            Delete
-          </Button>
-        </span>
-      </div>
-    ));
+            {rule.action === "allow" ? "Allow" : "Block"}
+          </span>
+          <div className="max-sm:col-start-3 max-sm:row-span-2 max-sm:row-start-1">
+            <RowActions
+              name={rule.pattern}
+              actions={[
+                {
+                  icon: Trash2,
+                  label: "Delete rule",
+                  destructive: true,
+                  disabled: sharedReadOnly,
+                  onClick: () => setDeleteTarget(rule),
+                },
+              ]}
+            >
+              <span>
+                {groupName} · {match}
+              </span>
+            </RowActions>
+          </div>
+        </div>
+      );
+    });
   }
+  const noGroups = !known?.length || groups.isError;
+  const groupPicker = (
+    <NativeSelect
+      aria-label="Group"
+      disabled={noGroups || deleteRule.isPending}
+      value={String(groupId)}
+      className={addOpen ? editorSelect : cn(selectStyle, "w-[32%] shrink-0 sm:w-[156px]")}
+      onChange={(e) => setSelectedId(Number(e.target.value))}
+    >
+      {known?.map((g) => (
+        <option key={g.id} value={g.id}>
+          {g.name}
+        </option>
+      ))}
+    </NativeSelect>
+  );
+  const actions = (
+    <NativeSelect
+      value={actionFilter}
+      className={cn(selectStyle, "sm:w-[139px]")}
+      aria-label="Filter by action"
+      onChange={(e) => setActionFilter(e.target.value as "" | Rule["action"])}
+    >
+      <option value="">All actions</option>
+      <option value="allow">Allow</option>
+      <option value="block">Block</option>
+    </NativeSelect>
+  );
 
   return (
-    <div data-slot="h-scroll" className="flex h-full min-h-0 flex-col overflow-x-auto">
-      <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border px-4 py-2.5">
-        <div className="flex items-center gap-1.5">
-          <span className="font-mono text-xs tracking-widest text-muted-foreground uppercase">
-            Group
-          </span>
-          <NativeSelect
-            value={String(groupId)}
-            onChange={(e) => setSelectedId(Number(e.target.value))}
-            disabled={groups.isPending || !groups.data || groups.data.length === 0}
-            aria-label="Group"
-          >
-            {groups.data?.map((g) => (
-              <NativeSelectOption key={g.id} value={String(g.id)}>
-                {g.name}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </div>
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="search patterns…"
-          aria-label="Search patterns"
-          className="w-60"
+    <div className="min-h-0 flex-1 overflow-y-auto text-sm">
+      {groups.isError && (
+        <StaleDataAlert
+          what="groups"
+          onRetry={() => void groups.refetch()}
+          isRetrying={groups.isFetching}
         />
-        <div className="flex items-center gap-1.5">
-          <span className="font-mono text-xs tracking-widest text-muted-foreground uppercase">
-            Action
-          </span>
-          <NativeSelect
-            value={actionFilter}
-            onChange={(e) => setActionFilter(e.target.value as "" | Rule["action"])}
-            aria-label="Filter by action"
-          >
-            <NativeSelectOption value="">All actions</NativeSelectOption>
-            <NativeSelectOption value="allow">allow</NativeSelectOption>
-            <NativeSelectOption value="block">block</NativeSelectOption>
-          </NativeSelect>
-        </div>
-        <div className="ml-auto flex items-center gap-3">
-          <MatchOrderPopover />
-          {sharedReadOnly && <ManagedNotice />}
-          {!addOpen && (
-            <Button
-              type="button"
-              size="sm"
-              disabled={sharedReadOnly}
-              onClick={() => setAddOpen(true)}
-            >
-              <Plus />
-              Add rule
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {rules.isError && rules.data !== undefined && (
-        <div className="shrink-0 border-b border-border p-3">
-          <StaleDataAlert
-            what="rules"
-            onRetry={() => void rules.refetch()}
-            isRetrying={rules.isFetching}
-          />
-        </div>
       )}
-
-      <div
-        className={cn(
-          GRID,
-          "shrink-0 border-b border-border py-2",
-          "font-mono text-xs tracking-widest text-muted-foreground uppercase",
-        )}
-      >
-        <span>Action</span>
+      {addOpen ? (
+        <AddRuleRow
+          groupId={groupId}
+          groupPicker={groupPicker}
+          disabled={noGroups}
+          onClose={() => setAddOpen(false)}
+        />
+      ) : (
+        <>
+          <div className={toolbar}>
+            {!compact && <span className="font-medium">Group</span>}
+            {groupPicker}
+            <SearchField
+              label="Search patterns"
+              placeholder={phone ? "Find pattern" : "Search patterns"}
+              value={search}
+              onChange={setSearch}
+            />
+            {compact ? (
+              <FilterButton
+                compact
+                active={!!actionFilter}
+                open={filtersOpen}
+                toggle={() => setFiltersOpen(!filtersOpen)}
+              />
+            ) : (
+              <>
+                {actions}
+                <div className="ml-auto">
+                  <MatchOrderPopover />
+                </div>
+                {sharedReadOnly && <ManagedNotice />}
+              </>
+            )}
+            <div className={cn(compact && "ml-auto", "empty:hidden")}>
+              <AddButton label="Add rule" disabled={noGroups} onClick={() => setAddOpen(true)} />
+            </div>
+          </div>
+          {compact && filtersOpen && (
+            <div className="flex items-center gap-2 px-4 pb-3">
+              {actions}
+              <MatchOrderPopover />
+            </div>
+          )}
+          {compact && sharedReadOnly && (
+            <div className="px-4 pb-2">
+              <ManagedNotice />
+            </div>
+          )}
+        </>
+      )}
+      {rules.isError && rules.data !== undefined && (
+        <StaleDataAlert
+          what="rules"
+          onRetry={() => void rules.refetch()}
+          isRetrying={rules.isFetching}
+        />
+      )}
+      <div className={cn(grid, heading, "sticky top-0 z-10")}>
         <span>Pattern</span>
-        <span>Type</span>
-        <span className="text-right">Actions</span>
+        <span>Match</span>
+        <span>Action</span>
       </div>
-
-      {/* Keyed on the group so switching groups gives a fresh form rather
-          than carrying a half-typed pattern across a scope change. */}
-      {addOpen && <AddRuleRow key={groupId} groupId={groupId} onClose={() => setAddOpen(false)} />}
-
-      <div className="min-h-0 flex-1 overflow-y-auto">{body}</div>
+      {body}
 
       <ConfirmDeleteDialog
         open={deleteTarget !== null}

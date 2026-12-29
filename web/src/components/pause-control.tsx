@@ -39,7 +39,7 @@ interface PauseControlProps {
    * `"chrome"` is the top bar's row-1 cell: a square-edged, hairline-divided strip
    * of uppercase mono, not a button with a border and a radius.
    */
-  variant?: "button" | "chrome" | "monitor" | "warning";
+  variant?: "button" | "chrome" | "monitor" | "warning" | "inline" | "paused";
 }
 
 /** Show the current blocking state and pause or resume action in one control. */
@@ -134,19 +134,26 @@ export function PauseControl({ groupId = 0, clientId = 0, variant = "button" }: 
     );
   }
   const healthy = stateKnown && !isPaused;
+  if (variant === "paused" && !isPaused) return null;
+  const compact = variant === "inline" || variant === "paused";
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         disabled={busy || sharedReadOnly}
         className={
-          variant === "chrome"
-            ? cn(CHROME_CELL, chromeTone)
-            : variant === "button"
-              ? undefined
-              : cn(
-                  "flex shrink-0 items-center gap-2 px-3 text-sm font-medium hover:bg-accent max-sm:min-h-11 max-sm:text-base",
-                  !healthy && chromeTone,
-                )
+          compact
+            ? cn(
+                "flex min-h-10 max-w-full items-center gap-1 text-left text-sm font-medium text-primary hover:underline",
+                !healthy && "text-foreground",
+              )
+            : variant === "chrome"
+              ? cn(CHROME_CELL, chromeTone)
+              : variant === "button"
+                ? undefined
+                : cn(
+                    "flex shrink-0 items-center gap-2 px-3 text-sm font-medium hover:bg-accent max-sm:min-h-11 max-sm:text-base",
+                    !healthy && chromeTone,
+                  )
         }
         render={
           variant !== "button" ? undefined : (
@@ -154,12 +161,12 @@ export function PauseControl({ groupId = 0, clientId = 0, variant = "button" }: 
           )
         }
       >
-        {variant === "monitor" && healthy ? (
+        {compact ? null : variant === "monitor" && healthy ? (
           <ShieldCheck className="size-4 text-success" />
         ) : (
           <StateIcon className={variant === "chrome" ? "size-3" : "size-4"} />
         )}
-        <span className="tabular-nums">{label}</span>
+        <span className="tabular-nums">{compact && healthy ? "Active" : label}</span>
         {/* The visible text is the state; the accessible name still has to
             say what activating the control does. */}
         <span className="sr-only">, open blocking controls</span>

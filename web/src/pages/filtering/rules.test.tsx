@@ -56,9 +56,9 @@ test("loads the default group's rules and shows action, pattern and type", async
   await screen.findByText("ads.example.com");
 
   const [row] = rows();
-  expect(within(row).getByText("block")).toBeInTheDocument();
+  expect(within(row).getByText("Block")).toBeInTheDocument();
   expect(within(row).getByText("ads.example.com")).toBeInTheDocument();
-  expect(within(row).getByText("literal")).toBeInTheDocument();
+  expect(within(row).getByText("Domain and subdomains")).toBeInTheDocument();
 });
 
 test("switching the group loads that group's rules", async () => {
@@ -78,8 +78,8 @@ test("switching the group loads that group's rules", async () => {
 
   expect(await screen.findByText("school.example.com")).toBeInTheDocument();
   const [row] = rows();
-  expect(within(row).getByText("allow")).toBeInTheDocument();
-  expect(within(row).getByText("regex")).toBeInTheDocument();
+  expect(within(row).getByText("Allow")).toBeInTheDocument();
+  expect(within(row).getByText("Regex")).toBeInTheDocument();
   expect(screen.queryByText("ads.example.com")).not.toBeInTheDocument();
 });
 
@@ -104,7 +104,7 @@ test("adding a rule posts /groups/{id}/rules with the trimmed pattern and refetc
   const pattern = await openAddRow(user);
   await user.selectOptions(screen.getByLabelText(/rule action/i), "allow");
   await user.type(pattern, "  trusted.example.com  ");
-  await user.click(screen.getByRole("button", { name: /^add$/i }));
+  await user.click(screen.getByRole("button", { name: /^add rule$/i }));
 
   await waitFor(() =>
     expect(requestBody).toEqual({
@@ -131,13 +131,13 @@ test("a successful add clears the pattern but keeps action and regex mode", asyn
 
   const pattern = await openAddRow(user);
   await user.selectOptions(screen.getByLabelText(/rule action/i), "allow");
-  await user.click(screen.getByRole("switch", { name: /regular expression/i }));
+  await user.selectOptions(screen.getByLabelText("Match"), "regex");
   await user.type(pattern, "^trusted");
-  await user.click(screen.getByRole("button", { name: /^add$/i }));
+  await user.click(screen.getByRole("button", { name: /^add rule$/i }));
 
   await waitFor(() => expect(screen.getByLabelText(/^pattern$/i)).toHaveValue(""));
   expect(screen.getByLabelText(/rule action/i)).toHaveValue("allow");
-  expect(screen.getByRole("switch", { name: /regular expression/i })).toBeChecked();
+  expect(screen.getByLabelText("Match")).toHaveValue("regex");
 });
 
 // The server compiles with Go's regexp, and `new RegExp` is only a stand-in for it.
@@ -161,9 +161,9 @@ test.each([
   await screen.findByText("ads.example.com");
 
   const field = await openAddRow(user);
-  await user.click(screen.getByRole("switch", { name: /regular expression/i }));
+  await user.selectOptions(screen.getByLabelText("Match"), "regex");
   await user.type(field, pattern);
-  await user.click(screen.getByRole("button", { name: /^add$/i }));
+  await user.click(screen.getByRole("button", { name: /^add rule$/i }));
 
   // Sent verbatim: the normalisation exists only to let `new RegExp` judge
   // the syntax, never to rewrite what the server compiles.
@@ -186,9 +186,9 @@ test("an invalid regex pattern shows an inline error and never posts", async () 
   await screen.findByText("ads.example.com");
 
   const pattern = await openAddRow(user);
-  await user.click(screen.getByRole("switch", { name: /regular expression/i }));
+  await user.selectOptions(screen.getByLabelText("Match"), "regex");
   await user.type(pattern, "ads(.*");
-  await user.click(screen.getByRole("button", { name: /^add$/i }));
+  await user.click(screen.getByRole("button", { name: /^add rule$/i }));
 
   expect(await screen.findByText(/invalid regular expression/i)).toBeInTheDocument();
   // Give any accidental async POST a chance to land before asserting it didn't.
@@ -212,17 +212,17 @@ test("a regex pattern over 512 characters shows an inline error and never posts"
   await screen.findByText("ads.example.com");
 
   const pattern = await openAddRow(user);
-  await user.click(screen.getByRole("switch", { name: /regular expression/i }));
+  await user.selectOptions(screen.getByLabelText("Match"), "regex");
   await user.click(pattern);
   await user.paste(`a${"b".repeat(520)}`);
-  await user.click(screen.getByRole("button", { name: /^add$/i }));
+  await user.click(screen.getByRole("button", { name: /^add rule$/i }));
 
   expect(await screen.findByText(/512 characters or fewer/i)).toBeInTheDocument();
   await new Promise((resolve) => setTimeout(resolve, 30));
   expect(posted).toBe(false);
 });
 
-test("turning the regex switch off clears an error the literal mode accepts", async () => {
+test("returning to domain matching clears an error the literal mode accepts", async () => {
   const user = userEvent.setup();
   mockGroups([group()]);
   server.use(http.get("/api/v1/groups/:id/rules", () => HttpResponse.json([rule()])));
@@ -231,12 +231,12 @@ test("turning the regex switch off clears an error the literal mode accepts", as
   await screen.findByText("ads.example.com");
 
   const pattern = await openAddRow(user);
-  await user.click(screen.getByRole("switch", { name: /regular expression/i }));
+  await user.selectOptions(screen.getByLabelText("Match"), "regex");
   await user.type(pattern, "ads(.*");
-  await user.click(screen.getByRole("button", { name: /^add$/i }));
+  await user.click(screen.getByRole("button", { name: /^add rule$/i }));
   expect(await screen.findByText(/invalid regular expression/i)).toBeInTheDocument();
 
-  await user.click(screen.getByRole("switch", { name: /regular expression/i }));
+  await user.selectOptions(screen.getByLabelText("Match"), "domain");
 
   await waitFor(() =>
     expect(screen.queryByText(/invalid regular expression/i)).not.toBeInTheDocument(),
@@ -310,7 +310,8 @@ test("deleting a rule asks for confirmation, then DELETEs /filters/rules/{id}", 
   renderWithProviders(<RulesTab />);
   await screen.findByText("ads.example.com");
 
-  await user.click(screen.getByRole("button", { name: /delete rule ads\.example\.com/i }));
+  await user.click(screen.getByRole("button", { name: "Actions for ads.example.com" }));
+  await user.click(screen.getByRole("button", { name: "Delete rule" }));
   const confirmDialog = await screen.findByRole("alertdialog");
   await user.click(within(confirmDialog).getByRole("button", { name: /^delete$/i }));
 
@@ -328,20 +329,28 @@ test("an empty group says lists still apply, and offers to add a rule", async ()
 
   expect(await screen.findByText(/no rules in default/i)).toBeInTheDocument();
   expect(screen.getByText(/lists still apply/i)).toBeInTheDocument();
-  expect(screen.getAllByRole("button", { name: /^add rule$/i })).toHaveLength(2);
+  expect(screen.getAllByRole("button", { name: /^add rule$/i })).toHaveLength(1);
 });
 
-test("the fixed-width grid sits in a horizontal scroll container", async () => {
-  mockGroups([group()]);
-  mockRulesByGroup({ 1: [rule()] });
-
+test("changing the target group keeps the pattern and posts to the selected group", async () => {
+  const user = userEvent.setup();
+  mockGroups([group(), group({ id: 2, name: "Office" })]);
+  mockRulesByGroup({ 1: [rule()], 2: [] });
+  let target: string | undefined;
+  server.use(
+    http.post("/api/v1/groups/:id/rules", ({ params }) => {
+      target = String(params.id);
+      return HttpResponse.json({ id: 2 }, { status: 201 });
+    }),
+  );
   renderWithProviders(<RulesTab />);
   await screen.findByText("ads.example.com");
-
-  const scroller = document.querySelector('[data-slot="h-scroll"]');
-  expect(scroller).not.toBeNull();
-  expect(scroller!.className).toContain("overflow-x-auto");
-  expect(scroller!.contains(rows()[0]!)).toBe(true);
+  const input = await openAddRow(user);
+  await user.type(input, "draft.example");
+  await user.selectOptions(screen.getByLabelText("Group"), "2");
+  expect(input).toHaveValue("draft.example");
+  await user.click(screen.getByRole("button", { name: "Add rule" }));
+  await waitFor(() => expect(target).toBe("2"));
 });
 
 // --- replica mode ---------------------------------------------------------
@@ -355,5 +364,8 @@ test("a replica says who manages it and won't offer to add or delete a rule", as
 
   expect(await screen.findByText("Managed by the main")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Add rule" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Delete rule ads.example" })).toBeDisabled();
+  await userEvent
+    .setup()
+    .click(await screen.findByRole("button", { name: "Actions for ads.example" }));
+  expect(screen.getByRole("button", { name: "Delete rule" })).toBeDisabled();
 });

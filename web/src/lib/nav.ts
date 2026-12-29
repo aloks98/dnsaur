@@ -69,7 +69,7 @@ const ALL_NAV_GROUPS: NavGroup[] = [
   {
     id: "filtering",
     label: "Filtering",
-    basePath: "/filtering",
+    basePath: FILTERING_BASE,
     items: [
       { to: "/filtering/lists", label: "Lists", icon: ListFilter },
       { to: "/filtering/rules", label: "Rules", icon: ShieldBan },

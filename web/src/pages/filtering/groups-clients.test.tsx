@@ -68,6 +68,9 @@ function clientRows(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>('[data-slot="client-row"]'));
 }
 
+async function openActions(name: string) {
+  await userEvent.setup().click(await screen.findByRole("button", { name: `Actions for ${name}` }));
+}
 afterEach(() => vi.restoreAllMocks());
 
 // --- groups ---------------------------------------------------------------
@@ -83,7 +86,7 @@ test("renders a row per group with its client count", async () => {
 
   const [first, second] = groupRows();
   expect(within(first).getByText("default")).toBeInTheDocument();
-  expect(within(first).getByText("1")).toBeInTheDocument();
+  expect(within(first).getByText(/1 client/)).toBeInTheDocument();
   expect(within(second).getByText("Kids")).toBeInTheDocument();
 });
 
@@ -95,7 +98,8 @@ test("the default group cannot be deleted, and says why", async () => {
   renderWithProviders(<GroupsClientsTab />);
   await waitFor(() => expect(groupRows()).toHaveLength(1));
 
-  expect(screen.getByRole("button", { name: /delete default/i })).toBeDisabled();
+  await openActions("default");
+  expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
   expect(screen.getByText(/fallback group can't be deleted/i)).toBeInTheDocument();
 });
 
@@ -110,8 +114,8 @@ test("a disabled group says nothing is being filtered for its clients", async ()
   renderWithProviders(<GroupsClientsTab />);
   await waitFor(() => expect(groupRows()).toHaveLength(1));
 
-  expect(screen.getByText(/not filtering/i)).toBeInTheDocument();
-  expect(screen.getByText(/nothing is blocked for its 2 clients/i)).toBeInTheDocument();
+  expect(screen.getByText("Disabled")).toBeInTheDocument();
+  expect(screen.getAllByText("Group disabled")).toHaveLength(2);
 });
 
 test("a disabled default group counts unpinned devices, not just its own clients", async () => {
@@ -120,21 +124,22 @@ test("a disabled default group counts unpinned devices, not just its own clients
   renderWithProviders(<GroupsClientsTab />);
   await waitFor(() => expect(groupRows()).toHaveLength(1));
 
-  expect(screen.getByText(/not filtering/i)).toBeInTheDocument();
+  expect(screen.getByText("Disabled")).toBeInTheDocument();
+  await openActions("default");
   expect(screen.getByText(/not pinned to another group/i)).toBeInTheDocument();
   expect(screen.queryByText(/its 0 clients/i)).not.toBeInTheDocument();
 });
 
-test("the fixed-width grids sit in a horizontal scroll container", async () => {
-  mockAll({ groups: [group({ id: 1, name: "default" })] });
-
+test("unavailable client counts never enable group deletion", async () => {
+  mockAll({ groups: [group({ id: 2, name: "Office" })] });
+  server.use(
+    http.get("/api/v1/clients", () => HttpResponse.json({ error: "unavailable" }, { status: 400 })),
+  );
   renderWithProviders(<GroupsClientsTab />);
-  await waitFor(() => expect(groupRows()).toHaveLength(1));
-
-  const scroller = document.querySelector('[data-slot="h-scroll"]');
-  expect(scroller).not.toBeNull();
-  expect(scroller!.className).toContain("overflow-x-auto");
-  expect(scroller!.contains(groupRows()[0]!)).toBe(true);
+  await screen.findByText(/couldn't load clients/i, {}, { timeout: 4000 });
+  expect(screen.getByText("Clients unavailable")).toBeInTheDocument();
+  await openActions("Office");
+  expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
 });
 
 test("toggling a group's switch PATCHes /groups/{id}", async () => {
@@ -151,6 +156,7 @@ test("toggling a group's switch PATCHes /groups/{id}", async () => {
   renderWithProviders(<GroupsClientsTab />);
   await waitFor(() => expect(groupRows()).toHaveLength(1));
 
+  await openActions("Kids");
   await user.click(screen.getByRole("switch", { name: /disable kids/i }));
   await waitFor(() => expect(body).toEqual({ enabled: false }));
 });
@@ -173,7 +179,7 @@ test("adding a group POSTs /groups with the trimmed name", async () => {
   await user.type(await screen.findByLabelText(/group name/i), "  Office  ");
   // Scoped: the client row below has its own Add.
   const addGroupRow = document.querySelector<HTMLElement>('[data-slot="add-group-row"]')!;
-  await user.click(within(addGroupRow).getByRole("button", { name: /^add$/i }));
+  await user.click(within(addGroupRow).getByRole("button", { name: /^add group$/i }));
 
   await waitFor(() => expect(body).toEqual({ name: "Office", enabled: true }));
 });
@@ -202,7 +208,7 @@ test("the add-group row can create a disabled group with chosen lists", async ()
   fireEvent.click(within(row).getByRole("button", { name: /lists \(2\)/i }));
   fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "A" }));
 
-  await user.click(within(row).getByRole("button", { name: /^add$/i }));
+  await user.click(within(row).getByRole("button", { name: /^add group$/i }));
 
   await waitFor(() => expect(body).toEqual({ name: "Office", enabled: false, list_ids: [2] }));
 });
@@ -221,8 +227,9 @@ test("renaming a group PATCHes /groups/{id}", async () => {
   renderWithProviders(<GroupsClientsTab />);
   await waitFor(() => expect(groupRows()).toHaveLength(1));
 
-  await user.click(screen.getByRole("button", { name: /rename kids/i }));
-  const dialog = await screen.findByRole("dialog");
+  await openActions("Kids");
+  await user.click(screen.getByRole("button", { name: "Rename" }));
+  const dialog = await screen.findByRole("form");
   const field = within(dialog).getByLabelText(/^name$/i);
   await user.clear(field);
   await user.type(field, "Children");
@@ -241,17 +248,19 @@ test("rename opens on the target's own name, and never on the previous target's"
   renderWithProviders(<GroupsClientsTab />);
   await waitFor(() => expect(groupRows()).toHaveLength(2));
 
-  await user.click(screen.getByRole("button", { name: /rename kids/i }));
-  let dialog = await screen.findByRole("dialog");
+  await openActions("Kids");
+  await user.click(screen.getByRole("button", { name: "Rename" }));
+  let dialog = await screen.findByRole("form");
   expect(within(dialog).getByLabelText(/^name$/i)).toHaveValue("Kids");
 
   await user.clear(within(dialog).getByLabelText(/^name$/i));
   await user.type(within(dialog).getByLabelText(/^name$/i), "Children");
   await user.click(within(dialog).getByRole("button", { name: /^save$/i }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
 
-  await user.click(screen.getByRole("button", { name: /rename office/i }));
-  dialog = await screen.findByRole("dialog");
+  await openActions("Office");
+  await user.click(screen.getByRole("button", { name: "Rename" }));
+  dialog = await screen.findByRole("form");
   expect(within(dialog).getByLabelText(/^name$/i)).toHaveValue("Office");
 });
 
@@ -264,7 +273,8 @@ test("a group with clients can't be deleted, and says to move them first", async
   renderWithProviders(<GroupsClientsTab />);
   await waitFor(() => expect(groupRows()).toHaveLength(1));
 
-  expect(screen.getByRole("button", { name: /delete kids/i })).toBeDisabled();
+  await openActions("Kids");
+  expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
   expect(screen.getByText(/move its 2 clients first/i)).toBeInTheDocument();
 });
 
@@ -276,7 +286,8 @@ test("a group with no clients still deletes, and the dialog says what goes with 
   renderWithProviders(<GroupsClientsTab />);
   await waitFor(() => expect(groupRows()).toHaveLength(1));
 
-  await user.click(screen.getByRole("button", { name: /delete kids/i }));
+  await openActions("Kids");
+  await user.click(screen.getByRole("button", { name: "Delete" }));
   const confirm = await screen.findByRole("alertdialog");
   expect(confirm).toHaveTextContent(/rules and list assignments/i);
   expect(confirm).not.toHaveTextContent(/fall back to the default group/i);
@@ -296,7 +307,8 @@ test("deleting a non-default group asks for confirmation, then DELETEs it", asyn
   renderWithProviders(<GroupsClientsTab />);
   await waitFor(() => expect(groupRows()).toHaveLength(1));
 
-  await user.click(screen.getByRole("button", { name: /delete kids/i }));
+  await openActions("Kids");
+  await user.click(screen.getByRole("button", { name: "Delete" }));
   const confirm = await screen.findByRole("alertdialog");
   await user.click(within(confirm).getByRole("button", { name: /^delete$/i }));
 
@@ -316,7 +328,8 @@ test("a 409 on group delete shows a friendly toast, not the raw error", async ()
   renderWithProviders(<GroupsClientsTab />);
   await waitFor(() => expect(groupRows()).toHaveLength(1));
 
-  await user.click(screen.getByRole("button", { name: /delete kids/i }));
+  await openActions("Kids");
+  await user.click(screen.getByRole("button", { name: "Delete" }));
   const confirm = await screen.findByRole("alertdialog");
   await user.click(within(confirm).getByRole("button", { name: /^delete$/i }));
 
@@ -344,10 +357,8 @@ test("toggling a list PUTs the whole assigned set, not just the one clicked", as
   renderWithProviders(<GroupsClientsTab />);
   await waitFor(() => expect(groupRows()).toHaveLength(1));
 
-  // fireEvent, not userEvent: base-ui's Menu re-closes on userEvent's full
-  // pointerdown→click sequence under jsdom (no geometry to hit-test).
-  fireEvent.click(await screen.findByRole("button", { name: /lists \(1\)/i }));
-  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "B" }));
+  fireEvent.click(await screen.findByRole("button", { name: /lists for default \(1\)/i }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "B" }));
 
   // Both ids, because A was already assigned and must survive adding B.
   await waitFor(() => expect(body).toEqual({ list_ids: [1, 2] }));
@@ -386,18 +397,13 @@ test("no list can be toggled while the post-write refetch is still in flight", a
 
   renderWithProviders(<GroupsClientsTab />);
 
-  // fireEvent, not userEvent: base-ui's Menu re-closes on userEvent's full
-  // pointerdown→click sequence under jsdom (no geometry to hit-test).
-  fireEvent.click(await screen.findByRole("button", { name: /lists \(1\)/i }));
-  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "A" }));
+  fireEvent.click(await screen.findByRole("button", { name: /lists for default \(1\)/i }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "A" }));
   await waitFor(() => expect(bodies).toEqual([{ list_ids: [2, 1] }]));
   await waitFor(() =>
-    expect(screen.getByRole("menuitemcheckbox", { name: "C" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    ),
+    expect(screen.getByRole("checkbox", { name: "C" })).toHaveAttribute("aria-disabled", "true"),
   );
-  fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "C" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "C" }));
   await new Promise((resolve) => setTimeout(resolve, 30));
   // Never [B, C] — A was written a moment ago and must not vanish again.
   expect(bodies.filter((b) => !b.list_ids.includes(1))).toEqual([]);
@@ -405,7 +411,7 @@ test("no list can be toggled while the post-write refetch is still in flight", a
   // And the control comes back once the read lands.
   releaseRefetch?.();
   await waitFor(() =>
-    expect(screen.getByRole("menuitemcheckbox", { name: "C" })).not.toHaveAttribute(
+    expect(screen.getByRole("checkbox", { name: "C" })).not.toHaveAttribute(
       "aria-disabled",
       "true",
     ),
@@ -476,7 +482,7 @@ test("selecting a group filters the client list, and Show all clears it", async 
   await waitFor(() => expect(clientRows()).toHaveLength(1));
   expect(screen.getByText("Tablet")).toBeInTheDocument();
 
-  await user.click(screen.getByRole("button", { name: /show all/i }));
+  await user.click(screen.getByRole("button", { name: /all clients/i }));
   await waitFor(() => expect(clientRows()).toHaveLength(2));
 });
 
@@ -496,9 +502,9 @@ test("adding a client posts /clients with the validated payload", async () => {
 
   await openAddClient(user);
   await user.type(screen.getByLabelText(/client name/i), "Laptop");
-  await user.type(screen.getByLabelText(/^matcher$/i), "192.168.1.10");
+  await user.type(screen.getByLabelText(/IP, CIDR or MAC address/i), "192.168.1.10");
   const row = document.querySelector<HTMLElement>('[data-slot="add-client-row"]')!;
-  await user.click(within(row).getByRole("button", { name: /^add$/i }));
+  await user.click(within(row).getByRole("button", { name: /^add client$/i }));
 
   await waitFor(() =>
     expect(body).toEqual({ name: "Laptop", matcher: "192.168.1.10", group_id: 1 }),
@@ -561,7 +567,7 @@ const REJECTED_MATCHERS = [
 /** The client row is behind its own button, like the group one. */
 async function openAddClient(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: /add client/i }));
-  return screen.findByLabelText(/^matcher$/i);
+  return screen.findByLabelText(/IP, CIDR or MAC address/i);
 }
 
 /** Opens the row, types the matcher and submits. */
@@ -569,7 +575,7 @@ async function submitMatcher(user: ReturnType<typeof userEvent.setup>, value: st
   const matcher = await openAddClient(user);
   await user.type(matcher, value);
   const row = document.querySelector<HTMLElement>('[data-slot="add-client-row"]')!;
-  await user.click(within(row).getByRole("button", { name: /^add$/i }));
+  await user.click(within(row).getByRole("button", { name: /^add client$/i }));
 }
 
 for (const c of ACCEPTED_MATCHERS) {
@@ -632,7 +638,8 @@ test("deleting a client asks for confirmation, then DELETEs /clients/{id}", asyn
   renderWithProviders(<GroupsClientsTab />);
   await waitFor(() => expect(clientRows()).toHaveLength(1));
 
-  await user.click(screen.getByRole("button", { name: /delete laptop/i }));
+  await openActions("Laptop");
+  await user.click(screen.getByRole("button", { name: "Delete" }));
   const confirm = await screen.findByRole("alertdialog");
   await user.click(within(confirm).getByRole("button", { name: /^delete$/i }));
 
@@ -746,25 +753,28 @@ test("a replica says who manages it and won't offer to add a group", async () =>
 
 // --- DHCP ------------------------------------------------------------------
 
-test("a mac matcher is posted in the one spelling the server stores", async () => {
-  const user = userEvent.setup();
-  let body: unknown;
-  mockAll({ groups: [group({ id: 1, name: "default" })] });
-  server.use(
-    http.post("/api/v1/clients", async ({ request }) => {
-      body = await request.json();
-      return HttpResponse.json({ id: 5 }, { status: 201 });
-    }),
-  );
+test.each(["mac:AA-BB-CC-DD-EE-FF", "aa:bb:cc:dd:ee:ff"])(
+  "MAC %s is posted in the spelling the server stores",
+  async (value) => {
+    const user = userEvent.setup();
+    let body: unknown;
+    mockAll({ groups: [group({ id: 1, name: "default" })] });
+    server.use(
+      http.post("/api/v1/clients", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({ id: 5 }, { status: 201 });
+      }),
+    );
 
-  renderWithProviders(<GroupsClientsTab />);
-  await waitFor(() => expect(groupRows()).toHaveLength(1));
-  await submitMatcher(user, "mac:AA-BB-CC-DD-EE-FF");
+    renderWithProviders(<GroupsClientsTab />);
+    await waitFor(() => expect(groupRows()).toHaveLength(1));
+    await submitMatcher(user, value);
 
-  await waitFor(() =>
-    expect(body).toEqual({ name: "", matcher: "mac:aa:bb:cc:dd:ee:ff", group_id: 1 }),
-  );
-});
+    await waitFor(() =>
+      expect(body).toEqual({ name: "", matcher: "mac:aa:bb:cc:dd:ee:ff", group_id: 1 }),
+    );
+  },
+);
 
 test("a client row carries the lease hostname beside its address", async () => {
   mockAll({
