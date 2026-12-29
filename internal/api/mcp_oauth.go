@@ -3,10 +3,12 @@ package api
 import (
 	"context"
 	"crypto/rand"
+	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"html/template"
 	"io"
+	"io/fs"
 	"maps"
 	"mime"
 	"net/http"
@@ -320,35 +322,45 @@ func (s *Server) authorizeAgent(w http.ResponseWriter, r *http.Request, c oidcCo
 	// Keep Origin on same-site form posts without leaking the query to the IdP.
 	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'")
 	w.Header().Set("X-Frame-Options", "DENY")
-	_ = consentPage.Execute(w, struct {
-		ID      string
-		Request agentRequest
-		Scopes  string
-	}{id, req, strings.Join(c.loginScopes(false), " ")})
+	_ = consentPage.Execute(w, consentView{
+		ID: id, Request: req, CanWrite: req.Scope == auth.MCPWrite,
+		Scopes: strings.Join(c.loginScopes(false), " "),
+		Assets: consentAssets(s.deps.Static),
+	})
 }
 
-var consentPage = template.Must(template.New("consent").Parse(`<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Connect to dnsaur</title>
-<style>
-:root{color-scheme:light dark;font:16px/1.5 system-ui}
-body{margin:9vh auto;padding:1.5rem;max-width:30rem;overflow-wrap:anywhere}
-code{display:block;padding:.7rem;border:1px solid #8886}
-button{font:inherit;padding:.6rem 1rem;cursor:pointer;border:1px solid #8888}
-button[value=allow]{background:#146440;color:white}
-</style>
-<main><strong>dnsaur / MCP</strong><h1>Connect an agent?</h1>
-<p><bdi>{{.Request.Name}}</bdi> requests <strong>{{.Request.Scope}}</strong> access for one hour. This app supplied its name. Only continue if you started this connection.</p>
-<ul><li>Read DNS records, filtering rules and server status.</li>
-{{if .Request.Logs}}<li>Read DNS history and client statistics when logging is enabled.</li>{{end}}
-{{if eq .Request.Scope "mcp:write"}}<li>Edit records and rules, and pause or resume blocking.</li>{{end}}</ul>
-<p>Client ID <code>{{.Request.Client}}</code></p>
-<p>Return address <code>{{.Request.Redirect}}</code></p>
-<p>SSO scopes <code>{{.Scopes}}</code></p>
-<form method="post" action="/oauth/authorize"><input type="hidden" name="request" value="{{.ID}}">
-<button name="decision" value="deny">Deny</button> <button name="decision" value="allow">Continue with SSO</button></form></main></html>`))
+//go:embed mcp_consent.html
+var consentHTML string
+
+var consentPage = template.Must(template.New("consent").Parse(consentHTML))
+
+type consentView struct {
+	ID       string
+	Request  agentRequest
+	CanWrite bool
+	Scopes   string
+	Assets   map[string]string
+}
+
+// Share the dashboard's logo and Vite-fingerprinted fonts. The form must also
+// work in backend-only builds, where the static filesystem is empty or absent.
+func consentAssets(static fs.FS) map[string]string {
+	if static == nil {
+		return nil
+	}
+	assets := make(map[string]string)
+	if _, err := fs.Stat(static, "favicon.svg"); err == nil {
+		assets["logo"] = "/favicon.svg"
+	}
+	paths, _ := fs.Glob(static, "assets/*-normal-*.woff2")
+	for _, path := range paths {
+		name, _, _ := strings.Cut(strings.TrimPrefix(path, "assets/"), "-normal-")
+		assets[name] = "/" + path
+	}
+	return assets
+}
 
 func (s *Server) approveAgent(w http.ResponseWriter, r *http.Request, c oidcConfig, cfg map[string]bool) {
 	form, ok := oauthForm(w, r)

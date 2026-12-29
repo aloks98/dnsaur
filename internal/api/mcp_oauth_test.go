@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
@@ -492,6 +493,68 @@ func TestMCPOAuthClientLimitAcrossSources(t *testing.T) {
 	}
 }
 
+func TestMCPOAuthConsentPermissions(t *testing.T) {
+	issuer := testIssuer(t)
+	for _, logs := range []bool{false, true} {
+		a := newAgentTest(t, func(d *Deps) {
+			d.OIDCEnv = oidcEnv(issuer)
+			d.MCPEnv["allow_oauth"] = true
+			d.MCPEnv["allow_logs"] = logs
+		})
+		h := a.Handler()
+		for _, scope := range []string{"mcp:read", "mcp:write"} {
+			q, _ := agentParams(t, h, scope)
+			w := doReq(t, h, "GET", agentOrigin+"/oauth/authorize?"+q.Encode(), "", nil)
+			parseAgentConsent(t, w)
+			body := w.Body.String()
+			for fragment, want := range map[string]bool{
+				"What it can read":                        true,
+				"read-only access":                        scope == "mcp:read",
+				"read and write access":                   scope == "mcp:write",
+				"What it can change":                      scope == "mcp:write",
+				"Pause or resume blocking":                scope == "mcp:write",
+				"DNS history and client activity":         logs,
+				"<code>" + q.Get("client_id") + "</code>": true,
+				"<code>" + scope + "</code>":              true,
+				`name="decision" value="deny"`:            true,
+				`name="decision" value="allow"`:           true,
+				"<script":                                 false,
+				"<img":                                    false,
+			} {
+				if strings.Contains(body, fragment) != want {
+					t.Errorf("scope=%s logs=%t: expected %q visible=%t", scope, logs, fragment, want)
+				}
+			}
+		}
+	}
+}
+
+func TestMCPOAuthConsentAssetsAndEscaping(t *testing.T) {
+	static := fstest.MapFS{
+		"favicon.svg": {},
+		"assets/space-grotesk-latin-700-normal-example.woff2": {},
+		"assets/ibm-plex-mono-latin-400-normal-example.woff2": {},
+	}
+	var html strings.Builder
+	err := consentPage.Execute(&html, consentView{
+		Request: agentRequest{Name: "Example & <team>", Scope: "mcp:read"},
+		Assets:  consentAssets(static),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"<bdi>Example &amp; &lt;team&gt;</bdi>",
+		`src="/favicon.svg"`,
+		`url("/assets/space-grotesk-latin-700-normal-example.woff2")`,
+		`url("/assets/ibm-plex-mono-latin-400-normal-example.woff2")`,
+	} {
+		if !strings.Contains(html.String(), want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}
+
 func TestMCPOAuthConsentMatchesProviderScopes(t *testing.T) {
 	issuer := testIssuer(t)
 	for _, extra := range []string{"", "groups", "profile groups"} {
@@ -506,7 +569,7 @@ func TestMCPOAuthConsentMatchesProviderScopes(t *testing.T) {
 			path := agentOrigin + "/oauth/authorize?" + q.Encode()
 			want := strings.TrimSpace("openid " + extra)
 			w := doReq(t, h, "GET", path, "", nil)
-			if !strings.Contains(w.Body.String(), "SSO scopes <code>"+want+"</code>") {
+			if !strings.Contains(w.Body.String(), "<dt>SSO scopes</dt><dd><code>"+want+"</code>") {
 				t.Errorf("consent did not show %q", want)
 			}
 			form, cookie := parseAgentConsent(t, w)
