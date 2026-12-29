@@ -18,7 +18,7 @@ async function firstRow(): Promise<HTMLElement> {
 
 async function renderClasses() {
   const result = renderWithProviders(<DHCPClasses />, { route: "/dhcp/classes" });
-  await screen.findByText("Classes");
+  await screen.findByRole("button", { name: /new class/i });
   return result;
 }
 
@@ -100,20 +100,16 @@ test("a class row shows its matchers, what it sets and how many pools name it", 
   await waitFor(() => expect(classRows()).toHaveLength(2));
   const [iot, pxe] = classRows();
   expect(within(iot).getByText("iot")).toBeInTheDocument();
-  const matchers = within(iot).getByText("mac:a4:cf:12, vendor:espressif");
-  expect(within(iot).getByText("+2")).toBeInTheDocument();
-  expect(matchers.parentElement).toHaveAttribute(
-    "title",
-    "mac:a4:cf:12, vendor:espressif, mac:84:f3:eb, mac:3c:2a:f4",
-  );
+  for (const value of ["a4:cf:12", "espressif", "84:f3:eb", "3c:2a:f4"])
+    expect(within(iot).getByText(value)).toBeInTheDocument();
   expect(within(iot).getByText("DNS 192.168.151.2 · suffix iot.lan")).toBeInTheDocument();
   expect(within(iot).getByText("3 pools")).toBeInTheDocument();
 
-  expect(within(pxe).getByText("inherits scope")).toHaveClass("text-muted-foreground");
-  expect(within(pxe).getByText("0 pools")).toHaveClass("text-muted-foreground");
+  expect(within(pxe).getByText("Inherit from scope")).toBeInTheDocument();
+  expect(within(pxe).getByText("0 pools")).toBeInTheDocument();
 });
 
-test("the POOLS column shows a dash, not 0 pools, while the scopes have not loaded", async () => {
+test("pool usage stays unknown when scopes fail to load", async () => {
   server.use(...dhcpHandlers({ classes: [dhcpClass()] }));
   // A later use() wins over the handlers above.
   server.use(
@@ -122,7 +118,7 @@ test("the POOLS column shows a dash, not 0 pools, while the scopes have not load
   await renderClasses();
 
   const row = await firstRow();
-  expect(within(row).getByText("—")).toHaveClass("text-muted-foreground");
+  expect(within(row).getByText("Unknown")).toBeInTheDocument();
   expect(within(row).queryByText(/pools?$/)).not.toBeInTheDocument();
 });
 
@@ -131,12 +127,7 @@ test("no classes says so and offers the first one", async () => {
   await renderClasses();
 
   expect(await screen.findByText("No classes yet")).toBeInTheDocument();
-  expect(
-    screen.getByText(
-      "A class matches clients by vendor or MAC prefix and gives them their own options.",
-    ),
-  ).toBeInTheDocument();
-  expect(screen.getAllByRole("button", { name: /new class/i })).toHaveLength(2);
+  expect(screen.getByRole("button", { name: /new class/i })).toBeEnabled();
 });
 
 test("a bad mac prefix is refused on its row, and Save posts kind:value strings", async () => {
@@ -151,14 +142,14 @@ test("a bad mac prefix is refused on its row, and Save posts kind:value strings"
   await renderClasses();
 
   await userEvent.click((await screen.findAllByRole("button", { name: /new class/i }))[0]);
-  const dialog = await screen.findByRole("dialog");
-  expect(within(dialog).getByText("New class")).toBeInTheDocument();
+  const dialog = await screen.findByRole("form");
+  expect(within(dialog).getByRole("heading", { level: 1 })).toBeInTheDocument();
   expect(within(dialog).getByRole("tab", { name: "Matchers" })).toHaveAttribute(
     "aria-selected",
     "true",
   );
 
-  await userEvent.type(within(dialog).getByLabelText("Name"), "iot");
+  await userEvent.type(within(dialog).getByLabelText("Class name"), "iot");
   const value1 = within(dialog).getByLabelText("Matcher 1 value");
   expect(value1).toHaveAttribute("placeholder", "PXEClient:Arch:00007");
   await userEvent.type(value1, "espressif");
@@ -179,19 +170,19 @@ test("a bad mac prefix is refused on its row, and Save posts kind:value strings"
     alert.id,
   );
   expect(value1).not.toHaveAttribute("aria-describedby");
-  expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+  expect(within(dialog).getByRole("button", { name: "Save class" })).toBeDisabled();
 
   await userEvent.type(value2, "B");
   expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
 
   await userEvent.click(within(dialog).getByRole("tab", { name: "Client options" }));
   const dns = await within(dialog).findByLabelText("DNS servers");
-  expect(dns).toHaveAttribute("placeholder", "inherit");
-  expect(within(dialog).getByLabelText("NTP servers")).toHaveAttribute("placeholder", "inherit");
+  expect(dns).toHaveAttribute("placeholder", "Inherit");
+  expect(within(dialog).getByLabelText("NTP servers")).toHaveAttribute("placeholder", "Inherit");
   expect(within(dialog).queryByRole("switch")).not.toBeInTheDocument();
   await userEvent.type(dns, "192.168.151.2");
 
-  await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save class" }));
   await waitFor(() => expect(body).toBeDefined());
   expect(body).toEqual({
     name: "iot",
@@ -213,9 +204,9 @@ test("a class needs a matcher", async () => {
   await renderClasses();
 
   await userEvent.click((await screen.findAllByRole("button", { name: /new class/i }))[0]);
-  const dialog = await screen.findByRole("dialog");
-  await userEvent.type(within(dialog).getByLabelText("Name"), "iot");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  const dialog = await screen.findByRole("form");
+  await userEvent.type(within(dialog).getByLabelText("Class name"), "iot");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save class" }));
   expect(await within(dialog).findByText("Add a matcher")).toBeInTheDocument();
 });
 
@@ -239,9 +230,9 @@ test("Edit prefills the class, splits its matchers, and a refusal lands on its r
 
   const row = await firstRow();
   await userEvent.click(within(row).getByRole("button", { name: "Edit" }));
-  const dialog = await screen.findByRole("dialog");
-  expect(within(dialog).getByText("Edit class · iot")).toBeInTheDocument();
-  expect(within(dialog).getByLabelText("Name")).toHaveValue("iot");
+  const dialog = await screen.findByRole("form");
+  expect(within(dialog).getByText("Edit class")).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Class name")).toHaveValue("iot");
   expect(within(dialog).getByLabelText("Matcher 1 kind")).toHaveValue("vendor");
   expect(within(dialog).getByLabelText("Matcher 1 value")).toHaveValue("PXEClient:Arch:00007");
   expect(within(dialog).getByLabelText("Matcher 2 kind")).toHaveValue("mac");
@@ -251,7 +242,7 @@ test("Edit prefills the class, splits its matchers, and a refusal lands on its r
   await userEvent.type(within(dialog).getByLabelText("Matcher 1 value"), "it's");
   await userEvent.click(within(dialog).getByRole("tab", { name: "Client options" }));
   expect(await within(dialog).findByLabelText("DNS suffix")).toHaveValue("iot.lan");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save class" }));
 
   await waitFor(() => expect(body).toBeDefined());
   expect(body).toMatchObject({ name: "iot", matchers: ["vendor:it's", "mac:a4:cf:12"] });
@@ -270,7 +261,8 @@ test("Delete of a class pools name says where, and refuses", async () => {
   await renderClasses();
 
   const row = await firstRow();
-  await userEvent.click(within(row).getByRole("button", { name: "Delete" }));
+  await userEvent.click(within(row).getByRole("button", { name: /Actions for/ }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
   const dialog = await screen.findByRole("alertdialog");
   expect(within(dialog).getByText("Delete class · iot")).toBeInTheDocument();
   expect(
@@ -296,7 +288,8 @@ test("Delete of an unused class confirms, and the server's 409 is the backstop",
   await renderClasses();
 
   const row = await firstRow();
-  await userEvent.click(within(row).getByRole("button", { name: "Delete" }));
+  await userEvent.click(within(row).getByRole("button", { name: /Actions for/ }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
   const dialog = await screen.findByRole("alertdialog");
   expect(within(dialog).getByText("Delete this class?")).toBeInTheDocument();
   await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
@@ -315,6 +308,26 @@ test("a replica states whose configuration this is and offers no write", async (
   expect(await screen.findByText("Managed by the main")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /new class/i })).toBeDisabled();
   const row = await firstRow();
-  expect(within(row).getByRole("button", { name: "Edit" })).toBeDisabled();
-  expect(within(row).getByRole("button", { name: "Delete" })).toBeDisabled();
+  expect(within(row).queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+  expect(within(row).getByRole("button", { name: "View" })).toBeEnabled();
+  expect(within(row).queryByRole("button", { name: /Actions for/ })).not.toBeInTheDocument();
+});
+
+test("searching by prefix and closing a class editor restores the filtered list", async () => {
+  server.use(
+    ...dhcpHandlers({
+      classes: [
+        dhcpClass({ name: "iot", matchers: ["mac:11:22:33"] }),
+        dhcpClass({ id: 2, name: "printers", matchers: ["vendor:JetDirect"] }),
+      ],
+    }),
+  );
+  await renderClasses();
+  await userEvent.type(screen.getByRole("searchbox"), "jetdirect");
+  expect(await screen.findByText("printers")).toBeVisible();
+  expect(classRows()).toHaveLength(1);
+  await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Back" }));
+  expect(await screen.findByRole("searchbox")).toHaveValue("jetdirect");
+  expect(classRows()).toHaveLength(1);
 });

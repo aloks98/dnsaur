@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { server } from "../../test/msw-server";
-import { dhcpHandlers, dhcpLease, dhcpScope } from "../../test/msw-handlers";
+import { dhcpHandlers, dhcpLease, dhcpScope, dhcpStatus } from "../../test/msw-handlers";
 import { renderWithProviders } from "../../test/render";
 import { DHCPLeases, expiresIn } from "./leases";
 
@@ -25,7 +25,7 @@ test("expires in counts down, and a reservation nothing has leased has no countd
   expect(expiresIn(now + 48 * 60_000, now)).toBe("48m");
   // expires_at 0 is the one field that tells a pinned address nothing has
   // asked for from a live lease.
-  expect(expiresIn(0, now)).toBe("—");
+  expect(expiresIn(0, now)).toBe("No lease");
 });
 
 test("a lease row carries the address, the device's own name and its scope", async () => {
@@ -46,14 +46,14 @@ test("a lease row carries the address, the device's own name and its scope", asy
   expect(within(first).getByText("a4:83:e7:12:9f:c0")).toBeInTheDocument();
   expect(within(first).getByText("alok-mbp")).toBeInTheDocument();
   expect(within(first).getByText("Main LAN")).toBeInTheDocument();
-  expect(within(first).getByText("reserved")).toBeInTheDocument();
+  expect(within(first).getByText("Reserved")).toBeInTheDocument();
 
   // A device that offered no name at all says so rather than leaving the
   // column blank, which would read as a rendering fault.
-  expect(within(leaseRows()[1]).getByText("no hostname")).toBeInTheDocument();
+  expect(within(leaseRows()[1]).getByText("No hostname")).toBeInTheDocument();
   expect(within(leaseRows()[1]).queryByText("reserved")).not.toBeInTheDocument();
 
-  expect(screen.getByText("2 leases · 1 reserved")).toBeInTheDocument();
+  expect(leaseRows()).toHaveLength(2);
 });
 
 test("an empty table says so", async () => {
@@ -61,7 +61,7 @@ test("an empty table says so", async () => {
   renderLeases();
 
   expect(await screen.findByText("No leases yet")).toBeInTheDocument();
-  expect(screen.getByText("0 leases")).toBeInTheDocument();
+  expect(leaseRows()).toHaveLength(0);
 });
 
 // The lease table is the engine's, not this page's: rows appear because a device
@@ -116,7 +116,10 @@ test("Release hands the address back and the row goes, and Reserve pins it", asy
   await userEvent.click(within(leaseRows()[0]).getByRole("button", { name: "Reserve" }));
   await waitFor(() => expect(reserved).toEqual(["192.168.150.104"]));
 
-  await userEvent.click(within(leaseRows()[0]).getByRole("button", { name: "Release" }));
+  await userEvent.click(within(leaseRows()[0]).getByRole("button", { name: /Lease details/ }));
+  await userEvent.click(await screen.findByRole("button", { name: "Release lease…" }));
+  expect(released).toHaveLength(0);
+  await userEvent.click(await screen.findByRole("button", { name: "Release lease" }));
   await waitFor(() => expect(released).toEqual(["192.168.150.104"]));
   await waitFor(() => expect(leaseRows()).toHaveLength(0));
 });
@@ -135,7 +138,8 @@ test("a replica cannot reserve, and can still release", async () => {
   expect(within(row).getByRole("button", { name: "Reserve" })).toBeDisabled();
   // A lease belongs to the engine rather than to the configuration, and
   // Kea's HA propagates the release — so this one stays live.
-  expect(within(row).getByRole("button", { name: "Release" })).toBeEnabled();
+  await userEvent.click(within(row).getByRole("button", { name: /Lease details/ }));
+  expect(await screen.findByRole("button", { name: "Release lease…" })).toBeEnabled();
   expect(screen.getByText("Managed by the main")).toBeInTheDocument();
 });
 
@@ -150,8 +154,12 @@ test("a reservation nothing has leased cannot be released", async () => {
 
   await waitFor(() => expect(leaseRows()).toHaveLength(1));
   const row = leaseRows()[0];
-  expect(within(row).getByRole("button", { name: "Release" })).toBeDisabled();
-  expect(within(row).getByRole("button", { name: "Reserve" })).toBeDisabled();
+  expect(row).toHaveTextContent("No lease");
+  await userEvent.click(within(row).getByRole("button", { name: /Lease details/ }));
+  const details = await screen.findByRole("dialog");
+  expect(
+    within(details).queryByRole("button", { name: /Release|Reserve/ }),
+  ).not.toBeInTheDocument();
 });
 
 test("a lease under a scope that has been deleted says so, and cannot be reserved", async () => {
@@ -166,7 +174,32 @@ test("a lease under a scope that has been deleted says so, and cannot be reserve
   await waitFor(() => expect(leaseRows()).toHaveLength(1));
   const row = leaseRows()[0];
   // A lease the engine still holds for a subnet dnsaur no longer configures.
-  expect(within(row).getByText("deleted scope")).toBeInTheDocument();
+  expect(within(row).getByText("Deleted scope")).toBeInTheDocument();
   expect(within(row).getByRole("button", { name: "Reserve" })).toBeDisabled();
-  expect(within(row).getByRole("button", { name: "Release" })).toBeEnabled();
+  await userEvent.click(within(row).getByRole("button", { name: /Lease details/ }));
+  expect(await screen.findByRole("button", { name: "Release lease…" })).toBeEnabled();
+});
+
+test("a device change during release confirmation removes the action", async () => {
+  server.use(...dhcpHandlers());
+  const { queryClient } = renderLeases();
+  await userEvent.click(await screen.findByRole("button", { name: /Lease details/ }));
+  await userEvent.click(await screen.findByRole("button", { name: "Release lease…" }));
+  expect(await screen.findByRole("button", { name: "Release lease" })).toBeEnabled();
+  act(() => {
+    queryClient.setQueryData(["dhcp", "leases"], [dhcpLease({ mac: "02:00:00:00:00:11" })]);
+  });
+  expect(await screen.findByText("Lease changed")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Release lease/ })).not.toBeInTheDocument();
+});
+
+test("an unreachable engine retains the last leases and marks their age", async () => {
+  server.use(
+    ...dhcpHandlers({ status: dhcpStatus({ engine: "unreachable", table_age_seconds: 900 }) }),
+  );
+  renderLeases();
+  expect(await screen.findByText("Kea is unreachable")).toBeVisible();
+  expect(screen.getByText("Showing leases from 15m ago")).toBeVisible();
+  expect(await screen.findByText("alok-mbp")).toBeVisible();
+  expect(screen.queryByText(/^Updated /)).not.toBeInTheDocument();
 });

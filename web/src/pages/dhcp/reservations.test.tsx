@@ -62,10 +62,10 @@ test("the create form posts the scope and a canonical MAC", async () => {
 
   await userEvent.click(await screen.findByRole("button", { name: /new reservation/i }));
   await userEvent.selectOptions(screen.getByLabelText("Scope"), "2");
-  await userEvent.type(screen.getByLabelText("Address"), "192.168.151.20");
-  await userEvent.type(screen.getByLabelText("MAC"), "14-7D-DA-C3-50-2E");
-  await userEvent.type(screen.getByLabelText("Hostname"), "office-printer");
-  await userEvent.click(screen.getByRole("button", { name: "Add" }));
+  await userEvent.type(screen.getByLabelText("IP address"), "192.168.151.20");
+  await userEvent.type(screen.getByLabelText("MAC address"), "14-7D-DA-C3-50-2E");
+  await userEvent.type(screen.getByLabelText("Hostname (optional)"), "office-printer");
+  await userEvent.click(screen.getByRole("button", { name: "Save reservation" }));
 
   await waitFor(() => expect(body).toBeDefined());
   expect(body).toEqual({
@@ -82,9 +82,9 @@ test("a MAC that is not one is refused before the round trip", async () => {
   renderReservations();
 
   await userEvent.click(await screen.findByRole("button", { name: /new reservation/i }));
-  await userEvent.type(screen.getByLabelText("Address"), "192.168.150.50");
-  await userEvent.type(screen.getByLabelText("MAC"), "not-a-mac");
-  await userEvent.click(screen.getByRole("button", { name: "Add" }));
+  await userEvent.type(screen.getByLabelText("IP address"), "192.168.150.50");
+  await userEvent.type(screen.getByLabelText("MAC address"), "not-a-mac");
+  await userEvent.click(screen.getByRole("button", { name: "Save reservation" }));
 
   expect(
     await screen.findByText("Enter a hardware address, e.g. aa:bb:cc:dd:ee:ff"),
@@ -108,8 +108,8 @@ test("editing patches the row without its scope, which is fixed once created", a
   await userEvent.click(within(reservationRows()[0]).getByRole("button", { name: "Edit" }));
 
   expect(screen.queryByLabelText("Scope")).not.toBeInTheDocument();
-  await userEvent.type(screen.getByLabelText("Comment"), "dnsaur replica");
-  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await userEvent.type(screen.getByLabelText("Comment (optional)"), "dnsaur replica");
+  await userEvent.click(screen.getByRole("button", { name: "Save reservation" }));
 
   await waitFor(() => expect(body).toBeDefined());
   expect(patched).toBe("1");
@@ -133,7 +133,8 @@ test("Delete asks first, then deletes", async () => {
   renderReservations();
 
   await waitFor(() => expect(reservationRows()).toHaveLength(1));
-  await userEvent.click(within(reservationRows()[0]).getByRole("button", { name: "Delete" }));
+  await userEvent.click(within(reservationRows()[0]).getByRole("button", { name: /Actions for/ }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
   await userEvent.click(
     within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete" }),
   );
@@ -169,15 +170,11 @@ test("a filter that hides every row says so, and offers the way back", async () 
   server.use(...dhcpHandlers({ scopes: TWO_SCOPES }));
   renderReservations("/dhcp/reservations?scope=2");
 
-  expect(await screen.findByText("No reservations in this scope")).toBeInTheDocument();
+  expect(await screen.findByText("No matching reservations")).toBeInTheDocument();
   expect(screen.queryByText("No reservations yet")).not.toBeInTheDocument();
-  // The header counts what is on screen and says which set that is; the
-  // chrome cell above keeps the total.
-  expect(screen.getByText("0 in this scope")).toBeInTheDocument();
-
-  await userEvent.click(screen.getByRole("button", { name: "All scopes" }));
+  await userEvent.selectOptions(screen.getByLabelText("Filter by scope"), "0");
   await waitFor(() => expect(reservationRows()).toHaveLength(1));
-  expect(screen.getByText("1 reservation")).toBeInTheDocument();
+  expect(screen.getByLabelText("Filter by scope")).toHaveValue("0");
 });
 
 test("an unknown ?scope= shows everything rather than an empty table", async () => {
@@ -200,8 +197,9 @@ test("a replica states whose configuration this is and offers no write", async (
   expect(screen.getByRole("button", { name: /new reservation/i })).toBeDisabled();
   await waitFor(() => expect(reservationRows()).toHaveLength(1));
   const row = reservationRows()[0];
-  expect(within(row).getByRole("button", { name: "Edit" })).toBeDisabled();
-  expect(within(row).getByRole("button", { name: "Delete" })).toBeDisabled();
+  expect(within(row).queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+  expect(within(row).getByRole("button", { name: "View" })).toBeEnabled();
+  expect(within(row).queryByRole("button", { name: /Actions for/ })).not.toBeInTheDocument();
   // The filter is a read and stays live.
   expect(screen.getByLabelText("Filter by scope")).toBeEnabled();
 });

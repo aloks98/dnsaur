@@ -5,15 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { useLocation, useNavigationType } from "react-router";
 import { server } from "../test/msw-server";
-import {
-  blockingHandler,
-  dhcpClass,
-  dhcpHandlers,
-  dhcpReservation,
-  dhcpScope,
-  dhcpStatus,
-  replicaHandlers,
-} from "../test/msw-handlers";
+import { blockingHandler, dhcpHandlers, replicaHandlers } from "../test/msw-handlers";
 import { renderWithProviders } from "../test/render";
 import {
   resetLiveTailReport,
@@ -643,60 +635,12 @@ test("the DHCP section appears once the box has one, with its four screens", asy
   );
 });
 
-test("each DHCP screen gets its own readout, and no other screen pays for them", async () => {
-  server.use(
-    ...dhcpHandlers({
-      scopes: [dhcpScope(), dhcpScope({ id: 2, name: "Office" })],
-      status: dhcpStatus({
-        scopes: [
-          { id: 1, pool_size: 100, leased: 61 },
-          { id: 2, pool_size: 356, leased: 0 },
-        ],
-      }),
-    }),
-  );
-  const scopes = renderTopNav({ route: "/dhcp" });
-  expect(await screen.findByText("2 scopes · 61 leased of 456")).toBeInTheDocument();
-  scopes.unmount();
-
-  server.use(
-    ...dhcpHandlers(),
-    http.get("/api/v1/settings", () => HttpResponse.json({ "dhcp.lease_poll_seconds": "4" })),
-  );
-  const leases = renderTopNav({ route: "/dhcp/leases" });
-  // The interval is the setting's, so a box polling every four seconds says
-  // four rather than the default.
-  expect(await screen.findByText("LIVE · every 4 s")).toBeInTheDocument();
-  leases.unmount();
-
-  server.use(
-    ...dhcpHandlers({
-      reservations: [
-        dhcpReservation(),
-        dhcpReservation({ id: 2, scope_id: 2, ip: "192.168.151.20" }),
-        dhcpReservation({ id: 3, scope_id: 2, ip: "192.168.151.21" }),
-      ],
-    }),
-  );
-  const reservations = renderTopNav({ route: "/dhcp/reservations" });
-  expect(await screen.findByText("3 reservations · 2 scopes")).toBeInTheDocument();
-  reservations.unmount();
-
-  server.use(...dhcpHandlers({ classes: [dhcpClass(), dhcpClass({ id: 2, name: "pxe" })] }));
-  const classes = renderTopNav({ route: "/dhcp/classes" });
-  expect(await screen.findByText("2 classes")).toBeInTheDocument();
-  classes.unmount();
-
-  server.use(...dhcpHandlers({ classes: [] }));
-  const none = renderTopNav({ route: "/dhcp/classes" });
-  expect(await screen.findByText("0 classes")).toBeInTheDocument();
-  none.unmount();
-
+test("dedicated DHCP editors keep the primary menu without a second row of tabs", async () => {
   server.use(...dhcpHandlers());
-  renderTopNav({ route: "/settings" });
-  await waitFor(() => expect(screen.getByRole("button", { name: "DHCP" })).toBeEnabled());
-  expect(screen.queryByRole("status", { name: "Scopes" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("status", { name: "Lease table" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("status", { name: "Reservations" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("status", { name: "Classes" })).not.toBeInTheDocument();
+  for (const route of ["/dhcp?edit=1", "/dhcp/classes?edit=new"]) {
+    const view = renderTopNav({ route });
+    expect(await screen.findByRole("button", { name: "DHCP" })).toBeEnabled();
+    expect(screen.queryByRole("navigation", { name: "DHCP" })).toBeNull();
+    view.unmount();
+  }
 });

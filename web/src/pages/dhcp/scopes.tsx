@@ -1,6 +1,6 @@
 import { Fragment, useId, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { Plus, TriangleAlert } from "lucide-react";
+import { ArrowRight, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import {
   useFieldArray,
@@ -13,33 +13,14 @@ import {
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
   Button,
   cn,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   Form,
-  FormControl,
   FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
   Input,
   NativeSelect,
   NativeSelectOption,
-  Skeleton,
   Switch,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
 } from "@e412/rnui-react";
 import { ApiError } from "../../api/client";
 import type { DHCPClass, DHCPScope, DHCPStatus } from "../../api/types";
@@ -54,93 +35,117 @@ import {
   useUpdateScope,
   type ScopeInput,
 } from "../../hooks/use-dhcp";
-import { useSharedReadOnly } from "../../hooks/use-sync";
-import { ManagedNotice } from "../../components/managed-notice";
+import { useManagedBy, useSharedReadOnly } from "../../hooks/use-sync";
 import { StaleDataAlert } from "../../components/stale-data-alert";
 import { ConfirmDeleteDialog } from "../dialogs";
 import { requiredText } from "../../lib/schemas";
 import { DHCP_RESERVATIONS_PATH } from "../../lib/nav";
 import { parseIPv4 } from "../../lib/acl";
+import { PHONE, useMediaQuery } from "../../hooks/use-media-query";
+import {
+  clientOptionsShape,
+  clientOptionsToForm,
+  clientOptionsToInput,
+  ClientOptionSections,
+  halfFilled,
+  isBlankRow,
+  type ClientOptionFields,
+} from "./client-options";
+import {
+  Field,
+  MiniTable,
+  useRowErrorIds,
+  Editor,
+  Section,
+  EditorUnavailable,
+  useEditorExit,
+  useEditorRoute,
+} from "./editor";
+import { action, address, columns, row, ListBody, ListHeader, PhoneRow, RowActions } from "./ui";
 
-/** The board's nine columns, shared by the head and every row so the two
- * cannot drift. */
-const GRID =
-  "grid grid-cols-[1fr_150px_230px_90px_128px_130px_130px_66px_104px] items-center gap-3.5 px-4";
-
-// --- engine status line ----------------------------------------------------
-
-/** The dot's colour and the line's, per state. */
-type EngineTone = "quiet" | "bad";
-
-interface EngineLine {
-  text: string;
-  tone: EngineTone;
-  /** The rejected state, and the only one with an action. */
-  rejected: boolean;
-}
-
-/** The status line above the table, as its exact words. */
-export function engineLine(status: DHCPStatus | undefined, isReplica: boolean): EngineLine | null {
+/** A replica outside an HA pair runs its own Kea instance, but the network may still have a pair. */
+export function engineLine(status: DHCPStatus | undefined, isReplica: boolean) {
   if (!status?.enabled) return null;
-  if (status.engine === "unreachable") {
-    return { text: "Engine unreachable", tone: "bad", rejected: false };
-  }
-  if (status.engine === "config rejected") {
-    return { text: `Config rejected: ${status.message ?? ""}`, tone: "bad", rejected: true };
-  }
-  const version = status.engine_version ?? "";
-  if (status.ha) {
-    const peer = status.ha.peer ?? "";
+  if (status.engine === "unreachable" || status.engine === "config rejected") {
+    const rejected = status.engine === "config rejected";
     return {
-      text: `Engine ${version} · ${status.ha.mode}${peer === "" ? "" : ` with ${peer}`} · ${status.ha.local_state}`,
-      tone: "quiet",
-      rejected: false,
+      title: rejected ? "Kea rejected the configuration" : "Kea is unreachable",
+      detail: status.message,
+      rejected,
+      warning: true,
     };
   }
-  // No HA block and this box follows a main: the main did not choose it as
-  // the standby, so it is running plain Kea beside a pair it is not in.
-  // "single" would be true of the engine and wrong about the network.
-  if (isReplica) return { text: "DHCP: not in the HA pair", tone: "quiet", rejected: false };
-  return { text: `Engine ${version} · single`, tone: "quiet", rejected: false };
+  const ha = status.ha;
+  const title = ["Kea", status.engine_version, status.engine === "ok" ? "online" : "status unknown"]
+    .filter(Boolean)
+    .join(" ");
+  const detail = ha
+    ? ha.mode + (ha.peer ? " with " + ha.peer : "") + " · " + ha.local_state
+    : isReplica
+      ? "Outside the HA pair"
+      : "Standalone";
+  return { title, detail, rejected: false, warning: status.engine !== "ok" };
 }
 
-function EngineStatusLine({ line, canApply }: { line: EngineLine; canApply: boolean }) {
+function EngineStatusLine({
+  status,
+  scopes,
+  managed,
+  onEdit,
+}: {
+  status?: DHCPStatus;
+  scopes: DHCPScope[];
+  managed: boolean;
+  onEdit: (id: number) => void;
+}) {
   const apply = useApplyDHCP();
-
-  return (
-    <div className="flex min-h-9 shrink-0 items-center gap-2.5 border-b border-border bg-card px-4 py-2">
-      <span className="font-mono text-[9.5px] font-semibold tracking-[0.14em] whitespace-nowrap text-muted-foreground uppercase">
-        Engine
-      </span>
-      <span
-        aria-hidden="true"
-        className={cn("size-[7px] shrink-0", line.tone === "bad" ? "bg-destructive" : "bg-primary")}
-      />
-      <output
-        className={cn(
-          "font-mono text-[11.5px] leading-snug",
-          line.tone === "bad" ? "text-destructive" : "text-muted-foreground",
-        )}
-      >
-        {line.text}
+  const replica = !!useManagedBy();
+  const line = engineLine(status, replica);
+  if (!line || !status) return null;
+  if (!line.warning)
+    return (
+      <output className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+        <span className="flex items-center gap-2 font-medium">
+          <span className="size-2 bg-success" />
+          {line.title}
+        </span>
+        <span className="text-muted-foreground">{line.detail}</span>
       </output>
-      {/* Nothing retries a refused configuration on a timer, so this is the only way
-          back — and it is offered exactly where the refusal is quoted. */}
+    );
+  const subnets = status.message?.match(/(?:\d{1,3}\.){3}\d{1,3}\/\d{1,2}\b/g);
+  const matches = scopes.filter((s) => subnets?.includes(s.cidr));
+  return (
+    <div
+      role="alert"
+      className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2 text-sm max-sm:justify-between"
+    >
+      <div className="flex min-w-0 items-start gap-2 wrap-anywhere">
+        <TriangleAlert size={18} className="shrink-0 text-warning" />
+        <div>
+          <p className="font-semibold text-destructive-foreground">{line.title}</p>
+          <p>{line.detail}</p>
+        </div>
+      </div>
       {line.rejected && (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={!canApply || apply.isPending}
-          onClick={() =>
-            apply.mutate(undefined, {
-              onError: (err) =>
-                toast.error(err instanceof ApiError ? err.message : "Couldn't apply"),
-            })
-          }
-        >
-          {apply.isPending ? "Applying…" : "Apply again"}
-        </Button>
+        <>
+          {matches.length === 1 && !managed && (
+            <button className={action} onClick={() => onEdit(matches[0].id)}>
+              Review {matches[0].name} <ArrowRight size={16} />
+            </button>
+          )}
+          <Button
+            variant="outline"
+            disabled={managed || apply.isPending}
+            onClick={() =>
+              apply.mutate(undefined, {
+                onError: (err) =>
+                  toast.error(err instanceof ApiError ? err.message : "Couldn't apply"),
+              })
+            }
+          >
+            {apply.isPending ? "Applying…" : "Apply again"}
+          </Button>
+        </>
       )}
     </div>
   );
@@ -164,17 +169,6 @@ interface ScopeFormValues extends ClientOptionFields {
    * opposite — see the control's comment. */
   match_client_id: boolean;
   reservations_only: boolean;
-}
-
-/** The Client options fields a scope and a class share, as form strings. */
-export interface ClientOptionFields {
-  domain_search: string;
-  ntp_servers: string;
-  static_routes: { destination: string; router: string }[];
-  options: { code: string; hex: string }[];
-  next_server: string;
-  server_hostname: string;
-  boot_file: string;
 }
 
 /** One row of the Pools table. `class_id` is the select's value: "0" is
@@ -226,7 +220,24 @@ export function poolRowErrors(
       for (let j = 0; j < i; j++) {
         const other = ranges[j];
         if (other && mine[0] <= other[1] && other[0] <= mine[1]) {
-          return `Overlaps ${rows[j].start.trim()} – ${rows[j].end.trim()}`;
+          const next = other[1] + 1;
+          if (
+            mine[0] >= other[0] &&
+            next <= mine[1] &&
+            !ranges.slice(0, i).some((range) => range && range[0] <= next && range[1] >= next)
+          ) {
+            const address = [24, 16, 8, 0].map((shift) => (next >>> shift) & 255).join(".");
+            return "Overlaps pool " + (j + 1) + ". Start at " + address + " or later.";
+          }
+          return (
+            "Overlaps pool " +
+            (j + 1) +
+            " (" +
+            rows[j].start.trim() +
+            " – " +
+            rows[j].end.trim() +
+            ")."
+          );
         }
       }
     }
@@ -237,48 +248,6 @@ export function poolRowErrors(
     return undefined;
   });
 }
-
-/** A mini-table row nobody has filled in at all. */
-function isBlankRow(a: string, b: string): boolean {
-  return a.trim() === "" && b.trim() === "";
-}
-
-function halfFilled(ctx: z.RefinementCtx, index: number, field: string, what: string): void {
-  ctx.addIssue({ code: "custom", path: [index, field], message: `Enter ${what}` });
-}
-
-/** The shared Client options fields' schema, spread into both forms'. */
-export const clientOptionsShape = {
-  domain_search: z.string(),
-  ntp_servers: z.string(),
-  static_routes: z
-    .array(z.object({ destination: z.string(), router: z.string() }))
-    .superRefine((rows, ctx) => {
-      rows.forEach((row, index) => {
-        if (isBlankRow(row.destination, row.router)) return;
-        if (row.destination.trim() === "") halfFilled(ctx, index, "destination", "the destination");
-        if (row.router.trim() === "") halfFilled(ctx, index, "router", "the router");
-      });
-    }),
-  options: z.array(z.object({ code: z.string(), hex: z.string() })).superRefine((rows, ctx) => {
-    rows.forEach((row, index) => {
-      const code = row.code.trim();
-      if (isBlankRow(code, row.hex)) return;
-      if (code === "") halfFilled(ctx, index, "code", "the option code");
-      else if (!/^\d+$/.test(code)) {
-        ctx.addIssue({
-          code: "custom",
-          path: [index, "code"],
-          message: "Option code must be a number",
-        });
-      }
-      if (row.hex.trim() === "") halfFilled(ctx, index, "hex", "the value's bytes");
-    });
-  }),
-  next_server: z.string(),
-  server_hostname: z.string(),
-  boot_file: z.string(),
-};
 
 /**
  * Client-side validation: a name, a subnet, and the pool rows — the board draws
@@ -349,47 +318,6 @@ function toFormValues(scope: DHCPScope | null): ScopeFormValues {
   };
 }
 
-type ClientOptionsWire = Pick<
-  DHCPScope,
-  | "domain_search"
-  | "ntp_servers"
-  | "static_routes"
-  | "options"
-  | "next_server"
-  | "server_hostname"
-  | "boot_file"
->;
-
-export function clientOptionsToForm(src: ClientOptionsWire | null): ClientOptionFields {
-  return {
-    domain_search: src?.domain_search ?? "",
-    ntp_servers: src?.ntp_servers ?? "",
-    static_routes: src?.static_routes ?? [],
-    options: (src?.options ?? []).map((o) => ({ code: String(o.code), hex: o.hex })),
-    next_server: src?.next_server ?? "",
-    server_hostname: src?.server_hostname ?? "",
-    boot_file: src?.boot_file ?? "",
-  };
-}
-
-export function clientOptionsToInput(values: ClientOptionFields): ClientOptionsWire {
-  return {
-    domain_search: values.domain_search.trim(),
-    ntp_servers: values.ntp_servers.trim(),
-    // Blank rows only — the schema has already refused every half-filled
-    // one, so nothing that reaches here is being silently discarded.
-    static_routes: values.static_routes
-      .filter((r) => !isBlankRow(r.destination, r.router))
-      .map((r) => ({ destination: r.destination.trim(), router: r.router.trim() })),
-    options: values.options
-      .filter((o) => !isBlankRow(o.code, o.hex))
-      .map((o) => ({ code: Number(o.code.trim()), hex: o.hex.trim() })),
-    next_server: values.next_server.trim(),
-    server_hostname: values.server_hostname.trim(),
-    boot_file: values.boot_file.trim(),
-  };
-}
-
 /** The request body. */
 function toInput(values: ScopeFormValues): ScopeInput {
   return {
@@ -417,29 +345,6 @@ function poolIndexes(values: ScopeFormValues): number[] {
   return values.pools.flatMap((p, i) => (isBlankRow(p.start, p.end) ? [] : [i]));
 }
 
-export function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  children: ReactNode;
-}) {
-  return (
-    <FormItem className="min-w-0 gap-1.5">
-      <span className="flex items-baseline gap-2">
-        <FormLabel className="text-[12.5px] leading-none font-medium">{label}</FormLabel>
-        {hint !== undefined && (
-          <span className="font-mono text-[9.5px] text-muted-foreground">{hint}</span>
-        )}
-      </span>
-      <FormControl>{children}</FormControl>
-      <FormMessage />
-    </FormItem>
-  );
-}
-
 /** A labelled switch, in the one shape the form uses for all three. */
 function SwitchRow({
   label,
@@ -451,18 +356,25 @@ function SwitchRow({
   onChange: (next: boolean) => void;
 }) {
   const id = useId();
+  const {
+    formState: { disabled },
+  } = useFormContext();
   return (
-    <span className="flex items-center gap-2.5">
-      <Switch size="sm" checked={checked} onCheckedChange={onChange} aria-labelledby={id} />
-      <span id={id} className="text-[12.5px] leading-none font-medium">
+    <span className="flex min-h-11 items-center gap-2.5 max-sm:flex-row-reverse max-sm:justify-between">
+      <Switch
+        disabled={disabled}
+        checked={checked}
+        onCheckedChange={onChange}
+        aria-labelledby={id}
+      />
+      <span id={id} className="text-sm font-medium">
         {label}
       </span>
     </span>
   );
 }
 
-/** The dialog's two tabs. The board calls them Network and Client options;
- * the values are what the form switches on. */
+/** The phone layout splits pools into a separate tab. */
 const TAB_NETWORK = "basics";
 const TAB_OPTIONS = "options";
 
@@ -487,213 +399,17 @@ function tabForErrors(fields: readonly string[]): string | null {
   return TAB_NETWORK;
 }
 
-export function OptionsSection({ head, children }: { head: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-2.5">
-      <h3 className="border-b border-border-muted pb-1.5 font-mono text-[9.5px] leading-none font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-        {head}
-      </h3>
-      {children}
-    </section>
-  );
-}
-
 /**
- * The four Client options sections a scope and a class share: names and time,
- * routing, PXE boot and generic options.
- */
-export function ClientOptionSections({ inherit = false }: { inherit?: boolean }) {
-  const form = useFormContext<ClientOptionFields>();
-  const hint = (example: string) => (inherit ? "inherit" : example);
-  const routes = useFieldArray({ control: form.control, name: "static_routes" });
-  const options = useFieldArray({ control: form.control, name: "options" });
-  const errors = form.formState.errors;
-
-  return (
-    <>
-      <OptionsSection head="Names &amp; time">
-        <div className="grid gap-3.5 gap-x-6 sm:grid-cols-2">
-          <FormField
-            control={form.control}
-            name="domain_search"
-            render={({ field }) => (
-              <Field label="Domain search list" hint="comma-separated">
-                <Input
-                  {...field}
-                  placeholder={hint("office.e412.in, e412.in")}
-                  autoComplete="off"
-                  className="font-mono"
-                />
-              </Field>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="ntp_servers"
-            render={({ field }) => (
-              <Field label="NTP servers" hint="addresses">
-                <Input
-                  {...field}
-                  placeholder={hint("192.168.151.1")}
-                  autoComplete="off"
-                  className="font-mono"
-                />
-              </Field>
-            )}
-          />
-        </div>
-      </OptionsSection>
-
-      <OptionsSection head="Routing">
-        <MiniTable
-          columns={["Destination", "Router"]}
-          template="grid-cols-[1fr_1fr_64px]"
-          noun="route"
-          rowError={(index) =>
-            errors.static_routes?.[index]?.destination?.message ??
-            errors.static_routes?.[index]?.router?.message
-          }
-          rows={routes.fields.map((row, index) => (
-            <Fragment key={row.id}>
-              <FormField
-                control={form.control}
-                name={`static_routes.${index}.destination`}
-                render={({ field, fieldState }) => (
-                  <Input
-                    {...field}
-                    placeholder="10.8.0.0/24"
-                    aria-label={`Destination ${index + 1}`}
-                    aria-invalid={fieldState.error !== undefined}
-                    className="font-mono"
-                  />
-                )}
-              />
-              <FormField
-                control={form.control}
-                name={`static_routes.${index}.router`}
-                render={({ field, fieldState }) => (
-                  <Input
-                    {...field}
-                    placeholder="192.168.151.254"
-                    aria-label={`Router ${index + 1}`}
-                    aria-invalid={fieldState.error !== undefined}
-                    className="font-mono"
-                  />
-                )}
-              />
-            </Fragment>
-          ))}
-          onRemove={(index) => routes.remove(index)}
-          onAdd={() => routes.append({ destination: "", router: "" })}
-          addLabel="Add route"
-        />
-      </OptionsSection>
-
-      <OptionsSection head="PXE boot">
-        <div className="grid gap-3.5 sm:grid-cols-3">
-          <FormField
-            control={form.control}
-            name="next_server"
-            render={({ field }) => (
-              <Field label="Next server">
-                <Input
-                  {...field}
-                  placeholder={hint("192.168.151.5")}
-                  autoComplete="off"
-                  className="font-mono"
-                />
-              </Field>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="server_hostname"
-            render={({ field }) => (
-              <Field label="Server hostname">
-                <Input
-                  {...field}
-                  placeholder={hint("pxe.office.e412.in")}
-                  autoComplete="off"
-                  className="font-mono"
-                />
-              </Field>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="boot_file"
-            render={({ field }) => (
-              <Field label="Boot file">
-                <Input
-                  {...field}
-                  placeholder={hint("pxelinux.0")}
-                  autoComplete="off"
-                  className="font-mono"
-                />
-              </Field>
-            )}
-          />
-        </div>
-      </OptionsSection>
-
-      <OptionsSection head="Generic options">
-        <MiniTable
-          columns={["Code", "Hex value"]}
-          template="grid-cols-[72px_1fr_64px]"
-          noun="option"
-          rowError={(index) =>
-            errors.options?.[index]?.code?.message ?? errors.options?.[index]?.hex?.message
-          }
-          rows={options.fields.map((row, index) => (
-            <Fragment key={row.id}>
-              <FormField
-                control={form.control}
-                name={`options.${index}.code`}
-                render={({ field, fieldState }) => (
-                  <Input
-                    {...field}
-                    placeholder="252"
-                    aria-label={`Code ${index + 1}`}
-                    aria-invalid={fieldState.error !== undefined}
-                    className="font-mono"
-                  />
-                )}
-              />
-              <FormField
-                control={form.control}
-                name={`options.${index}.hex`}
-                render={({ field, fieldState }) => (
-                  <Input
-                    {...field}
-                    placeholder="687474703a2f2f7770"
-                    aria-label={`Hex value ${index + 1}`}
-                    aria-invalid={fieldState.error !== undefined}
-                    className="font-mono"
-                  />
-                )}
-              />
-            </Fragment>
-          ))}
-          onRemove={(index) => options.remove(index)}
-          onAdd={() => options.append({ code: "", hex: "" })}
-          addLabel="Add option"
-        />
-      </OptionsSection>
-    </>
-  );
-}
-
-/**
- * The scope dialog's Client options tab: the shared sections, then the two
+ * The scope editor's Client options tab: the shared sections, then the two
  * behaviour switches only a scope has.
  */
 function ScopeOptions({ form }: { form: UseFormReturn<ScopeFormValues> }) {
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col">
       <ClientOptionSections />
 
-      <OptionsSection head="Behaviour">
-        <div className="flex flex-wrap items-center gap-6">
+      <Section head="Behaviour" compact>
+        <div className="flex flex-col gap-2 max-sm:divide-y sm:flex-row sm:flex-wrap sm:items-center sm:gap-6">
           {/* Labelled for what switching it *on* does, which is the opposite
               of the stored column: `match_client_id` false is what cloned
               VMs sharing a client id need, and "Match client identifier ·
@@ -721,111 +437,9 @@ function ScopeOptions({ form }: { form: UseFormReturn<ScopeFormValues> }) {
             )}
           />
         </div>
-      </OptionsSection>
+      </Section>
     </div>
   );
-}
-
-/** The repeating lists — Pools on Network, routes and options on Client
- * options — which are the same table with different columns. */
-export function MiniTable({
-  columns,
-  template,
-  noun,
-  rows,
-  rowError,
-  errorId,
-  onRemove,
-  onAdd,
-  addLabel,
-}: {
-  columns: string[];
-  template: string;
-  /** Names the row in its Remove button, so a panel with four of them does
-   * not offer four controls all called "Remove". */
-  noun: string;
-  rows: ReactNode[];
-  /** What the form refused about row `index`, if anything. A half-filled row
-   * has to say so where it is, or Save reads as dead. */
-  rowError: (index: number) => string | undefined;
-  /** The id row `index`'s refusal renders under, for the row's inputs to
-   * name in aria-describedby; see describedBy. */
-  errorId?: (index: number) => string;
-  onRemove: (index: number) => void;
-  onAdd: () => void;
-  addLabel: string;
-}) {
-  return (
-    <div className="flex min-w-0 flex-col border border-border">
-      <div
-        className={cn(
-          template,
-          "grid gap-2.5 border-b border-border bg-muted px-2.5 py-1.5",
-          "font-mono text-[9.5px] leading-none font-semibold tracking-[0.12em] text-muted-foreground uppercase",
-        )}
-      >
-        {columns.map((column) => (
-          <span key={column}>{column}</span>
-        ))}
-        <span />
-      </div>
-      {rows.map((row, index) => {
-        const error = rowError(index);
-        return (
-          <div
-            // The caller's rows are keyed Fragments (react-hook-form's own
-            // field ids); the index is what addresses the same row in the
-            // field array, and reordering is not offered.
-            key={index}
-            className={cn(
-              "border-b border-border-muted",
-              error !== undefined && "bg-card shadow-[inset_3px_0_0_var(--destructive)]",
-            )}
-          >
-            <div className={cn(template, "grid items-center gap-2.5 px-2.5 py-1.5")}>
-              {row}
-              <span className="flex justify-end">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  aria-label={`Remove ${noun} ${index + 1}`}
-                  onClick={() => onRemove(index)}
-                >
-                  Remove
-                </Button>
-              </span>
-            </div>
-            {error !== undefined && (
-              <p
-                role="alert"
-                id={errorId?.(index)}
-                className="px-2.5 pb-1.5 font-mono text-[11px] text-destructive-foreground"
-              >
-                {error}
-              </p>
-            )}
-          </div>
-        );
-      })}
-      <span className="flex p-1">
-        <Button type="button" size="sm" variant="ghost" onClick={onAdd}>
-          <Plus />
-          {addLabel}
-        </Button>
-      </span>
-    </div>
-  );
-}
-
-/** MiniTable's errorId and the aria-describedby its rows' inputs carry:
- * the row's refusal, when there is one, describes every input in the row. */
-export function useRowErrorIds(rowError: (index: number) => string | undefined) {
-  const base = useId();
-  const errorId = (index: number) => `${base}-row-${index}-error`;
-  const describedBy = (index: number) =>
-    rowError(index) === undefined ? undefined : errorId(index);
-  return { errorId, describedBy };
 }
 
 /** The Pools table on the Network tab. */
@@ -849,10 +463,9 @@ function PoolsTable({
 
   return (
     <div className="flex min-w-0 flex-col gap-1.5 sm:col-span-2">
-      <span className="text-[12.5px] leading-none font-medium">Pools</span>
       <MiniTable
-        columns={["Start", "End", "Class"]}
-        template="grid-cols-[1fr_1fr_150px_64px]"
+        columns={["Start address", "End address", "Client class"]}
+        template="sm:grid-cols-[1fr_1fr_1fr_44px]"
         noun="pool"
         rowError={rowError}
         errorId={errorId}
@@ -902,7 +515,7 @@ function PoolsTable({
                     aria-invalid={live[index]?.startsWith("Unknown class") === true}
                     aria-describedby={describedBy(index)}
                   >
-                    <NativeSelectOption value="0">any</NativeSelectOption>
+                    <NativeSelectOption value="0">Any class</NativeSelectOption>
                     {(classes ?? []).map((c) => (
                       <NativeSelectOption key={c.id} value={String(c.id)}>
                         {c.name}
@@ -927,19 +540,16 @@ function PoolsTable({
         addLabel="Add pool"
       />
       {tableError !== undefined && (
-        <p role="alert" className="font-mono text-[11px] text-destructive-foreground">
+        <p role="alert" className="text-sm text-destructive-foreground">
           {tableError}
         </p>
       )}
-      <p className="text-[11px] text-muted-foreground">
-        Ranges inside the subnet, no overlaps. A pool with a class serves only that class.
-      </p>
     </div>
   );
 }
 
 /**
- * Every class name this dialog has seen, so a class deleted elsewhere while
+ * Every class name this editor has seen, so a class deleted elsewhere while
  * it is open can still be named in its row's error.
  */
 function useClassNames(classes: DHCPClass[] | undefined): ReadonlyMap<number, string> {
@@ -956,12 +566,16 @@ function useClassNames(classes: DHCPClass[] | undefined): ReadonlyMap<number, st
   return names;
 }
 
-function ScopeDialog({
+function ScopeEditor({
   scope,
   onCreated,
+  onDelete,
+  managed,
   onClose,
 }: {
   scope: DHCPScope | null;
+  onDelete: (exit: () => void) => void;
+  managed: boolean;
   onCreated: (id: number) => void;
   onClose: () => void;
 }) {
@@ -974,7 +588,10 @@ function ScopeDialog({
   const form = useForm<ScopeFormValues>({
     resolver: zodResolver(schema),
     defaultValues: toFormValues(scope),
+    disabled: managed,
   });
+  const phone = useMediaQuery(PHONE);
+  const { onSaved, prompt } = useEditorExit(form.formState.isDirty, onClose);
   const isPending = create.isPending || update.isPending;
   const [pools, cidr] = useWatch({ control: form.control, name: ["pools", "cidr"] });
   const poolErrors = poolRowErrors(pools, cidr, classIds, names);
@@ -998,19 +615,19 @@ function ScopeDialog({
         for (const row of rows) {
           form.setError(`pools.${row}.start`, { type: "server", message: err.message });
         }
-        setTab(TAB_NETWORK);
+        setTab(phone ? "pools" : TAB_NETWORK);
         return;
       }
       toast.error(err instanceof ApiError ? err.message : "Couldn't save the scope");
     };
     if (scope) {
-      update.mutate({ id: scope.id, ...body }, { onSuccess: onClose, onError });
+      update.mutate({ id: scope.id, ...body }, { onSuccess: onSaved, onError });
       return;
     }
     create.mutate(body, {
       onSuccess: (created) => {
         onCreated(created.id);
-        onClose();
+        onSaved();
       },
       onError,
     });
@@ -1019,149 +636,159 @@ function ScopeDialog({
   /** A field the form refused is no use behind a tab nobody is looking at. */
   function onInvalid(errors: FieldErrors<ScopeFormValues>) {
     const next = tabForErrors(Object.keys(errors));
-    if (next !== null) setTab(next);
+    if (next !== null) setTab(phone && Object.keys(errors)[0] === "pools" ? "pools" : next);
   }
 
-  return (
-    <Dialog open onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="sm:max-w-[720px]">
-        <DialogHeader>
-          <DialogTitle className="flex items-baseline gap-2.5">
-            {scope ? `Edit scope · ${scope.name}` : "New scope"}
-            {scope && <span className="font-mono text-[10px] font-normal">{scope.cidr}</span>}
-          </DialogTitle>
-          {/* The dialog names itself in its title; this is what a screen
-              reader announces underneath it, and the two tabs are the one
-              thing about the shape that is not obvious from the title. */}
-          <DialogDescription className="sr-only">
-            The subnet itself on Network, everything handed to its clients on Client options.
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={(e) => void form.handleSubmit(onSubmit, onInvalid)(e)}
-            noValidate
-            className="flex flex-col gap-3.5"
-          >
-            <Tabs value={tab} onValueChange={setTab}>
-              <TabsList>
-                <TabsTrigger value={TAB_NETWORK}>Network</TabsTrigger>
-                <TabsTrigger value={TAB_OPTIONS}>Client options</TabsTrigger>
-              </TabsList>
-              <TabsContent value={TAB_NETWORK} className="flex flex-col gap-3.5 pt-3.5">
-                <div className="grid gap-3.5 sm:grid-cols-2">
-                  <FormField
-                    control={form.control}
-                    name="name"
-                    render={({ field }) => (
-                      <Field label="Name">
-                        <Input {...field} placeholder="Office" autoComplete="off" />
-                      </Field>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="cidr"
-                    render={({ field }) => (
-                      <Field label="Subnet" hint="CIDR">
-                        <Input
-                          {...field}
-                          placeholder="192.168.151.0/24"
-                          autoComplete="off"
-                          className="font-mono"
-                        />
-                      </Field>
-                    )}
-                  />
-                  <PoolsTable form={form} errors={poolErrors} classes={classes} names={names} />
-                  <FormField
-                    control={form.control}
-                    name="gateway"
-                    render={({ field }) => (
-                      <Field label="Gateway">
-                        <Input
-                          {...field}
-                          placeholder="192.168.151.1"
-                          autoComplete="off"
-                          className="font-mono"
-                        />
-                      </Field>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="domain"
-                    render={({ field }) => (
-                      <Field label="DNS suffix">
-                        <Input
-                          {...field}
-                          placeholder="office.e412.in"
-                          autoComplete="off"
-                          className="font-mono"
-                        />
-                      </Field>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="lease_seconds"
-                    render={({ field }) => (
-                      <Field label="Lease time (seconds)">
-                        <Input
-                          {...field}
-                          placeholder="86400"
-                          inputMode="numeric"
-                          autoComplete="off"
-                          className="font-mono"
-                        />
-                      </Field>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="dns_servers"
-                    render={({ field }) => (
-                      <Field label="DNS servers (override, blank = automatic)">
-                        <Input
-                          {...field}
-                          placeholder="192.168.151.2, 192.168.151.3"
-                          autoComplete="off"
-                          className="font-mono"
-                        />
-                      </Field>
-                    )}
-                  />
-                </div>
-
-                <FormField
-                  control={form.control}
-                  name="enabled"
-                  render={({ field }) => (
-                    <SwitchRow label="Enabled" checked={field.value} onChange={field.onChange} />
+  const network = (
+    <Section
+      head="Network"
+      aside={
+        <FormField
+          control={form.control}
+          name="enabled"
+          render={({ field }) => (
+            <SwitchRow label="Enabled" checked={field.value} onChange={field.onChange} />
+          )}
+        />
+      }
+    >
+      <div className="grid gap-x-6 gap-y-4.5 sm:grid-cols-2">
+        {(
+          [
+            ["name", "Name", "Office"],
+            ["cidr", "Subnet (CIDR)", "192.168.151.0/24"],
+            ["gateway", "Gateway", "192.168.151.1"],
+            ["lease_seconds", "Lease time (seconds)", "Default"],
+            ["domain", "DNS suffix", "office.lan"],
+            ["dns_servers", "DNS servers", "Automatic"],
+          ] as const
+        ).map(([key, label, placeholder]) => (
+          <FormField
+            key={key}
+            control={form.control}
+            name={key}
+            render={({ field }) => (
+              <Field label={label}>
+                <Input
+                  {...field}
+                  placeholder={placeholder}
+                  autoComplete="off"
+                  inputMode={key === "lease_seconds" ? "numeric" : undefined}
+                  className={cn(
+                    key !== "name" && key !== "domain" && "font-mono placeholder:font-sans",
                   )}
                 />
-              </TabsContent>
-              <TabsContent value={TAB_OPTIONS} className="pt-3.5">
-                <ScopeOptions form={form} />
-              </TabsContent>
-            </Tabs>
-
-            <DialogFooter>
-              <DialogClose render={<Button type="button" size="sm" variant="ghost" />}>
-                Cancel
-              </DialogClose>
-              <Button type="submit" size="sm" disabled={isPending || poolsInvalid}>
-                {isPending ? "Saving…" : "Save"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+              </Field>
+            )}
+          />
+        ))}
+      </div>
+    </Section>
+  );
+  const poolsTable = <PoolsTable form={form} errors={poolErrors} classes={classes} names={names} />;
+  const ranges = phone ? (
+    <div className="pb-4">
+      <div className="flex min-h-13.5 items-center justify-between gap-2 border-b">
+        <span className="text-muted-foreground">Subnet</span>
+        <span className="font-mono wrap-anywhere">{cidr || "Set on Network"}</span>
+      </div>
+      {poolsTable}
+    </div>
+  ) : (
+    <Section
+      head="Address pools"
+      aside={
+        <p className="text-muted-foreground">
+          A pool with a client class only serves devices in that class.
+        </p>
+      }
+    >
+      {poolsTable}
+    </Section>
+  );
+  return (
+    <Form {...form}>
+      <Editor
+        noun="scope"
+        name={scope?.name}
+        summary={tab === TAB_OPTIONS && scope && scope.name + " · " + cidr}
+        tab={!phone && tab === "pools" ? TAB_NETWORK : tab}
+        onTab={setTab}
+        onSubmit={form.handleSubmit(onSubmit, onInvalid)}
+        pending={isPending}
+        invalid={poolsInvalid}
+        managed={managed}
+        close={onClose}
+        tabs={[
+          {
+            id: TAB_NETWORK,
+            label: phone ? "Network" : "Network & pools",
+            invalid: !phone && poolsInvalid,
+            content: (
+              <>
+                {network}
+                {!phone && ranges}
+              </>
+            ),
+          },
+          ...(phone
+            ? [{ id: "pools", label: "Pools", invalid: poolsInvalid, content: ranges }]
+            : []),
+          { id: TAB_OPTIONS, label: "Client options", content: <ScopeOptions form={form} /> },
+        ]}
+        extra={
+          scope && (
+            <div className="flex flex-wrap items-center justify-between border-t py-4">
+              <Link className={action} to={DHCP_RESERVATIONS_PATH + "?scope=" + scope.id}>
+                Reservations <ArrowRight size={16} />
+              </Link>
+              {!managed && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="text-destructive-foreground"
+                  disabled={isPending}
+                  onClick={() => onDelete(onSaved)}
+                >
+                  Delete scope
+                </Button>
+              )}
+            </div>
+          )
+        }
+      />
+      {prompt}
+    </Form>
   );
 }
 
-// --- the table -------------------------------------------------------------
+const GRID =
+  "sm:grid-cols-[minmax(0,1fr)_128px_minmax(122px,1fr)_64px_102px] lg:grid-cols-[1fr_1.55fr_128px_150px_64px_102px] xl:grid-cols-[1.18fr_1.8fr_.9fr_1.1fr_1.05fr_76px_100px]";
+
+function Usage({ usage }: { usage?: { pool_size: number; leased: number } }) {
+  if (!usage || !usage.pool_size)
+    return <span className="text-muted-foreground">{usage ? "No pool" : "Unknown"}</span>;
+  const percent = (100 * usage.leased) / usage.pool_size;
+  const warning = percent >= 90;
+  return (
+    <span className="grid w-full max-w-31 gap-2">
+      <span className="sr-only">Leased</span>
+      <span className="flex flex-wrap items-center gap-1.5 font-mono text-sm font-medium">
+        <span>{usage.leased}</span>
+        <span>/ {usage.pool_size}</span>
+        {warning && (
+          <TriangleAlert size={15} className="text-warning" aria-label="Pool nearly full" />
+        )}
+      </span>
+      <span className="h-1 bg-border">
+        <span
+          style={{ width: Math.min(100, percent) + "%" }}
+          className={cn("block h-full", warning ? "bg-warning" : "bg-primary")}
+        />
+      </span>
+    </span>
+  );
+}
 
 function ScopeRow({
   scope,
@@ -1174,7 +801,7 @@ function ScopeRow({
 }: {
   scope: DHCPScope;
   usage: { pool_size: number; leased: number } | undefined;
-  reservations: number;
+  reservations: number | undefined;
   managed: boolean;
   /** Created by this session, and not yet superseded by another create. */
   isNew: boolean;
@@ -1182,248 +809,156 @@ function ScopeRow({
   onDelete: () => void;
 }) {
   const update = useUpdateScope();
-  const toScope = `${DHCP_RESERVATIONS_PATH}?scope=${scope.id}`;
-  const first = scope.pools.at(0);
-
+  const phone = useMediaQuery(PHONE);
+  const label = (
+    <span className="grid min-w-0 gap-1">
+      <span className="text-base font-semibold">
+        {scope.name} {isNew && <span className="text-sm text-success-foreground">New</span>}
+      </span>
+      <span className={cn(address, "text-muted-foreground")}>{scope.cidr}</span>
+    </span>
+  );
+  if (phone)
+    return (
+      <PhoneRow onClick={onEdit}>
+        <span className="flex items-center justify-between gap-3">
+          {label}
+          <span className="w-25 shrink-0">
+            {scope.enabled ? (
+              <Usage usage={usage} />
+            ) : (
+              <span className="text-muted-foreground">Disabled</span>
+            )}
+          </span>
+        </span>
+      </PhoneRow>
+    );
   return (
     <div
       data-testid="scope-row"
-      className={cn(
-        GRID,
-        "border-b border-border-muted py-2",
-        isNew && "bg-card shadow-[inset_3px_0_0_var(--primary)]",
-      )}
+      className={cn(row, GRID, "dhcp-scope min-h-19.5", isNew && "bg-card")}
     >
-      <span className="flex min-w-0 items-center gap-2">
-        <span
-          className={cn(
-            "truncate text-[13.5px] font-medium",
-            scope.enabled ? "text-foreground" : "text-muted-foreground",
-          )}
-        >
-          {scope.name}
-        </span>
-        {isNew && (
-          <span className="shrink-0 border border-border px-1.5 py-0.5 font-mono text-[9px] leading-none tracking-[0.1em] text-muted-foreground uppercase">
-            new
-          </span>
-        )}
-      </span>
-      <span className="truncate font-mono text-[12.5px]">{scope.cidr}</span>
-      {/* The range truncates and `+N more` does not: a full range is
-          already about as wide as the column. The title has every range. */}
-      <span
-        data-testid="scope-pool"
-        className="flex min-w-0 font-mono text-[12.5px]"
-        title={scope.pools.map((p) => `${p.start} – ${p.end}`).join(", ")}
-      >
-        {first && (
-          <span className="min-w-0 truncate">
-            {first.start}
-            <span className="text-muted-foreground"> – </span>
-            {first.end}
-          </span>
-        )}
-        {scope.pools.length > 1 && (
-          <span className="ml-2 shrink-0 text-muted-foreground">
-            +{scope.pools.length - 1} more
-          </span>
-        )}
-      </span>
-      <span className="truncate text-right font-mono text-[12.5px]">
-        {usage?.leased ?? 0}
-        <span className="text-muted-foreground"> / {usage?.pool_size ?? 0}</span>
-      </span>
-      <span className="truncate font-mono text-[12.5px]">{scope.gateway}</span>
-      <span className="truncate font-mono text-[12.5px]">{scope.domain}</span>
-      <span className="flex min-w-0 items-center">
-        {reservations > 0 ? (
-          <Link
-            to={toScope}
-            className="truncate font-mono text-xs underline decoration-border underline-offset-[3px]"
-          >
-            {reservations} {reservations === 1 ? "reservation" : "reservations"}
-          </Link>
+      {label}
+      <div className="hidden lg:grid">
+        {scope.pools.length ? (
+          scope.pools.map((p) => (
+            <span key={p.id} className={cn(address, "leading-[22px]")}>
+              {p.start} – {p.end}
+            </span>
+          ))
         ) : (
-          // A link, not a form: the Reservations page owns that form, and this
-          // scope's filter is already in the URL when it opens.
-          <Button
-            size="sm"
-            variant="ghost"
-            className="-ml-2"
-            nativeButton={false}
-            disabled={managed}
-            render={<Link to={toScope} />}
-          >
-            <Plus />
-            Add reservation
-          </Button>
+          <span className="text-muted-foreground">Reservations only</span>
         )}
-      </span>
-      <span>
-        <Switch
-          size="sm"
-          aria-label={`${scope.name} enabled`}
-          checked={scope.enabled}
-          disabled={managed || update.isPending}
-          // The one PATCH that is a merge in the strict sense: the body is
-          // this key and nothing else, so a scope edited in another tab
-          // keeps every field this row is not showing.
-          onCheckedChange={(enabled) =>
-            update.mutate(
-              { id: scope.id, enabled },
-              {
-                onError: (err) =>
-                  toast.error(err instanceof ApiError ? err.message : "Couldn't save the scope"),
-              },
-            )
-          }
-        />
-      </span>
-      <span className="flex items-center justify-end gap-0.5">
-        <Button type="button" size="sm" variant="ghost" disabled={managed} onClick={onEdit}>
-          Edit
-        </Button>
-        <Button type="button" size="sm" variant="ghost" disabled={managed} onClick={onDelete}>
-          Delete
-        </Button>
-      </span>
+      </div>
+      <Usage usage={usage} />
+      <div className="hidden xl:grid">
+        <span className={address}>{scope.gateway || "—"}</span>
+        <span className="text-muted-foreground">{scope.domain || "—"}</span>
+      </div>
+      <Link className={action} to={DHCP_RESERVATIONS_PATH + "?scope=" + scope.id}>
+        {reservations === undefined
+          ? "Reservations"
+          : reservations === 0 && !managed
+            ? "Add reservation"
+            : reservations + " reservation" + (reservations === 1 ? "" : "s")}
+        <ArrowRight size={15} className="shrink-0" />
+      </Link>
+      <Switch
+        aria-label={scope.name + " enabled"}
+        checked={scope.enabled}
+        disabled={managed || update.isPending}
+        onCheckedChange={(enabled) =>
+          update.mutate(
+            { id: scope.id, enabled },
+            {
+              onError: (err) =>
+                toast.error(err instanceof ApiError ? err.message : "Couldn't save the scope"),
+            },
+          )
+        }
+      />
+      <RowActions name={scope.name} disabled={managed} onEdit={onEdit} onDelete={onDelete} />
     </div>
   );
 }
 
-/**
- * DHCP › Scopes. One row per subnet this box hands out on, the engine's own
- * state above them, and the form that writes both.
- */
 export function DHCPScopes() {
   const scopes = useScopes();
   const status = useDHCPStatus();
+  const managed = useSharedReadOnly();
   const reservations = useReservationCounts();
-  const sharedReadOnly = useSharedReadOnly();
-  const managed = sharedReadOnly;
   const deleteScope = useDeleteScope();
-
-  const [dialogFor, setDialogFor] = useState<DHCPScope | null | undefined>(undefined);
-  const [deleteTarget, setDeleteTarget] = useState<DHCPScope | null>(null);
-  // Marks the row a create just produced, and nothing takes it down but the
-  // next create or leaving the screen — a badge that faded on a timer would
-  // be gone by the time an operator looked back at the table.
+  const [deletion, setDeletion] = useState<{ item: DHCPScope; exit?: () => void } | null>(null);
+  const deleteTarget = deletion?.item;
   const [createdId, setCreatedId] = useState<number | null>(null);
-
-  const line = engineLine(status.data, managed);
+  const { edit, open, close } = useEditorRoute();
   const rows = scopes.data ?? [];
-  const disabled = rows.filter((s) => !s.enabled).length;
   const usage = new Map(status.data?.scopes.map((s) => [s.id, s]));
-
-  let body: ReactNode;
-  if (scopes.isPending) {
-    body = (
-      <div className="flex flex-col gap-2 p-4" aria-hidden="true">
-        {Array.from({ length: 3 }).map((_, i) => (
-          <Skeleton key={i} className="h-8 w-full" />
-        ))}
-      </div>
-    );
-  } else if (scopes.data === undefined) {
-    body = (
-      <div className="p-4">
-        <Alert variant="destructive">
-          <TriangleAlert />
-          <AlertTitle>Couldn&apos;t load scopes</AlertTitle>
-          <AlertDescription>Try refreshing the page.</AlertDescription>
-        </Alert>
-      </div>
-    );
-  } else if (rows.length === 0) {
-    body = (
-      <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center">
-        <p className="font-heading text-sm font-semibold">No scopes yet</p>
-        <p className="text-sm text-muted-foreground">The engine hands out no addresses.</p>
-      </div>
-    );
-  } else {
-    body = rows.map((scope) => (
-      <ScopeRow
-        key={scope.id}
-        scope={scope}
-        usage={usage.get(scope.id)}
-        reservations={reservations.get(scope.id) ?? 0}
-        managed={managed}
-        isNew={scope.id === createdId}
-        onEdit={() => setDialogFor(scope)}
-        onDelete={() => setDeleteTarget(scope)}
-      />
-    ));
-  }
-
-  return (
-    <div className="flex h-full min-h-0 flex-col overflow-x-auto">
-      {line && <EngineStatusLine line={line} canApply={!managed} />}
-
-      <div className="flex shrink-0 items-center gap-2.5 border-b border-border px-4 py-2.5">
-        <span className="font-heading text-[13.5px] leading-none font-semibold tracking-tight">
-          Scopes
-        </span>
-        {disabled > 0 && (
-          <span className="font-mono text-[10.5px] text-muted-foreground">{disabled} disabled</span>
-        )}
-        <div className="ml-auto flex items-center gap-3">
-          {managed && <ManagedNotice />}
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={managed}
-            onClick={() => setDialogFor(null)}
-          >
-            <Plus />
-            New scope
-          </Button>
-        </div>
-      </div>
-
-      {scopes.isError && scopes.data !== undefined && (
-        <div className="shrink-0 border-b border-border p-3">
-          <StaleDataAlert
-            what="scopes"
-            onRetry={() => void scopes.refetch()}
-            isRetrying={scopes.isFetching}
-          />
-        </div>
-      )}
-
-      <div
-        className={cn(
-          GRID,
-          "shrink-0 border-b border-border py-2",
-          "font-mono text-[9.5px] leading-none font-medium tracking-[0.14em] text-muted-foreground uppercase",
-        )}
-      >
-        <span>Name</span>
-        <span>Subnet</span>
-        <span>Pool</span>
-        <span className="text-right">Leased</span>
-        <span>Gateway</span>
-        <span>DNS suffix</span>
-        <span>Reservations</span>
-        <span>Enabled</span>
-        <span className="text-right">Actions</span>
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-y-auto">{body}</div>
-
-      {dialogFor !== undefined && (
-        <ScopeDialog
-          scope={dialogFor}
+  const target = rows.find((scope) => String(scope.id) === edit);
+  let content: ReactNode;
+  if (edit !== null) {
+    content =
+      target || (!managed && edit === "new") ? (
+        <ScopeEditor
+          key={edit}
+          scope={target ?? null}
+          managed={managed}
           onCreated={setCreatedId}
-          onClose={() => setDialogFor(undefined)}
+          onClose={close}
+          onDelete={(exit) => target && setDeletion({ item: target, exit })}
         />
-      )}
+      ) : (
+        <EditorUnavailable pending={scopes.isPending} close={close} />
+      );
+  } else {
+    content = (
+      <>
+        <ListHeader managed={managed} create={{ label: "New scope", onClick: () => open("new") }}>
+          <EngineStatusLine status={status.data} managed={managed} scopes={rows} onEdit={open} />
+        </ListHeader>
+        {status.isError && (
+          <StaleDataAlert
+            what="engine status"
+            onRetry={() => void status.refetch()}
+            isRetrying={status.isFetching}
+          />
+        )}
+        <ListBody query={scopes} noun="scopes" empty={!rows.length}>
+          <div className={cn(columns, GRID)}>
+            <span>Scope / Subnet</span>
+            <span className="hidden lg:block">Address pools</span>
+            <span>Leased</span>
+            <span className="hidden xl:block">Gateway / Suffix</span>
+            <span>Reservations</span>
+            <span>Enabled</span>
+          </div>
+          <div className="sticky top-0 flex min-h-10 items-center justify-between border-b bg-background px-4.5 text-sm font-medium text-muted-foreground sm:hidden">
+            <span>Scope / Subnet</span>
+            <span className="w-[129px]">Leased</span>
+          </div>
+          {rows.map((scope) => (
+            <ScopeRow
+              key={scope.id}
+              scope={scope}
+              usage={usage.get(scope.id)}
+              reservations={reservations && (reservations.get(scope.id) ?? 0)}
+              managed={managed}
+              isNew={createdId === scope.id}
+              onEdit={() => open(scope.id)}
+              onDelete={() => setDeletion({ item: scope })}
+            />
+          ))}
+        </ListBody>
+      </>
+    );
+  }
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {content}
 
       <ConfirmDeleteDialog
-        open={deleteTarget !== null}
-        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        open={!!deleteTarget}
+        onOpenChange={(open) => !open && setDeletion(null)}
         title="Delete this scope?"
         description={
           deleteTarget && (
@@ -1433,11 +968,15 @@ export function DHCPScopes() {
             </>
           )
         }
+        disabled={managed}
         isPending={deleteScope.isPending}
         onConfirm={() =>
           deleteTarget &&
           deleteScope.mutate(deleteTarget.id, {
-            onSuccess: () => setDeleteTarget(null),
+            onSuccess: () => {
+              deletion?.exit?.();
+              setDeletion(null);
+            },
             onError: (err) =>
               toast.error(err instanceof ApiError ? err.message : "Couldn't delete the scope"),
           })
@@ -1447,9 +986,10 @@ export function DHCPScopes() {
   );
 }
 
-function useReservationCounts(): Map<number, number> {
+function useReservationCounts() {
   const { data } = useReservations();
+  if (!data) return undefined;
   const counts = new Map<number, number>();
-  for (const r of data ?? []) counts.set(r.scope_id, (counts.get(r.scope_id) ?? 0) + 1);
+  for (const r of data) counts.set(r.scope_id, (counts.get(r.scope_id) ?? 0) + 1);
   return counts;
 }

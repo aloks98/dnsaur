@@ -20,20 +20,23 @@ function scopeRows(): HTMLElement[] {
 
 async function renderScopes() {
   const result = renderWithProviders(<DHCPScopes />, { route: "/dhcp" });
-  await screen.findByText("Scopes");
+  await screen.findByRole("button", { name: /new scope/i });
   return result;
 }
 
 /** Name, subnet and one pool: the least a scope can be saved with. */
 async function fillBasics(dialog: HTMLElement) {
   await userEvent.type(within(dialog).getByLabelText("Name"), "Lab");
-  await userEvent.type(within(dialog).getByLabelText("Subnet"), "192.168.153.0/24");
+  await userEvent.type(within(dialog).getByLabelText("Subnet (CIDR)"), "192.168.153.0/24");
   await userEvent.type(within(dialog).getByLabelText("Pool 1 start"), "192.168.153.50");
   await userEvent.type(within(dialog).getByLabelText("Pool 1 end"), "192.168.153.99");
 }
 
 test("the engine line states the version and the pair, or says why it can't", () => {
-  expect(engineLine(dhcpStatus(), false)?.text).toBe("Engine 2.6.3 · single");
+  expect(engineLine(dhcpStatus(), false)).toMatchObject({
+    title: "Kea 2.6.3 online",
+    detail: "Standalone",
+  });
 
   const paired = dhcpStatus({
     ha: {
@@ -45,9 +48,7 @@ test("the engine line states the version and the pair, or says why it can't", ()
       unacked_clients: 0,
     },
   });
-  expect(engineLine(paired, false)?.text).toBe(
-    "Engine 2.6.3 · hot-standby with backup-box · hot-standby",
-  );
+  expect(engineLine(paired, false)?.detail).toBe("hot-standby with backup-box · hot-standby");
   // `peer` is omitempty: an engine whose status-get does not carry one drops
   // the clause rather than inventing a name from the config-sync side.
   const nameless = dhcpStatus({
@@ -59,11 +60,12 @@ test("the engine line states the version and the pair, or says why it can't", ()
       unacked_clients: 0,
     },
   });
-  expect(engineLine(nameless, false)?.text).toBe("Engine 2.6.3 · hot-standby · hot-standby");
+  expect(engineLine(nameless, false)?.detail).toBe("hot-standby · hot-standby");
 
   expect(engineLine(dhcpStatus({ engine: "unreachable" }), false)).toEqual({
-    text: "Engine unreachable",
-    tone: "bad",
+    title: "Kea is unreachable",
+    detail: "",
+    warning: true,
     rejected: false,
   });
 
@@ -72,16 +74,16 @@ test("the engine line states the version and the pair, or says why it can't", ()
     message: "subnet4[1]: pool 192.168.150.100-192.168.150.199 is not in subnet 192.168.151.0/24",
   });
   expect(engineLine(rejected, false)).toEqual({
-    text:
-      "Config rejected: subnet4[1]: pool 192.168.150.100-192.168.150.199 " +
-      "is not in subnet 192.168.151.0/24",
-    tone: "bad",
+    title: "Kea rejected the configuration",
+    detail:
+      "subnet4[1]: pool 192.168.150.100-192.168.150.199 " + "is not in subnet 192.168.151.0/24",
+    warning: true,
     rejected: true,
   });
 
   // A replica with no HA block is not a single box: the main did not choose
   // it as the standby, so it is running plain Kea beside a pair it is not in.
-  expect(engineLine(dhcpStatus(), true)?.text).toBe("DHCP: not in the HA pair");
+  expect(engineLine(dhcpStatus(), true)?.detail).toBe("Outside the HA pair");
   // And a box with no engine has no line at all.
   expect(engineLine({ enabled: false, table_age_seconds: 0, scopes: [] }, false)).toBeNull();
 });
@@ -100,13 +102,13 @@ test("a rejected config offers Apply again, and applying re-sends it", async () 
   );
   await renderScopes();
 
-  expect(await screen.findByText("Config rejected: pool is not in subnet")).toBeInTheDocument();
+  expect(await screen.findByText("pool is not in subnet")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Apply again" }));
 
   await waitFor(() => expect(applied).toHaveLength(1));
   // The answer is the status this render left behind, written straight into
   // the cache — the line moves without waiting out a refetch.
-  expect(await screen.findByText("Engine 2.6.3 · single")).toBeInTheDocument();
+  expect(await screen.findByText("Kea 2.6.3 online")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Apply again" })).not.toBeInTheDocument();
 });
 
@@ -138,16 +140,15 @@ test("a scope row shows its pool and how much of it the engine has handed out", 
     "href",
     "/dhcp/reservations?scope=1",
   );
-  expect(within(scopeRows()[1]).getByRole("button", { name: /add reservation/i })).toHaveAttribute(
+  expect(within(scopeRows()[1]).getByRole("link", { name: /add reservation/i })).toHaveAttribute(
     "href",
     "/dhcp/reservations?scope=2",
   );
 
-  // One scope disabled, said once beside the heading.
-  expect(screen.getByText("1 disabled")).toBeInTheDocument();
+  expect(within(scopeRows()[1]).getByRole("switch")).not.toBeChecked();
 });
 
-test("the create dialog posts every field the form owns", async () => {
+test("the create editor posts every field the form owns", async () => {
   let body: unknown;
   server.use(
     ...dhcpHandlers({ scopes: [] }),
@@ -159,14 +160,14 @@ test("the create dialog posts every field the form owns", async () => {
   await renderScopes();
 
   await userEvent.click(screen.getByRole("button", { name: /new scope/i }));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("form");
   await userEvent.type(within(dialog).getByLabelText("Name"), "Lab");
-  await userEvent.type(within(dialog).getByLabelText("Subnet"), "192.168.153.0/24");
+  await userEvent.type(within(dialog).getByLabelText("Subnet (CIDR)"), "192.168.153.0/24");
   await userEvent.type(within(dialog).getByLabelText("Pool 1 start"), "192.168.153.50");
   await userEvent.type(within(dialog).getByLabelText("Pool 1 end"), "192.168.153.99");
   await userEvent.type(within(dialog).getByLabelText("Gateway"), "192.168.153.1");
   await userEvent.type(within(dialog).getByLabelText("DNS suffix"), "lab.e412.in");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save scope" }));
 
   await waitFor(() => expect(body).toBeDefined());
   expect(body).toEqual({
@@ -210,17 +211,17 @@ test("the scope a create just produced is marked in the table", async () => {
   await waitFor(() => expect(scopeRows()).toHaveLength(1));
 
   await userEvent.click(screen.getByRole("button", { name: /new scope/i }));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("form");
   await userEvent.type(within(dialog).getByLabelText("Name"), "Lab");
-  await userEvent.type(within(dialog).getByLabelText("Subnet"), "192.168.153.0/24");
+  await userEvent.type(within(dialog).getByLabelText("Subnet (CIDR)"), "192.168.153.0/24");
   await userEvent.type(within(dialog).getByLabelText("Pool 1 start"), "192.168.153.50");
   await userEvent.type(within(dialog).getByLabelText("Pool 1 end"), "192.168.153.99");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save scope" }));
 
   await waitFor(() => expect(scopeRows()).toHaveLength(2));
-  expect(within(scopeRows()[1]).getByText("new")).toBeInTheDocument();
+  expect(within(scopeRows()[1]).getByText("New")).toBeInTheDocument();
   // Only the one that was just written.
-  expect(within(scopeRows()[0]).queryByText("new")).not.toBeInTheDocument();
+  expect(within(scopeRows()[0]).queryByText("New")).not.toBeInTheDocument();
 });
 
 test("Client options is a tab of its own, and its fields post with the rest", async () => {
@@ -235,11 +236,11 @@ test("Client options is a tab of its own, and its fields post with the rest", as
   await renderScopes();
 
   await userEvent.click(screen.getByRole("button", { name: /new scope/i }));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("form");
   await fillBasics(dialog);
   // Network is where a new scope starts: the half without which there is no
   // scope at all.
-  expect(within(dialog).getByRole("tab", { name: "Network" })).toHaveAttribute(
+  expect(within(dialog).getByRole("tab", { name: /Network/ })).toHaveAttribute(
     "aria-selected",
     "true",
   );
@@ -247,6 +248,7 @@ test("Client options is a tab of its own, and its fields post with the rest", as
 
   await userEvent.click(within(dialog).getByRole("tab", { name: "Client options" }));
   await userEvent.type(await within(dialog).findByLabelText("NTP servers"), "192.168.153.1");
+  await userEvent.click(await within(dialog).findByRole("button", { name: /Custom options/ }));
   await userEvent.click(within(dialog).getByRole("button", { name: /add option/i }));
   await userEvent.type(within(dialog).getByLabelText("Code 1"), "252");
   await userEvent.type(within(dialog).getByLabelText("Hex value 1"), "687474703a2f2f7770");
@@ -256,7 +258,7 @@ test("Client options is a tab of its own, and its fields post with the rest", as
 
   // The other tab's values survive it being unmounted — base-ui renders one
   // panel at a time, and the form holds the fields either way.
-  await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save scope" }));
 
   await waitFor(() => expect(body).toBeDefined());
   expect(body?.name).toBe("Lab");
@@ -279,12 +281,13 @@ test("an untouched option row is dropped, and a half-filled one says so", async 
   await renderScopes();
 
   await userEvent.click(screen.getByRole("button", { name: /new scope/i }));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("form");
   await fillBasics(dialog);
 
   await userEvent.click(within(dialog).getByRole("tab", { name: "Client options" }));
+  await userEvent.click(await within(dialog).findByRole("button", { name: /Custom options/ }));
   await userEvent.click(await within(dialog).findByRole("button", { name: /add option/i }));
-  await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save scope" }));
 
   // The blank row went nowhere near the request.
   await waitFor(() => expect(body).toBeDefined());
@@ -294,12 +297,13 @@ test("an untouched option row is dropped, and a half-filled one says so", async 
   // that is missing it, and no second request goes out.
   body = undefined;
   await userEvent.click(screen.getByRole("button", { name: /new scope/i }));
-  const again = await screen.findByRole("dialog");
+  const again = await screen.findByRole("form");
   await fillBasics(again);
   await userEvent.click(within(again).getByRole("tab", { name: "Client options" }));
+  await userEvent.click(await within(again).findByRole("button", { name: /Custom options/ }));
   await userEvent.click(await within(again).findByRole("button", { name: /add option/i }));
   await userEvent.type(within(again).getByLabelText("Code 1"), "252");
-  await userEvent.click(within(again).getByRole("button", { name: "Save" }));
+  await userEvent.click(within(again).getByRole("button", { name: "Save scope" }));
 
   expect(await within(again).findByText("Enter the value's bytes")).toBeInTheDocument();
   expect(within(again).getByLabelText("Hex value 1")).toHaveAttribute("aria-invalid", "true");
@@ -319,15 +323,16 @@ test("a half-filled route blocks Save and pulls the tab it is on into view", asy
   await renderScopes();
 
   await userEvent.click(screen.getByRole("button", { name: /new scope/i }));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("form");
   await fillBasics(dialog);
   await userEvent.click(within(dialog).getByRole("tab", { name: "Client options" }));
+  await userEvent.click(await within(dialog).findByRole("button", { name: /Static routes/ }));
   await userEvent.click(await within(dialog).findByRole("button", { name: /add route/i }));
   await userEvent.type(within(dialog).getByLabelText("Destination 1"), "10.8.0.0/24");
 
   // Back to Network, so the refusal is behind the tab that is not shown.
-  await userEvent.click(within(dialog).getByRole("tab", { name: "Network" }));
-  await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await userEvent.click(within(dialog).getByRole("tab", { name: /Network/ }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save scope" }));
 
   expect(await within(dialog).findByText("Enter the router")).toBeInTheDocument();
   expect(within(dialog).getByRole("tab", { name: "Client options" })).toHaveAttribute(
@@ -338,24 +343,22 @@ test("a half-filled route blocks Save and pulls the tab it is on into view", asy
   expect(posted).toBe(false);
 });
 
-test("a static route is three cells wide, and Remove takes out the one it sits on", async () => {
+test("removing a static route preserves its neighbour", async () => {
   server.use(...dhcpHandlers({ scopes: [] }));
   await renderScopes();
 
   await userEvent.click(screen.getByRole("button", { name: /new scope/i }));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("form");
   await userEvent.click(within(dialog).getByRole("tab", { name: "Client options" }));
 
+  await userEvent.click(await within(dialog).findByRole("button", { name: /Static routes/ }));
   const addRoute = await within(dialog).findByRole("button", { name: /add route/i });
   await userEvent.click(addRoute);
   await userEvent.type(within(dialog).getByLabelText("Destination 1"), "10.8.0.0/24");
   await userEvent.click(addRoute);
   await userEvent.type(within(dialog).getByLabelText("Destination 2"), "10.9.0.0/24");
 
-  // Two inputs and the Remove cell, and nothing else, in the row's grid.
-  const row = within(dialog).getByLabelText("Destination 1").closest("div.grid");
-  expect(row?.children).toHaveLength(3);
-
+  expect(within(dialog).getAllByRole("button", { name: /Remove route/ })).toHaveLength(2);
   // Each Remove names the row it sits on, so a panel with four of them does
   // not offer four controls all called "Remove".
   await userEvent.click(within(dialog).getByRole("button", { name: "Remove route 1" }));
@@ -390,11 +393,12 @@ test("a replica states whose configuration this is and offers no write", async (
   expect(await screen.findByText("Managed by the main")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /new scope/i })).toBeDisabled();
   const row = (await waitFor(() => scopeRows()))[0];
-  expect(within(row).getByRole("button", { name: "Edit" })).toBeDisabled();
-  expect(within(row).getByRole("button", { name: "Delete" })).toBeDisabled();
-  expect(within(row).getByRole("button", { name: /add reservation/i })).toHaveAttribute(
-    "aria-disabled",
-    "true",
+  expect(within(row).queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+  expect(within(row).getByRole("button", { name: "View" })).toBeEnabled();
+  expect(within(row).queryByRole("button", { name: /Actions for/ })).not.toBeInTheDocument();
+  expect(within(row).getByRole("link", { name: "0 reservations" })).toHaveAttribute(
+    "href",
+    "/dhcp/reservations?scope=1",
   );
   // base-ui's Switch reports its disabled state as aria-disabled, the way
   // every other disabled control in this app's tests is asserted.
@@ -446,7 +450,7 @@ test("a pool row's four states are the board's exact words", () => {
     undefined,
     "Not in subnet 192.168.151.0/24",
     "Start is after end",
-    "Overlaps 192.168.151.100 – 192.168.151.199",
+    "Overlaps pool 1. Start at 192.168.151.200 or later.",
     "Unknown class printers",
     "Unknown class 9",
     undefined,
@@ -458,7 +462,7 @@ test("a pool row's four states are the board's exact words", () => {
   ).toEqual([undefined]);
 });
 
-test("the dialog edits the scope's pools and patches them whole", async () => {
+test("the editor edits the scope's pools and patches them whole", async () => {
   let body: Record<string, unknown> | undefined;
   server.use(
     ...dhcpHandlers({
@@ -480,7 +484,7 @@ test("the dialog edits the scope's pools and patches them whole", async () => {
   await renderScopes();
 
   await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("form");
   expect(within(dialog).getByLabelText("Pool 1 start")).toHaveValue("192.168.150.100");
   expect(within(dialog).getByLabelText("Pool 2 end")).toHaveValue("192.168.150.239");
   const select = await within(dialog).findByLabelText("Pool 2 class");
@@ -489,13 +493,13 @@ test("the dialog edits the scope's pools and patches them whole", async () => {
     within(select)
       .getAllByRole("option")
       .map((o) => o.textContent),
-  ).toEqual(["any", "iot", "printers"]);
+  ).toEqual(["Any class", "iot", "printers"]);
 
   await userEvent.click(within(dialog).getByRole("button", { name: /add pool/i }));
   await userEvent.type(within(dialog).getByLabelText("Pool 3 start"), "192.168.150.240");
   await userEvent.type(within(dialog).getByLabelText("Pool 3 end"), "192.168.150.249");
   await userEvent.selectOptions(within(dialog).getByLabelText("Pool 3 class"), "iot");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save scope" }));
 
   await waitFor(() => expect(body).toBeDefined());
   expect(body?.pools).toEqual([
@@ -512,22 +516,22 @@ test("an overlapping row says which range it overlaps, and Save waits for it", a
   await renderScopes();
 
   await userEvent.click(screen.getByRole("button", { name: /new scope/i }));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("form");
   await fillBasics(dialog);
   await userEvent.click(within(dialog).getByRole("button", { name: /add pool/i }));
   await userEvent.type(within(dialog).getByLabelText("Pool 2 start"), "192.168.153.90");
   await userEvent.type(within(dialog).getByLabelText("Pool 2 end"), "192.168.153.120");
 
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-    "Overlaps 192.168.153.50 – 192.168.153.99",
+    "Overlaps pool 1. Start at 192.168.153.100 or later.",
   );
   expect(within(dialog).getByLabelText("Pool 2 start")).toHaveAttribute("aria-invalid", "true");
-  expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+  expect(within(dialog).getByRole("button", { name: "Save scope" })).toBeDisabled();
 
   await userEvent.clear(within(dialog).getByLabelText("Pool 2 start"));
   await userEvent.type(within(dialog).getByLabelText("Pool 2 start"), "192.168.153.100");
   expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
-  expect(within(dialog).getByRole("button", { name: "Save" })).toBeEnabled();
+  expect(within(dialog).getByRole("button", { name: "Save scope" })).toBeEnabled();
 });
 
 test("a scope needs a pool unless it is reservations only", async () => {
@@ -542,16 +546,16 @@ test("a scope needs a pool unless it is reservations only", async () => {
   await renderScopes();
 
   await userEvent.click(screen.getByRole("button", { name: /new scope/i }));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("form");
   await userEvent.type(within(dialog).getByLabelText("Name"), "Lab");
-  await userEvent.type(within(dialog).getByLabelText("Subnet"), "192.168.153.0/24");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await userEvent.type(within(dialog).getByLabelText("Subnet (CIDR)"), "192.168.153.0/24");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save scope" }));
   expect(await within(dialog).findByText("Add a pool")).toBeInTheDocument();
   expect(body).toBeUndefined();
 
   await userEvent.click(within(dialog).getByRole("tab", { name: "Client options" }));
   await userEvent.click(await within(dialog).findByRole("switch", { name: "Reservations only" }));
-  await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save scope" }));
   await waitFor(() => expect(body).toBeDefined());
   expect(body?.pools).toEqual([]);
 });
@@ -566,7 +570,7 @@ test("a refusal naming pools[i] lands on that row", async () => {
   await renderScopes();
 
   await userEvent.click(screen.getByRole("button", { name: /new scope/i }));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("form");
   await fillBasics(dialog);
   // A blank row between is dropped on the way out, so the server's
   // pools[1] is the form's third row.
@@ -577,12 +581,12 @@ test("a refusal naming pools[i] lands on that row", async () => {
   await userEvent.type(within(dialog).getByLabelText("Pool 3 end"), "192.168.153.159");
   // Saved from the other tab: the refusal pulls Network back into view.
   await userEvent.click(within(dialog).getByRole("tab", { name: "Client options" }));
-  await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save scope" }));
 
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(
     "pools[1]: no class with id 9",
   );
-  expect(within(dialog).getByRole("tab", { name: "Network" })).toHaveAttribute(
+  expect(within(dialog).getByRole("tab", { name: /Network/ })).toHaveAttribute(
     "aria-selected",
     "true",
   );
@@ -590,7 +594,7 @@ test("a refusal naming pools[i] lands on that row", async () => {
   expect(within(dialog).getByLabelText("Pool 1 start")).toHaveAttribute("aria-invalid", "false");
 });
 
-test("the Pool column reads the first range and how many more, Leased the sum", async () => {
+test("the pool column shows every range alongside total usage", async () => {
   server.use(
     ...dhcpHandlers({
       scopes: [
@@ -608,16 +612,8 @@ test("the Pool column reads the first range and how many more, Leased the sum", 
 
   await waitFor(() => expect(scopeRows()).toHaveLength(1));
   const row = scopeRows()[0];
-  // `+1 more` is its own element beside the truncating range, so it is
-  // never the part clipped; the cell's title lists every range.
-  const more = within(row).getByText("+1 more");
-  expect(more).not.toHaveTextContent("192.168.150.100");
-  expect(within(row).getByTestId("scope-pool")).toHaveAttribute(
-    "title",
-    "192.168.150.100 – 192.168.150.199, 192.168.150.200 – 192.168.150.239",
-  );
   expect(row).toHaveTextContent("192.168.150.100 – 192.168.150.199");
-  expect(row).not.toHaveTextContent("192.168.150.239");
+  expect(row).toHaveTextContent("192.168.150.200 – 192.168.150.239");
   expect(within(row).getByText("65")).toBeInTheDocument();
   expect(within(row).getByText("/ 140")).toBeInTheDocument();
 });
@@ -638,12 +634,12 @@ test("a server overlap marks both rows it names", async () => {
   await renderScopes();
 
   await userEvent.click(screen.getByRole("button", { name: /new scope/i }));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("form");
   await fillBasics(dialog);
   await userEvent.click(within(dialog).getByRole("button", { name: /add pool/i }));
   await userEvent.type(within(dialog).getByLabelText("Pool 2 start"), "192.168.153.100");
   await userEvent.type(within(dialog).getByLabelText("Pool 2 end"), "192.168.153.120");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save scope" }));
 
   await waitFor(() => expect(within(dialog).getAllByRole("alert")).toHaveLength(2));
   expect(within(dialog).getByLabelText("Pool 1 start")).toHaveAttribute("aria-invalid", "true");
@@ -666,7 +662,7 @@ test("a pool whose class is gone keeps its option, says so, and blocks Save", as
   await renderScopes();
 
   await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("form");
   const select = within(dialog).getByLabelText("Pool 1 class");
   const alert = await within(dialog).findByRole("alert");
   expect(alert).toHaveTextContent("Unknown class 9");
@@ -680,7 +676,36 @@ test("a pool whose class is gone keeps its option, says so, and blocks Save", as
     within(select)
       .getAllByRole("option")
       .map((o) => o.textContent),
-  ).toEqual(["any", "iot", "9"]);
+  ).toEqual(["Any class", "iot", "9"]);
   expect(select).toHaveAttribute("aria-invalid", "true");
-  expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+  expect(within(dialog).getByRole("button", { name: "Save scope" })).toBeDisabled();
+});
+
+test("a managed scope remains inspectable without granting write actions", async () => {
+  server.use(...dhcpHandlers({ sync: { role: "replica", peer_url: "https://main.lan" } }));
+  await renderScopes();
+  await userEvent.click(await screen.findByRole("button", { name: "View" }));
+  expect(await screen.findByLabelText("Name")).toBeDisabled();
+  expect(screen.getByLabelText("Pool 1 start")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Add pool" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Save scope" })).toBeNull();
+  await userEvent.click(screen.getByRole("tab", { name: "Client options" }));
+  await userEvent.click(screen.getByRole("button", { name: /Static routes/ }));
+  expect(screen.getByRole("button", { name: "Add route" })).toBeDisabled();
+});
+
+test("a rejected subnet links to the matching editor and shows high usage", async () => {
+  server.use(
+    ...dhcpHandlers({
+      status: dhcpStatus({
+        engine: "config rejected",
+        message: "Subnet 192.168.150.0/24 overlaps an existing subnet.",
+        scopes: [{ id: 1, pool_size: 100, leased: 92 }],
+      }),
+    }),
+  );
+  await renderScopes();
+  expect(await screen.findByLabelText("Pool nearly full")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: /Review Main LAN/ }));
+  expect(await screen.findByLabelText("Subnet (CIDR)")).toHaveValue("192.168.150.0/24");
 });

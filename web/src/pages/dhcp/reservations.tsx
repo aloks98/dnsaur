@@ -1,25 +1,22 @@
-import { useState, type ReactNode } from "react";
-import { useSearchParams } from "react-router";
-import { Plus, TriangleAlert, X } from "lucide-react";
+import { useState } from "react";
+
+import { ArrowLeft, Lock, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
   Button,
   cn,
   Form,
-  FormControl,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
   FormField,
-  FormItem,
-  FormMessage,
   Input,
   NativeSelect,
   NativeSelectOption,
-  Skeleton,
 } from "@e412/rnui-react";
 import { ApiError } from "../../api/client";
 import type { DHCPReservation, DHCPScope } from "../../api/types";
@@ -32,19 +29,24 @@ import {
 } from "../../hooks/use-dhcp";
 import { useSharedReadOnly } from "../../hooks/use-sync";
 import { ManagedNotice } from "../../components/managed-notice";
-import { StaleDataAlert } from "../../components/stale-data-alert";
+
 import { ConfirmDeleteDialog } from "../dialogs";
 import { canonicalMAC, macSchema } from "../../lib/mac";
 import { requiredText } from "../../lib/schemas";
 
-/** The board's six columns, head, rows and the inline form alike. */
-const GRID = "grid grid-cols-[130px_180px_190px_1fr_1fr_104px] gap-3.5 px-4";
-
-/** The query the Scopes page's reservations column sets. */
-const SCOPE_PARAM = "scope";
-
-/** An empty comment. The app's own "nothing here" glyph. */
-const NO_COMMENT = "—";
+import { systemDialog } from "../../components/system-ui";
+import { PHONE, useMediaQuery } from "../../hooks/use-media-query";
+import { Field } from "./editor";
+import {
+  address,
+  columns,
+  row,
+  ListBody,
+  ListHeader,
+  PhoneRow,
+  RowActions,
+  useFilters,
+} from "./ui";
 
 const reservationSchema = z.object({
   scope_id: z.string(),
@@ -55,19 +57,19 @@ const reservationSchema = z.object({
 });
 type ReservationValues = z.infer<typeof reservationSchema>;
 
-/**
- * Create and edit as one highlighted row in the table's own grid, as the board draws
- * it — not a dialog.
- */
 function ReservationForm({
   target,
   scopes,
   defaultScopeId,
   onClose,
+  managed,
+  onDelete,
 }: {
   target: DHCPReservation | null;
   scopes: DHCPScope[];
   defaultScopeId: number;
+  managed: boolean;
+  onDelete: () => void;
   onClose: () => void;
 }) {
   const create = useCreateReservation();
@@ -105,333 +107,243 @@ function ReservationForm({
 
   const scopeName = scopes.find((s) => s.id === target?.scope_id)?.name ?? "";
 
+  const phone = useMediaQuery(PHONE);
   return (
-    <Form {...form}>
-      <form
-        onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
-        noValidate
-        data-slot="reservation-form"
-        className="shrink-0 border-b border-border bg-card shadow-[inset_3px_0_0_var(--primary)]"
-      >
-        <div className={cn(GRID, "items-end py-2.5")}>
-          {target ? (
-            <span className="self-center truncate text-[12.5px]">{scopeName}</span>
-          ) : (
-            <FormField
-              control={form.control}
-              name="scope_id"
-              render={({ field }) => (
-                <FormItem className="min-w-0">
-                  <FormControl>
-                    <NativeSelect {...field} aria-label="Scope">
-                      {scopes.map((s) => (
-                        <NativeSelectOption key={s.id} value={String(s.id)}>
-                          {s.name}
-                        </NativeSelectOption>
-                      ))}
-                    </NativeSelect>
-                  </FormControl>
-                </FormItem>
-              )}
-            />
-          )}
-          <FormField
-            control={form.control}
-            name="ip"
-            render={({ field }) => (
-              <FormItem className="min-w-0">
-                <FormControl>
-                  <Input
-                    {...field}
-                    aria-label="Address"
-                    placeholder="192.168.150.50"
-                    autoComplete="off"
-                    className="font-mono"
-                  />
-                </FormControl>
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="mac"
-            render={({ field, fieldState }) => (
-              <FormItem className="min-w-0">
-                <FormControl>
-                  <Input
-                    {...field}
-                    aria-label="MAC"
-                    placeholder="aa:bb:cc:dd:ee:ff"
-                    autoComplete="off"
-                    aria-invalid={fieldState.error !== undefined}
-                    className="font-mono"
-                  />
-                </FormControl>
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="hostname"
-            render={({ field }) => (
-              <FormItem className="min-w-0">
-                <FormControl>
-                  <Input
-                    {...field}
-                    aria-label="Hostname"
-                    placeholder="printer"
-                    autoComplete="off"
-                  />
-                </FormControl>
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="comment"
-            render={({ field }) => (
-              <FormItem className="min-w-0">
-                <FormControl>
-                  <Input {...field} aria-label="Comment" autoComplete="off" />
-                </FormControl>
-              </FormItem>
-            )}
-          />
-          <div className="flex items-center justify-end gap-1.5">
-            <Button type="submit" size="sm" disabled={isPending}>
-              {isPending ? "Saving…" : target ? "Save" : "Add"}
-            </Button>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Close the reservation form"
-              onClick={onClose}
-            >
-              <X />
-            </Button>
-          </div>
-        </div>
-        <div className={cn(GRID, "items-start pb-2.5")}>
-          <span />
-          <span className="text-xs text-pretty text-muted-foreground">
-            <FormField control={form.control} name="ip" render={() => <FormMessage />} />
-          </span>
-          <span className="text-xs text-pretty text-muted-foreground">
-            <FormField control={form.control} name="mac" render={() => <FormMessage />} />
-          </span>
-          <span />
-          <span />
-          <span />
-        </div>
-      </form>
-    </Form>
-  );
-}
-
-function ReservationRow({
-  reservation,
-  scopeName,
-  managed,
-  onEdit,
-  onDelete,
-}: {
-  reservation: DHCPReservation;
-  scopeName: string;
-  managed: boolean;
-  onEdit: () => void;
-  onDelete: () => void;
-}) {
-  return (
-    <div
-      data-testid="reservation-row"
-      className={cn(GRID, "items-center border-b border-border-muted py-1.5")}
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next && !isPending) onClose();
+      }}
     >
-      <span className="truncate text-[12.5px]">{scopeName}</span>
-      <span className="truncate font-mono text-[13px]">{reservation.ip}</span>
-      <span className="truncate font-mono text-[13px] text-muted-foreground">
-        {reservation.mac}
-      </span>
-      <span className="truncate text-[13px] font-medium">{reservation.hostname}</span>
-      <span className="truncate text-[12.5px] text-muted-foreground">
-        {reservation.comment || NO_COMMENT}
-      </span>
-      <span className="flex items-center justify-end gap-0.5">
-        <Button type="button" size="sm" variant="ghost" disabled={managed} onClick={onEdit}>
-          Edit
-        </Button>
-        <Button type="button" size="sm" variant="ghost" disabled={managed} onClick={onDelete}>
-          Delete
-        </Button>
-      </span>
-    </div>
+      <DialogContent
+        showCloseButton={!phone}
+        className={cn(
+          systemDialog,
+          "max-sm:h-dvh max-sm:max-h-dvh max-sm:w-screen max-sm:max-w-none max-sm:border-0 max-sm:p-0 sm:max-w-[552px] sm:px-7",
+        )}
+      >
+        <Form {...form}>
+          <form
+            data-slot="reservation-form"
+            onSubmit={
+              managed || isPending ? (e) => e.preventDefault() : form.handleSubmit(onSubmit)
+            }
+            noValidate
+            className="flex min-h-0 flex-col"
+          >
+            <div className="flex shrink-0 items-center gap-1 max-sm:h-16 max-sm:border-b max-sm:px-2 sm:pb-5">
+              {phone && (
+                <Button
+                  className="size-11"
+                  type="button"
+                  size="icon"
+                  aria-label="Back"
+                  variant="ghost"
+                  onClick={onClose}
+                  disabled={isPending}
+                >
+                  <ArrowLeft />
+                </Button>
+              )}
+              <DialogTitle>
+                {managed ? "Reservation" : target ? "Edit reservation" : "New reservation"}
+              </DialogTitle>
+              <DialogDescription className="sr-only">
+                Assign an IP address to a device in this scope.
+              </DialogDescription>
+            </div>
+            <fieldset
+              disabled={managed || isPending}
+              className="grid min-h-0 flex-1 content-start gap-6 max-sm:overflow-y-auto max-sm:px-4.5 max-sm:py-4 sm:gap-4"
+            >
+              {target ? (
+                <div className="flex items-center gap-3 border-b pb-4 sm:pt-3">
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 max-sm:flex-col">
+                    <span className="text-sm text-muted-foreground">Scope</span>
+                    <span className="font-semibold wrap-anywhere">
+                      {scopeName || "Unknown scope"}
+                    </span>
+                  </div>
+                  <Lock
+                    aria-label="Scope locked"
+                    size={16}
+                    className="shrink-0 text-muted-foreground max-sm:ml-auto"
+                  />
+                </div>
+              ) : (
+                <FormField
+                  control={form.control}
+                  name="scope_id"
+                  render={({ field }) => (
+                    <Field label="Scope">
+                      <NativeSelect {...field} aria-label="Scope">
+                        {scopes.map((s) => (
+                          <NativeSelectOption key={s.id} value={s.id}>
+                            {s.name}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                  )}
+                />
+              )}
+              <div className="grid min-w-0 gap-x-5 gap-y-6 sm:grid-cols-[1fr_1.25fr] sm:gap-y-4">
+                {(
+                  [
+                    ["ip", "IP address", "192.168.1.20"],
+                    ["mac", "MAC address", "aa:bb:cc:dd:ee:ff"],
+                    ["hostname", "Hostname (optional)", ""],
+                    ["comment", "Comment (optional)", ""],
+                  ] as const
+                ).map(([key, label, placeholder]) => {
+                  const technical = key === "ip" || key === "mac";
+                  return (
+                    <div key={key} className={cn("min-w-0", !technical && "sm:col-span-2")}>
+                      <FormField
+                        control={form.control}
+                        name={key}
+                        render={({ field }) => (
+                          <Field label={label}>
+                            <Input
+                              {...field}
+                              autoComplete="off"
+                              placeholder={placeholder}
+                              className={cn(technical && "font-mono")}
+                            />
+                          </Field>
+                        )}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+              {phone && target && !managed && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={onDelete}
+                  className="mt-4 justify-self-start px-0 text-destructive-foreground"
+                >
+                  <Trash2 />
+                  Delete reservation…
+                </Button>
+              )}
+            </fieldset>
+            <div className="flex shrink-0 items-center justify-end gap-3 pt-6 max-sm:border-t max-sm:bg-card max-sm:p-4">
+              {managed ? (
+                <ManagedNotice />
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="px-6"
+                    disabled={isPending}
+                    onClick={onClose}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" className="px-6 max-sm:flex-1" disabled={isPending}>
+                    {isPending ? "Saving…" : "Save reservation"}
+                  </Button>
+                </>
+              )}
+            </div>
+          </form>
+        </Form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-/** DHCP › Reservations. */
+const GRID =
+  "sm:grid-cols-[1fr_128px_155px_1fr_102px] lg:grid-cols-[1.05fr_1fr_1.28fr_1fr_1.45fr_102px]";
+
 export function DHCPReservations() {
   const reservations = useReservations();
   const scopes = useScopes();
-  const sharedReadOnly = useSharedReadOnly();
-  const managed = sharedReadOnly;
+  const managed = useSharedReadOnly();
   const deleteReservation = useDeleteReservation();
-  const [params, setParams] = useSearchParams();
-
+  const phone = useMediaQuery(PHONE);
   const [formFor, setFormFor] = useState<DHCPReservation | null | undefined>(undefined);
   const [deleteTarget, setDeleteTarget] = useState<DHCPReservation | null>(null);
-
   const allScopes = scopes.data ?? [];
-  // An unknown or unparseable `?scope=` shows everything rather than an
-  // empty table: the parameter narrows a listing, and a stale bookmark
-  // should not read as "this box has no reservations".
-  const raw = Number(params.get(SCOPE_PARAM));
-  const scopeFilter = allScopes.some((s) => s.id === raw) ? raw : 0;
-  const rows = (reservations.data ?? []).filter(
-    (r) => scopeFilter === 0 || r.scope_id === scopeFilter,
-  );
+  const { controls, scope, matches, filtered } = useFilters(allScopes);
   const names = new Map(allScopes.map((s) => [s.id, s.name]));
-
-  function setScopeFilter(next: string) {
-    const params_ = new URLSearchParams(params);
-    if (next === "0") params_.delete(SCOPE_PARAM);
-    else params_.set(SCOPE_PARAM, next);
-    setParams(params_, { replace: true });
-  }
-
-  let body: ReactNode;
-  if (reservations.isPending) {
-    body = (
-      <div className="flex flex-col gap-2 p-4" aria-hidden="true">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <Skeleton key={i} className="h-7 w-full" />
-        ))}
-      </div>
-    );
-  } else if (reservations.data === undefined) {
-    body = (
-      <div className="p-4">
-        <Alert variant="destructive">
-          <TriangleAlert />
-          <AlertTitle>Couldn&apos;t load reservations</AlertTitle>
-          <AlertDescription>Try refreshing the page.</AlertDescription>
-        </Alert>
-      </div>
-    );
-  } else if (rows.length === 0) {
-    // Two different emptinesses. "No reservations yet" under a filter that
-    // is hiding four of them is a lie, and the way out of it is the filter
-    // rather than the form — so the action clears the filter.
-    const filtered = scopeFilter !== 0;
-    body = (
-      <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center">
-        <p className="font-heading text-sm font-semibold">
-          {filtered ? "No reservations in this scope" : "No reservations yet"}
-        </p>
-        {filtered && (
-          <Button type="button" size="sm" variant="outline" onClick={() => setScopeFilter("0")}>
-            All scopes
-          </Button>
-        )}
-      </div>
-    );
-  } else {
-    body = rows.map((reservation) => (
-      <ReservationRow
-        key={reservation.id}
-        reservation={reservation}
-        scopeName={names.get(reservation.scope_id) ?? ""}
-        managed={managed}
-        onEdit={() => setFormFor(reservation)}
-        onDelete={() => setDeleteTarget(reservation)}
-      />
-    ));
-  }
-
+  const rows = (reservations.data ?? []).filter(
+    (r) => (!scope || scope === r.scope_id) && matches(r.hostname, r.ip, r.mac),
+  );
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-x-auto">
-      <div className="flex shrink-0 items-center gap-2.5 border-b border-border px-4 py-2.5">
-        <span className="font-heading text-[13.5px] leading-none font-semibold tracking-tight">
-          Reservations
-        </span>
-        {/* The chrome cell above keeps the total; this one counts what is on
-            screen, and says which of the two it is whenever they differ. */}
-        <span className="font-mono text-[10.5px] text-muted-foreground">
-          {scopeFilter === 0
-            ? `${rows.length} ${rows.length === 1 ? "reservation" : "reservations"}`
-            : `${rows.length} in this scope`}
-        </span>
-        {/* The same control the form uses for the same value, so "which
-            scope" looks like one idea on this screen rather than two. */}
-        <NativeSelect
-          aria-label="Filter by scope"
-          value={String(scopeFilter)}
-          onChange={(e) => setScopeFilter(e.target.value)}
-          className="w-44"
-        >
-          <NativeSelectOption value="0">All scopes</NativeSelectOption>
-          {allScopes.map((s) => (
-            <NativeSelectOption key={s.id} value={String(s.id)}>
-              {s.name}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-        <div className="ml-auto flex items-center gap-3">
-          {managed && <ManagedNotice />}
-          {formFor === undefined && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={managed || allScopes.length === 0}
-              onClick={() => setFormFor(null)}
-            >
-              <Plus />
-              New reservation
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {reservations.isError && reservations.data !== undefined && (
-        <div className="shrink-0 border-b border-border p-3">
-          <StaleDataAlert
-            what="reservations"
-            onRetry={() => void reservations.refetch()}
-            isRetrying={reservations.isFetching}
-          />
-        </div>
-      )}
-
-      <div
-        className={cn(
-          GRID,
-          "shrink-0 items-center border-b border-border py-2",
-          "font-mono text-[9.5px] leading-none font-medium tracking-[0.14em] text-muted-foreground uppercase",
-        )}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <ListHeader
+        managed={managed}
+        create={{
+          label: "New reservation",
+          onClick: () => setFormFor(null),
+          disabled: !allScopes.length,
+        }}
       >
-        <span>Scope</span>
-        <span>Address</span>
-        <span>MAC</span>
-        <span>Hostname</span>
-        <span>Comment</span>
-        <span className="text-right">Actions</span>
-      </div>
-
+        {controls}
+      </ListHeader>
+      <ListBody query={reservations} noun="reservations" empty={!rows.length} filtered={filtered}>
+        <div className={cn(columns, GRID)}>
+          <span>Hostname</span>
+          <span>IP address</span>
+          <span>MAC address</span>
+          <span>Scope</span>
+          <span className="hidden lg:block">Comment</span>
+        </div>
+        {rows.map((r) => {
+          const edit = () => setFormFor(r);
+          const name = r.hostname || "No hostname";
+          const scopeName = names.get(r.scope_id) ?? "—";
+          if (phone)
+            return (
+              <PhoneRow key={r.id} onClick={edit}>
+                <span className="flex justify-between gap-2">
+                  <strong className="text-base">{name}</strong>
+                  <span className="text-muted-foreground">{scopeName}</span>
+                </span>
+                <span className={cn(address, "grid gap-1")}>
+                  <span>{r.ip}</span>
+                  <span className="text-muted-foreground">{r.mac}</span>
+                </span>
+              </PhoneRow>
+            );
+          return (
+            <div
+              data-testid="reservation-row"
+              key={r.id}
+              className={cn(row, GRID, "min-h-16", r.id === formFor?.id && "bg-accent")}
+            >
+              <span className="text-[15px] font-medium">{name}</span>
+              <span className={address}>{r.ip}</span>
+              <span className={address}>{r.mac}</span>
+              <span>{scopeName}</span>
+              <span className="hidden text-muted-foreground lg:block">{r.comment || "—"}</span>
+              <RowActions
+                name={name + " " + r.ip}
+                disabled={managed}
+                onEdit={edit}
+                onDelete={() => setDeleteTarget(r)}
+              />
+            </div>
+          );
+        })}
+      </ListBody>
       {formFor !== undefined && (
         <ReservationForm
-          // Re-seeded whenever the target changes: without this the fields
-          // would keep whatever the last edit typed into them, and opening
-          // a second row would show the first one's values.
-          key={formFor?.id ?? "new"}
           target={formFor}
           scopes={allScopes}
-          defaultScopeId={scopeFilter || (allScopes[0]?.id ?? 0)}
+          managed={managed}
+          defaultScopeId={scope || allScopes[0]?.id || 0}
           onClose={() => setFormFor(undefined)}
+          onDelete={() => {
+            setDeleteTarget(formFor);
+            setFormFor(undefined);
+          }}
         />
       )}
-
-      <div className="min-h-0 flex-1 overflow-y-auto">{body}</div>
-
       <ConfirmDeleteDialog
         open={deleteTarget !== null}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
@@ -444,6 +356,7 @@ export function DHCPReservations() {
             </>
           )
         }
+        disabled={managed}
         isPending={deleteReservation.isPending}
         onConfirm={() =>
           deleteTarget &&

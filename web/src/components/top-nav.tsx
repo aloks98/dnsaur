@@ -45,22 +45,13 @@ import {
   DASHBOARD_PATH,
   DHCP_BASE,
   DHCP_CLASSES_PATH,
-  DHCP_LEASES_PATH,
-  DHCP_RESERVATIONS_PATH,
   findActiveGroup,
   isNavItemActive,
   navGroups,
   QUERY_LOG_PATH,
   type NavGroup,
 } from "../lib/nav";
-import {
-  useClasses,
-  useDHCPEnabled,
-  useDHCPStatus,
-  useLeasePollMs,
-  useReservations,
-  useScopes,
-} from "../hooks/use-dhcp";
+import { useDHCPEnabled } from "../hooks/use-dhcp";
 import { useManagedBy } from "../hooks/use-sync";
 import { useLiveTailStatus } from "../lib/live-tail";
 import { paletteShortcut } from "../lib/platform";
@@ -82,10 +73,6 @@ const CELL =
   "border-b-2 border-b-transparent " +
   "outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
-/** The DHCP section's four row-2 readouts. */
-const DHCP_CELL =
-  "ml-auto border-l border-l-border tracking-wider normal-case text-muted-foreground";
-
 /** Every cell that can be "the one you're on" marks it the same way. */
 const CELL_ACTIVE = "font-semibold text-foreground border-b-primary";
 const CELL_QUIET = "text-muted-foreground hover:text-foreground";
@@ -94,7 +81,7 @@ const CELL_QUIET = "text-muted-foreground hover:text-foreground";
  * The first row shows global status. The second holds navigation and page actions.
  */
 export function TopNav({ onOpenCommandPalette }: TopNavProps) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const activeGroup = findActiveGroup(pathname);
   const onDashboard = pathname === DASHBOARD_PATH;
   const onQueryLog = pathname === QUERY_LOG_PATH;
@@ -103,17 +90,22 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
   const zones = activeGroup?.id === "network";
   const monitor = onDashboard || onQueryLog;
   const system = activeGroup?.id === "system";
-  const compact = monitor || zones || system || filtering;
+  const dhcp = activeGroup?.id === "dhcp";
+  const editor =
+    (pathname === DHCP_BASE || pathname === DHCP_CLASSES_PATH) &&
+    new URLSearchParams(search).has("edit");
+  const pageHeader = zones || system || dhcp || filtering;
+  const compact = monitor || pageHeader;
   const phone = useMediaQuery(PHONE);
   if (compact && phone) {
-    // Zones, System and Filtering supply their own phone titles and contextual actions.
+    // Outside Monitor, each page supplies its own phone title and actions.
     const warnings = (
       <div className="flex shrink-0 flex-wrap justify-center empty:hidden [&>*]:min-h-11">
         <PauseControl variant="warning" />
         <StatusCell compact warningsOnly />
       </div>
     );
-    if (zones || system || filtering) return warnings;
+    if (pageHeader) return warnings;
     return (
       <header data-slot="top-nav" className="shrink-0 bg-background">
         <div className="flex h-16 items-center gap-1 px-1">
@@ -213,11 +205,17 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
           screen). A row of tabs there would offer a section the current page
           does not belong to, and an empty strip would just be a stray
           hairline under the bar. */}
-      {activeGroup && !zones && (
+      {activeGroup && !zones && !editor && (
         <div
           className={cn(
             "flex items-stretch border-b border-border bg-card",
-            monitor ? "h-11 pl-3 pr-6" : system || filtering ? "h-12.5 pl-4" : "h-10",
+            monitor
+              ? "h-11 pl-3 pr-6"
+              : dhcp
+                ? "h-12 pl-3"
+                : system || filtering
+                  ? "h-12.5 pl-4"
+                  : "h-10",
           )}
         >
           <nav
@@ -232,11 +230,13 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
                 className={cn(
                   filtering
                     ? "flex min-w-[110px] items-center justify-center border-b-2 border-b-transparent px-7 text-sm font-medium last:px-11"
-                    : system
-                      ? "flex min-w-29.5 items-center justify-center border-b-2 border-b-transparent text-sm font-medium"
-                      : monitor
-                        ? COMPACT_TAB
-                        : CELL,
+                    : dhcp
+                      ? "flex items-center justify-center border-b-2 border-b-transparent px-7 text-sm font-medium"
+                      : system
+                        ? "flex min-w-29.5 items-center justify-center border-b-2 border-b-transparent text-sm font-medium"
+                        : monitor
+                          ? COMPACT_TAB
+                          : CELL,
                   CELL_QUIET,
                   isNavItemActive(pathname, item) && CELL_ACTIVE,
                 )}
@@ -248,12 +248,6 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
 
           {onDashboard && <WindowCells />}
           {onQueryLog && <QueryLogCells />}
-
-          {/* Each readout shares the query already used by its DHCP page. */}
-          {pathname === DHCP_BASE && <ScopesCell />}
-          {pathname === DHCP_LEASES_PATH && <LeasesPollCell />}
-          {pathname === DHCP_RESERVATIONS_PATH && <ReservationsCell />}
-          {pathname === DHCP_CLASSES_PATH && <ClassesCell />}
         </div>
       )}
     </header>
@@ -331,69 +325,6 @@ function QueryLogCells({ phone = false }: { phone?: boolean }) {
         {!phone && action}
       </button>
     </div>
-  );
-}
-
-/**
- * DHCP › Scopes' row-2 readout: how many subnets this box hands out on, and how much
- * of their pools is actually in use.
- */
-function ScopesCell() {
-  const scopes = useScopes();
-  const status = useDHCPStatus();
-  if (!scopes.data || !status.data) return null;
-
-  const total = scopes.data.length;
-  const leased = status.data.scopes.reduce((sum, s) => sum + s.leased, 0);
-  const pool = status.data.scopes.reduce((sum, s) => sum + s.pool_size, 0);
-
-  return (
-    <output aria-label="Scopes" className={cn(CELL, DHCP_CELL)}>
-      {total} {total === 1 ? "scope" : "scopes"} · {leased} leased of {pool}
-    </output>
-  );
-}
-
-/** DHCP › Leases' row-2 readout: this table is live, and on whose schedule. */
-function LeasesPollCell() {
-  const seconds = Math.round(useLeasePollMs() / 1000);
-
-  return (
-    <output aria-label="Lease table" className={cn(CELL, DHCP_CELL, "gap-2")}>
-      <span aria-hidden="true" className="size-1.5 shrink-0 bg-primary" />
-      LIVE · every {seconds} s
-    </output>
-  );
-}
-
-/** DHCP › Reservations' row-2 readout: how many fixed addresses exist, and
- * across how many scopes — the second number being what makes the page's
- * scope filter worth reaching for. */
-function ReservationsCell() {
-  const reservations = useReservations();
-  if (!reservations.data) return null;
-
-  const total = reservations.data.length;
-  const scopes = new Set(reservations.data.map((r) => r.scope_id)).size;
-
-  return (
-    <output aria-label="Reservations" className={cn(CELL, DHCP_CELL)}>
-      {total} {total === 1 ? "reservation" : "reservations"} · {scopes}{" "}
-      {scopes === 1 ? "scope" : "scopes"}
-    </output>
-  );
-}
-
-/** DHCP › Classes' row-2 readout: how many classes exist. */
-function ClassesCell() {
-  const classes = useClasses();
-  if (!classes.data) return null;
-
-  const total = classes.data.length;
-  return (
-    <output aria-label="Classes" className={cn(CELL, DHCP_CELL)}>
-      {total} {total === 1 ? "class" : "classes"}
-    </output>
   );
 }
 

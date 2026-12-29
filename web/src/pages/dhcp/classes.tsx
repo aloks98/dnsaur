@@ -1,5 +1,6 @@
 import { Fragment, useState, type ReactNode } from "react";
-import { Plus, TriangleAlert } from "lucide-react";
+import { Link } from "react-router";
+import { ArrowRight } from "lucide-react";
 import { toast } from "sonner";
 import {
   useFieldArray,
@@ -11,28 +12,13 @@ import {
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
   Button,
   cn,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   Form,
   FormField,
   Input,
   NativeSelect,
   NativeSelectOption,
-  Skeleton,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
 } from "@e412/rnui-react";
 import { ApiError } from "../../api/client";
 import type { DHCPClass, DHCPScope } from "../../api/types";
@@ -45,8 +31,7 @@ import {
   type ClassInput,
 } from "../../hooks/use-dhcp";
 import { useSharedReadOnly } from "../../hooks/use-sync";
-import { ManagedNotice } from "../../components/managed-notice";
-import { StaleDataAlert } from "../../components/stale-data-alert";
+
 import { ConfirmDeleteDialog } from "../dialogs";
 import { requiredText } from "../../lib/schemas";
 import {
@@ -54,17 +39,32 @@ import {
   clientOptionsShape,
   clientOptionsToForm,
   clientOptionsToInput,
+  type ClientOptionFields,
+} from "./client-options";
+
+import { PHONE, useMediaQuery } from "../../hooks/use-media-query";
+import { DHCP_BASE } from "../../lib/nav";
+import {
   Field,
   MiniTable,
   useRowErrorIds,
-  OptionsSection,
-  type ClientOptionFields,
-} from "./scopes";
-
-/** The board's five columns, shared by the head and every row. */
-const GRID = "grid grid-cols-[1fr_300px_1fr_96px_104px] items-center gap-3.5 px-4";
-
-// --- pure helpers ------------------------------------------------------------
+  Editor,
+  Section,
+  EditorUnavailable,
+  useEditorExit,
+  useEditorRoute,
+} from "./editor";
+import {
+  action,
+  address,
+  columns,
+  row,
+  ListBody,
+  ListHeader,
+  PhoneRow,
+  RowActions,
+  useFilters,
+} from "./ui";
 
 type MatcherKind = "vendor" | "mac";
 
@@ -222,10 +222,9 @@ function MatchersTable({
 
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <span className="text-[12.5px] leading-none font-medium">Matchers</span>
       <MiniTable
-        columns={["Kind", "Value"]}
-        template="grid-cols-[120px_1fr_64px]"
+        columns={["Match by", "Prefix"]}
+        template="sm:grid-cols-[32%_1fr_44px]"
         noun="matcher"
         rowError={rowError}
         errorId={errorId}
@@ -241,8 +240,8 @@ function MatchersTable({
                   aria-label={`Matcher ${index + 1} kind`}
                   aria-describedby={describedBy(index)}
                 >
-                  <NativeSelectOption value="vendor">vendor</NativeSelectOption>
-                  <NativeSelectOption value="mac">mac</NativeSelectOption>
+                  <NativeSelectOption value="vendor">Vendor prefix</NativeSelectOption>
+                  <NativeSelectOption value="mac">MAC prefix</NativeSelectOption>
                 </NativeSelect>
               )}
             />
@@ -268,24 +267,35 @@ function MatchersTable({
         addLabel="Add matcher"
       />
       {tableError !== undefined && (
-        <p role="alert" className="font-mono text-[11px] text-destructive-foreground">
+        <p role="alert" className="text-sm text-destructive-foreground">
           {tableError}
         </p>
       )}
-      <p className="text-[11px] text-muted-foreground">A client matches when any row matches.</p>
     </div>
   );
 }
 
-/** Create and edit in one dialog, the scope dialog's shell. `target` null is
- * the create case. */
-function ClassDialog({ target, onClose }: { target: DHCPClass | null; onClose: () => void }) {
+function ClassEditor({
+  target,
+  onClose,
+  onDelete,
+  managed,
+  scopes,
+}: {
+  target: DHCPClass | null;
+  onClose: () => void;
+  onDelete: (exit: () => void) => void;
+  managed: boolean;
+  scopes: DHCPScope[] | undefined;
+}) {
   const create = useCreateClass();
   const update = useUpdateClass();
   const form = useForm<ClassFormValues>({
     resolver: zodResolver(classFormSchema),
     defaultValues: toFormValues(target),
+    disabled: managed,
   });
+  const { onSaved, prompt } = useEditorExit(form.formState.isDirty, onClose);
   const isPending = create.isPending || update.isPending;
   const live = matcherRowErrors(useWatch({ control: form.control, name: "matchers" }));
   const [tab, setTab] = useState<string>(TAB_MATCHERS);
@@ -305,9 +315,9 @@ function ClassDialog({ target, onClose }: { target: DHCPClass | null; onClose: (
     };
     const body = toInput(values);
     if (target) {
-      update.mutate({ id: target.id, ...body }, { onSuccess: onClose, onError });
+      update.mutate({ id: target.id, ...body }, { onSuccess: onSaved, onError });
     } else {
-      create.mutate(body, { onSuccess: onClose, onError });
+      create.mutate(body, { onSuccess: onSaved, onError });
     }
   }
 
@@ -317,265 +327,229 @@ function ClassDialog({ target, onClose }: { target: DHCPClass | null; onClose: (
     setTab(fields.some((f) => f === "name" || f === "matchers") ? TAB_MATCHERS : TAB_OPTIONS);
   }
 
-  return (
-    <Dialog open onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="sm:max-w-[720px]">
-        <DialogHeader>
-          <DialogTitle>{target ? `Edit class · ${target.name}` : "New class"}</DialogTitle>
-          <DialogDescription className="sr-only">
-            Who the class matches on Matchers, what they are handed on Client options.
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={(e) => void form.handleSubmit(onSubmit, onInvalid)(e)}
-            noValidate
-            className="flex flex-col gap-3.5"
-          >
-            <Tabs value={tab} onValueChange={setTab}>
-              <TabsList>
-                <TabsTrigger value={TAB_MATCHERS}>Matchers</TabsTrigger>
-                <TabsTrigger value={TAB_OPTIONS}>Client options</TabsTrigger>
-              </TabsList>
-              <TabsContent value={TAB_MATCHERS} className="flex flex-col gap-3.5 pt-3.5">
-                <div className="max-w-[320px]">
-                  <FormField
-                    control={form.control}
-                    name="name"
-                    render={({ field }) => (
-                      <Field label="Name">
-                        <Input {...field} placeholder="iot" autoComplete="off" />
-                      </Field>
-                    )}
-                  />
-                </div>
-                <MatchersTable form={form} live={live} />
-              </TabsContent>
-              <TabsContent value={TAB_OPTIONS} className="flex flex-col gap-5 pt-3.5">
-                <OptionsSection head="Names &amp; DNS">
-                  <div className="grid gap-3.5 gap-x-6 sm:grid-cols-2">
-                    <FormField
-                      control={form.control}
-                      name="dns_servers"
-                      render={({ field }) => (
-                        <Field label="DNS servers" hint="addresses">
-                          <Input
-                            {...field}
-                            placeholder="inherit"
-                            autoComplete="off"
-                            className="font-mono"
-                          />
-                        </Field>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="domain"
-                      render={({ field }) => (
-                        <Field label="DNS suffix">
-                          <Input
-                            {...field}
-                            placeholder="inherit"
-                            autoComplete="off"
-                            className="font-mono"
-                          />
-                        </Field>
-                      )}
-                    />
-                  </div>
-                </OptionsSection>
-                <ClientOptionSections inherit />
-              </TabsContent>
-            </Tabs>
-
-            <DialogFooter>
-              <DialogClose render={<Button type="button" size="sm" variant="ghost" />}>
-                Cancel
-              </DialogClose>
-              <Button
-                type="submit"
-                size="sm"
-                disabled={isPending || live.some((e) => e !== undefined)}
-              >
-                {isPending ? "Saving…" : "Save"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-// --- the table -----------------------------------------------------------------
-
-function ClassRow({
-  c,
-  pools,
-  managed,
-  onEdit,
-  onDelete,
-}: {
-  c: DHCPClass;
-  /** undefined while the scopes are not loaded: no count is shown then, so
-   * a failed load never reads as "0 pools". */
-  pools: number | undefined;
-  managed: boolean;
-  onEdit: () => void;
-  onDelete: () => void;
-}) {
-  const summary = classSummary(c);
-  return (
-    <div data-testid="class-row" className={cn(GRID, "border-b border-border-muted py-2")}>
-      <span className="truncate font-mono text-[12.5px] font-medium whitespace-nowrap">
-        {c.name}
-      </span>
-      <span className="flex min-w-0 font-mono text-xs" title={c.matchers.join(", ")}>
-        <span className="min-w-0 truncate">{c.matchers.slice(0, 2).join(", ")}</span>
-        {c.matchers.length > 2 && (
-          <span className="ml-2 shrink-0 text-[10.5px] text-muted-foreground">
-            +{c.matchers.length - 2}
+  const used = scopes?.flatMap((s) =>
+    s.pools
+      .filter((pool) => pool.class_id === target?.id)
+      .map((pool) => (
+        <div key={pool.id} className="flex flex-wrap items-center gap-x-5">
+          <span className="text-base font-medium wrap-anywhere">{s.name}</span>
+          <span className={cn(address, "text-muted-foreground")}>
+            {pool.start} – {pool.end}
           </span>
+          <Link className={cn(action, "ml-auto")} to={DHCP_BASE + "?edit=" + s.id}>
+            View scope <ArrowRight size={16} />
+          </Link>
+        </div>
+      )),
+  );
+  const matchers = (
+    <>
+      <Section compact head="General">
+        <div className="grid sm:grid-cols-2 sm:gap-6">
+          <FormField
+            control={form.control}
+            name="name"
+            render={({ field }) => (
+              <Field label="Class name">
+                <Input {...field} autoComplete="off" placeholder="printers" />
+              </Field>
+            )}
+          />
+        </div>
+      </Section>
+      <Section
+        compact
+        head="Matchers"
+        aside={<p className="text-muted-foreground">A device matches if any prefix matches.</p>}
+      >
+        <MatchersTable form={form} live={live} />
+      </Section>
+      {target && (
+        <Section head="Used by">
+          {used?.length ? (
+            used
+          ) : (
+            <p className="text-muted-foreground">{scopes ? "No pools" : "Usage unavailable"}</p>
+          )}
+        </Section>
+      )}
+    </>
+  );
+  const options = (
+    <ClientOptionSections inherit>
+      <FormField
+        control={form.control}
+        name="dns_servers"
+        render={({ field }) => (
+          <Field label="DNS servers">
+            <Input {...field} placeholder="Inherit" autoComplete="off" className="font-mono" />
+          </Field>
         )}
-      </span>
-      <span className={cn("truncate font-mono text-xs", summary === "" && "text-muted-foreground")}>
-        {summary === "" ? "inherits scope" : summary}
-      </span>
-      <span className={cn("font-mono text-xs", !pools && "text-muted-foreground")}>
-        {pools === undefined ? "—" : poolsLabel(pools)}
-      </span>
-      <span className="flex items-center justify-end gap-0.5">
-        <Button type="button" size="sm" variant="ghost" disabled={managed} onClick={onEdit}>
-          Edit
-        </Button>
-        <Button type="button" size="sm" variant="ghost" disabled={managed} onClick={onDelete}>
-          Delete
-        </Button>
-      </span>
-    </div>
+      />
+      <FormField
+        control={form.control}
+        name="domain"
+        render={({ field }) => (
+          <Field label="DNS suffix">
+            <Input {...field} placeholder="Inherit" autoComplete="off" />
+          </Field>
+        )}
+      />
+    </ClientOptionSections>
+  );
+  const invalid = live.some(Boolean);
+  return (
+    <Form {...form}>
+      <Editor
+        noun="class"
+        name={target?.name}
+        summary={tab === TAB_OPTIONS && target?.name}
+        tab={tab}
+        onTab={setTab}
+        onSubmit={form.handleSubmit(onSubmit, onInvalid)}
+        pending={isPending}
+        invalid={invalid}
+        managed={managed}
+        close={onClose}
+        tabs={[
+          { id: TAB_MATCHERS, label: "Matchers", content: matchers, invalid },
+          { id: TAB_OPTIONS, label: "Client options", content: options },
+        ]}
+        extra={
+          target &&
+          !managed && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="my-4 text-destructive-foreground"
+              disabled={isPending}
+              onClick={() => onDelete(onSaved)}
+            >
+              Delete class
+            </Button>
+          )
+        }
+      />
+      {prompt}
+    </Form>
   );
 }
 
-/** DHCP › Classes. One row per class, the dialog that writes one, and the
- * delete that refuses while a pool names it. */
+const GRID = "sm:grid-cols-[1fr_1.75fr_1fr_102px] lg:grid-cols-[1fr_1.8fr_1.55fr_.9fr_102px]";
+
 export function DHCPClasses() {
   const classes = useClasses();
   const scopes = useScopes().data;
   const usage = classUsage(scopes);
   const managed = useSharedReadOnly();
   const deleteClass = useDeleteClass();
-
-  const [dialogFor, setDialogFor] = useState<DHCPClass | null | undefined>(undefined);
-  const [deleteTarget, setDeleteTarget] = useState<DHCPClass | null>(null);
-  // The server's 409, when the scope list here was stale.
+  const phone = useMediaQuery(PHONE);
+  const { controls, matches, filtered } = useFilters();
+  const { edit, open, close } = useEditorRoute();
+  const target = classes.data?.find((c) => String(c.id) === edit);
+  const [deletion, setDeletion] = useState<{ item: DHCPClass; exit?: () => void } | null>(null);
+  const deleteTarget = deletion?.item;
   const [refusal, setRefusal] = useState<string | null>(null);
-
-  const rows = classes.data ?? [];
   const inUse = deleteTarget ? usage.get(deleteTarget.id) : undefined;
   const blocked = inUse !== undefined || refusal !== null;
-
-  const newButton = (
-    <Button
-      type="button"
-      size="sm"
-      variant="outline"
-      disabled={managed}
-      onClick={() => setDialogFor(null)}
-    >
-      <Plus />
-      New class
-    </Button>
-  );
-
-  let body: ReactNode;
-  if (classes.isPending) {
-    body = (
-      <div className="flex flex-col gap-2 p-4" aria-hidden="true">
-        {Array.from({ length: 3 }).map((_, i) => (
-          <Skeleton key={i} className="h-8 w-full" />
-        ))}
-      </div>
-    );
-  } else if (classes.data === undefined) {
-    body = (
-      <div className="p-4">
-        <Alert variant="destructive">
-          <TriangleAlert />
-          <AlertTitle>Couldn&apos;t load classes</AlertTitle>
-          <AlertDescription>Try refreshing the page.</AlertDescription>
-        </Alert>
-      </div>
-    );
-  } else if (rows.length === 0) {
-    body = (
-      <div className="flex flex-col items-start gap-2 py-12 pr-4 pl-8">
-        <p className="font-heading text-sm font-semibold">No classes yet</p>
-        <p className="text-xs text-muted-foreground">
-          A class matches clients by vendor or MAC prefix and gives them their own options.
-        </p>
-        {newButton}
-      </div>
-    );
+  const rows = (classes.data ?? []).filter((c) => matches(c.name, ...c.matchers));
+  let content: ReactNode;
+  if (edit !== null) {
+    content =
+      target || (!managed && edit === "new") ? (
+        <ClassEditor
+          key={edit}
+          target={target ?? null}
+          managed={managed}
+          scopes={scopes}
+          onClose={close}
+          onDelete={(exit) => target && setDeletion({ item: target, exit })}
+        />
+      ) : (
+        <EditorUnavailable pending={classes.isPending} close={close} />
+      );
   } else {
-    body = rows.map((c) => (
-      <ClassRow
-        key={c.id}
-        c={c}
-        pools={scopes === undefined ? undefined : (usage.get(c.id)?.pools ?? 0)}
-        managed={managed}
-        onEdit={() => setDialogFor(c)}
-        onDelete={() => setDeleteTarget(c)}
-      />
-    ));
+    content = (
+      <>
+        <ListHeader managed={managed} create={{ label: "New class", onClick: () => open("new") }}>
+          {controls}
+        </ListHeader>
+        <ListBody query={classes} noun="classes" empty={!rows.length} filtered={filtered}>
+          <div className={cn(columns, GRID)}>
+            <span>Name</span>
+            <span>Matches</span>
+            <span className="hidden lg:block">Client options</span>
+            <span>Used by</span>
+          </div>
+          {rows.map((c) => {
+            const count = scopes ? poolsLabel(usage.get(c.id)?.pools ?? 0) : "Unknown";
+            const options = classSummary(c) || "Inherit from scope";
+            const matchers = c.matchers.map(toRow);
+            const edit = () => open(c.id);
+            if (phone)
+              return (
+                <PhoneRow key={c.id} onClick={edit}>
+                  <span className="flex justify-between gap-2">
+                    <strong className="text-base">{c.name}</strong>
+                    <span className="shrink-0 text-muted-foreground">
+                      {count === "0 pools" ? "Unused" : count}
+                    </span>
+                  </span>
+                  {matchers.slice(0, matchers.length > 2 ? 1 : 2).map(({ kind, value }, i) => (
+                    <span key={i} className="flex gap-2">
+                      <span className="shrink-0 text-muted-foreground">
+                        {kind === "mac" ? "MAC" : "Vendor"} prefix
+                      </span>
+                      <span className={address}>{value}</span>
+                    </span>
+                  ))}
+                  <span className="text-muted-foreground">
+                    {matchers.length > 2 && (
+                      <span className="mr-2 font-semibold text-primary">
+                        +{matchers.length - 1} more prefixes
+                      </span>
+                    )}
+                    {options}
+                  </span>
+                </PhoneRow>
+              );
+            return (
+              <div key={c.id} data-testid="class-row" className={cn(row, GRID, "min-h-19.5")}>
+                <strong className="text-base font-semibold">{c.name}</strong>
+                <div className="grid gap-1">
+                  {matchers.map(({ kind, value }, i) => (
+                    <div key={i} className="grid grid-cols-[65px_1fr] lg:grid-cols-[112px_1fr]">
+                      <span className="text-muted-foreground">
+                        {kind === "mac" ? "MAC" : "Vendor"}
+                        <span className="hidden lg:inline"> prefix</span>
+                      </span>
+                      <span className={address}>{value}</span>
+                    </div>
+                  ))}
+                </div>
+                <span className="hidden lg:block">{options}</span>
+                <span>{count}</span>
+                <RowActions
+                  name={c.name}
+                  disabled={managed}
+                  onEdit={edit}
+                  onDelete={() => setDeletion({ item: c })}
+                />
+              </div>
+            );
+          })}
+        </ListBody>
+      </>
+    );
   }
-
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-x-auto">
-      <div className="flex shrink-0 items-center gap-2.5 border-b border-border px-4 py-2.5">
-        <span className="font-heading text-[13.5px] leading-none font-semibold tracking-tight">
-          Classes
-        </span>
-        <div className="ml-auto flex items-center gap-3">
-          {managed && <ManagedNotice />}
-          {newButton}
-        </div>
-      </div>
-
-      {classes.isError && classes.data !== undefined && (
-        <div className="shrink-0 border-b border-border p-3">
-          <StaleDataAlert
-            what="classes"
-            onRetry={() => void classes.refetch()}
-            isRetrying={classes.isFetching}
-          />
-        </div>
-      )}
-
-      <div
-        className={cn(
-          GRID,
-          "shrink-0 border-b border-border py-2",
-          "font-mono text-[9.5px] leading-none font-medium tracking-[0.14em] text-muted-foreground uppercase",
-        )}
-      >
-        <span>Name</span>
-        <span>Matchers</span>
-        <span>Options</span>
-        <span>Pools</span>
-        <span className="text-right">Actions</span>
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-y-auto">{body}</div>
-
-      {dialogFor !== undefined && (
-        <ClassDialog target={dialogFor} onClose={() => setDialogFor(undefined)} />
-      )}
-
+    <div className="flex min-h-0 flex-1 flex-col">
+      {content}
       <ConfirmDeleteDialog
-        open={deleteTarget !== null}
+        open={!!deleteTarget}
         onOpenChange={(open) => {
           if (open) return;
-          setDeleteTarget(null);
+          setDeletion(null);
           setRefusal(null);
         }}
         title={
@@ -593,11 +567,14 @@ export function DHCPClasses() {
               )))
         }
         isPending={deleteClass.isPending}
-        disabled={blocked}
+        disabled={managed || blocked}
         onConfirm={() =>
           deleteTarget &&
           deleteClass.mutate(deleteTarget.id, {
-            onSuccess: () => setDeleteTarget(null),
+            onSuccess: () => {
+              deletion?.exit?.();
+              setDeletion(null);
+            },
             onError: (err) => {
               if (err instanceof ApiError && err.status === 409) setRefusal(err.message);
               else toast.error(err instanceof ApiError ? err.message : "Couldn't delete the class");

@@ -37,18 +37,18 @@
   display: none;
 }
 
-/* The System editors and their portaled dialogs share the same touch targets. */
-.system-form
+/* System and DHCP editors share the same touch targets. */
+:is(.system-form, .dhcp-form)
   :is(input:not([type="checkbox"], [type="radio"], [type="hidden"], [data-input-otp]), select) {
   @apply h-11 border-muted-foreground bg-white text-[15px] focus-visible:border-ring aria-invalid:border-destructive dark:bg-card;
 }
-.system-form [data-slot="native-select-wrapper"] {
+:is(.system-form, .dhcp-form) [data-slot="native-select-wrapper"] {
   @apply w-full min-w-0;
 }
-.system-form [data-slot="button"] {
+:is(.system-form, .dhcp-form) [data-slot="button"] {
   @apply min-h-11 text-sm;
 }
-.system-form button.border-border {
+:is(.system-form, .dhcp-form) button.border-border {
   @apply border-muted-foreground bg-white text-primary hover:bg-accent dark:bg-card;
 }
 .system-dialog [data-slot="dialog-title"] {
@@ -59,4 +59,10 @@
 }
 [data-slot="dialog-overlay"]:has(~ .system-dialog) {
   @apply bg-foreground/60 backdrop-blur-none dark:bg-black/70;
+}
+
+/* The off state must remain visible against the table in both themes. */
+.dhcp-form [data-slot="switch"][data-unchecked],
+.dhcp-scope [data-slot="switch"][data-unchecked] {
+  @apply bg-muted-foreground;
 }
