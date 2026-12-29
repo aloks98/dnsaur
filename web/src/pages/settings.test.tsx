@@ -51,19 +51,19 @@ function mockSettings(settings: Settings) {
   server.use(http.get("/api/v1/settings", () => HttpResponse.json(settings)));
 }
 
-test("renders each grouped Card section with the current values populated", async () => {
+test("lists settings sections and shows their current values", async () => {
   mockSettings(fullSettings());
 
   renderWithProviders(<SettingsPage />);
 
-  expect(await screen.findByText("Upstreams")).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Upstreams" })).toBeInTheDocument();
   expect(screen.getByText("Blocking")).toBeInTheDocument();
   expect(screen.getByText("Cache")).toBeInTheDocument();
-  expect(screen.getByText("Query Logging")).toBeInTheDocument();
+  expect(screen.getByText("Query logging")).toBeInTheDocument();
   expect(screen.getByText("Lists")).toBeInTheDocument();
   expect(screen.getByText("Protocols")).toBeInTheDocument();
 
-  expect(screen.getByRole("radio", { name: /^plain/i })).toBeChecked();
+  expect(screen.getByLabelText("Transport")).toHaveValue("plain");
   expect(screen.getAllByLabelText("Address").map((el) => (el as HTMLInputElement).value)).toEqual([
     "1.1.1.1:53",
     "1.0.0.1:53",
@@ -73,13 +73,9 @@ test("renders each grouped Card section with the current values populated", asyn
   // spinner buys nothing on a seconds field.
   expect(screen.getByLabelText(/^blocked response ttl/i)).toHaveValue("30");
 
-  // One-of choices are radio lists now, so every option is readable without
-  // opening anything.
-  expect(screen.getByRole("radio", { name: /null-ip/i })).toBeChecked();
-  expect(screen.getByRole("radio", { name: /nxdomain/i })).not.toBeChecked();
-
-  const save = screen.getByRole("button", { name: /^save changes$/i });
-  expect(save).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "Blocking" }));
+  expect(screen.getByLabelText("Blocking mode")).toHaveValue("null-ip");
+  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
 });
 
 test("query log exclusions can be added, edited, disabled and deleted", async () => {
@@ -100,11 +96,12 @@ test("query log exclusions can be added, edited, disabled and deleted", async ()
     const button = screen.getByRole("button", { name: "Save changes" });
     const count = writes.length;
     await user.click(button);
-    await waitFor(() => expect(button).toBeDisabled());
+    await waitFor(() => expect(button).not.toBeInTheDocument());
     expect(writes).toHaveLength(count + 1);
     expect(writes.at(-1)).toEqual({ key: "qlog.exclusions", rules });
   };
 
+  await user.click(await screen.findByRole("button", { name: "Query logging" }));
   await user.click(await screen.findByRole("button", { name: "Add exclusion" }));
   const rule = {
     domain: "localhost",
@@ -140,8 +137,8 @@ test("shows a loading skeleton, then the form, once settings arrive", async () =
 
   renderWithProviders(<SettingsPage />);
 
-  expect(screen.queryByText("Upstreams")).not.toBeInTheDocument();
-  expect(await screen.findByText("Upstreams")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Upstreams" })).not.toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Upstreams" })).toBeInTheDocument();
 });
 
 test("shows an alert when settings fail to load", async () => {
@@ -169,8 +166,9 @@ test("a pre-existing invalid blocking.mode value blocks the whole save, and noth
   );
 
   renderWithProviders(<SettingsPage />);
-  await screen.findByText("Upstreams");
+  await screen.findByRole("button", { name: "Upstreams" });
 
+  await user.click(screen.getByRole("button", { name: "Query logging" }));
   const retentionInput = screen.getByLabelText(/^retention \(days\)$/i);
   await user.clear(retentionInput);
   await user.type(retentionInput, "45");
@@ -198,8 +196,9 @@ test("changing one field PUTs only that key and toasts success", async () => {
   const successSpy = vi.spyOn(toast, "success");
 
   renderWithProviders(<SettingsPage />);
-  await screen.findByText("Upstreams");
+  await screen.findByRole("button", { name: "Upstreams" });
 
+  await user.click(screen.getByRole("button", { name: "Blocking" }));
   const ttlInput = screen.getByLabelText(/^blocked response ttl/i);
   await user.clear(ttlInput);
   await user.type(ttlInput, "45");
@@ -222,9 +221,10 @@ test("statistics retention shows its stored value and PUTs its own key", async (
   );
 
   renderWithProviders(<SettingsPage />);
-  await screen.findByText("Upstreams");
+  await screen.findByRole("button", { name: "Upstreams" });
 
   expect(screen.getByLabelText(/^retention \(days\)$/i)).toHaveValue("90");
+  await user.click(screen.getByRole("button", { name: "Query logging" }));
   const statsInput = screen.getByLabelText(/^statistics retention \(days\)$/i);
   expect(statsInput).toHaveValue("365");
   await user.clear(statsInput);
@@ -246,21 +246,23 @@ test("only sections requiring a restart show a badge", async () => {
   mockSettings(fullSettings());
 
   renderWithProviders(<SettingsPage />);
-  await screen.findByText("Upstreams");
+  await screen.findByRole("button", { name: "Upstreams" });
 
+  const user = userEvent.setup();
   const restartSections = ["Cache", "Lists"];
-  const instantSections = ["Upstreams", "Blocking", "Query Logging", "Protocols", "Sync"];
+  const instantSections = ["Upstreams", "Blocking", "Query logging", "Protocols", "Sync"];
 
   for (const title of restartSections) {
+    await user.click(screen.getByRole("button", { name: title }));
     const section = screen.getByRole("heading", { name: title }).closest("section")!;
     expect(within(section).getByText(/needs a restart/i)).toBeInTheDocument();
   }
   for (const title of instantSections) {
+    await user.click(screen.getByRole("button", { name: title }));
     const section = screen.getByRole("heading", { name: title }).closest("section")!;
     expect(within(section).queryByText(/needs a restart/i)).not.toBeInTheDocument();
   }
 
-  expect(screen.getAllByText(/needs a restart/i)).toHaveLength(restartSections.length);
   expect(screen.queryByText(/applies instantly/i)).not.toBeInTheDocument();
 });
 
@@ -268,9 +270,9 @@ test("the upstream strategy field doesn't claim the other strategies are unimple
   mockSettings(fullSettings());
 
   renderWithProviders(<SettingsPage />);
-  await screen.findByText("Upstreams");
+  await screen.findByRole("button", { name: "Upstreams" });
 
-  const item = fieldItem("Upstream strategy");
+  const item = fieldItem("Strategy");
   expect(within(item).queryByText(/only race/i)).not.toBeInTheDocument();
   expect(within(item).queryByText(/not implemented|unimplemented/i)).not.toBeInTheDocument();
 });
@@ -287,8 +289,9 @@ test("a negative cache value is blocked client-side, no PUT", async () => {
   );
 
   renderWithProviders(<SettingsPage />);
-  await screen.findByText("Upstreams");
+  await screen.findByRole("button", { name: "Upstreams" });
 
+  await user.click(screen.getByRole("button", { name: "Cache" }));
   const minTtlInput = screen.getByLabelText(/^minimum cache ttl/i);
   await user.clear(minTtlInput);
   await user.type(minTtlInput, "-5");
@@ -310,8 +313,9 @@ test("a rejected PUT surfaces the server's error as a toast and keeps the field 
   const errorSpy = vi.spyOn(toast, "error");
 
   renderWithProviders(<SettingsPage />);
-  await screen.findByText("Upstreams");
+  await screen.findByRole("button", { name: "Upstreams" });
 
+  await user.click(screen.getByRole("button", { name: "Blocking" }));
   const ttlInput = screen.getByLabelText(/^blocked response ttl/i);
   await user.clear(ttlInput);
   await user.type(ttlInput, "999999999999");
@@ -349,7 +353,7 @@ test("a failing background refetch after a partial save keeps the form and its d
   const errorSpy = vi.spyOn(toast, "error");
 
   renderWithProviders(<SettingsPage />);
-  await screen.findByText("Upstreams");
+  await screen.findByRole("button", { name: "Upstreams" });
 
   let removeButtons = screen.getAllByRole("button", { name: /remove/i });
   fireEvent.click(removeButtons[2]);
@@ -357,6 +361,7 @@ test("a failing background refetch after a partial save keeps the form and its d
   fireEvent.click(removeButtons[1]);
   fireEvent.change(screen.getByLabelText("Address"), { target: { value: "8.8.8.8:53" } });
 
+  await user.click(screen.getByRole("button", { name: "Blocking" }));
   const ttlInput = screen.getByLabelText(/^blocked response ttl/i);
   await user.clear(ttlInput);
   await user.type(ttlInput, "45");
@@ -368,6 +373,7 @@ test("a failing background refetch after a partial save keeps the form and its d
   );
 
   // The refetch the successful PUT triggered has now failed (retry: 1, then error).
+  await user.click(await screen.findByRole("button", { name: "Back" }));
   await screen.findByText(/couldn't refresh settings/i, undefined, { timeout: 3000 });
   expect(screen.queryByText(/couldn't load settings/i)).not.toBeInTheDocument();
   expect(screen.getByLabelText("Address")).toHaveValue("8.8.8.8:53");
@@ -439,10 +445,10 @@ test("enabling a protocol and setting its certificate saves in one press", async
   errorSpy.mockClear();
 
   renderWithProviders(<SettingsPage />);
-  await screen.findByText("Protocols");
+  await user.click(await screen.findByRole("button", { name: "Protocols" }));
 
-  await user.type(screen.getByLabelText("Certificate"), CERT);
-  await user.type(screen.getByLabelText("Private key"), KEY);
+  await user.type(screen.getByLabelText("Certificate path"), CERT);
+  await user.type(screen.getByLabelText("Private key path"), KEY);
   await user.click(screen.getByRole("checkbox", { name: /DNS-over-TLS/ }));
   await user.click(screen.getAllByRole("button", { name: /^save changes$/i })[0]);
 
@@ -466,10 +472,10 @@ test("a mismatched certificate pair saved in one press is rejected, not stored",
   errorSpy.mockClear();
 
   renderWithProviders(<SettingsPage />);
-  await screen.findByText("Protocols");
+  await user.click(await screen.findByRole("button", { name: "Protocols" }));
 
-  await user.type(screen.getByLabelText("Certificate"), CERT);
-  await user.type(screen.getByLabelText("Private key"), OTHER_KEY);
+  await user.type(screen.getByLabelText("Certificate path"), CERT);
+  await user.type(screen.getByLabelText("Private key path"), OTHER_KEY);
   await user.click(screen.getAllByRole("button", { name: /^save changes$/i })[0]);
 
   await waitFor(() => expect(errorSpy).toHaveBeenCalled());
@@ -497,11 +503,11 @@ test("turning a protocol off and clearing its certificate saves in one press", a
   errorSpy.mockClear();
 
   renderWithProviders(<SettingsPage />);
-  await screen.findByText("Protocols");
+  await user.click(await screen.findByRole("button", { name: "Protocols" }));
 
   await user.click(screen.getByRole("checkbox", { name: /DNS-over-TLS/ }));
-  await user.clear(screen.getByLabelText("Certificate"));
-  await user.clear(screen.getByLabelText("Private key"));
+  await user.clear(screen.getByLabelText("Certificate path"));
+  await user.clear(screen.getByLabelText("Private key path"));
   await user.click(screen.getAllByRole("button", { name: /^save changes$/i })[0]);
 
   await waitFor(() => expect(successSpy).toHaveBeenCalledWith("3 settings updated"));
@@ -536,7 +542,7 @@ test("saving a serve.* setting keeps the status polling until the reconcile land
   );
 
   renderWithProviders(<SettingsPage />);
-  await screen.findByText("Protocols");
+  await user.click(await screen.findByRole("button", { name: "Protocols" }));
   await waitFor(() => expect(statusReads).toBeGreaterThan(0));
 
   const listen = screen.getByLabelText("DNS-over-TLS listen address");
@@ -569,12 +575,13 @@ test("a whitespace-only edit is not counted as a change", async () => {
   );
 
   renderWithProviders(<SettingsPage />);
-  await screen.findByText("Upstreams");
+  await screen.findByRole("button", { name: "Upstreams" });
 
+  await user.click(screen.getByRole("button", { name: "Blocking" }));
   await user.type(screen.getByLabelText(/^blocked response ttl/i), " ");
 
-  expect(screen.getByText("All changes saved")).toBeInTheDocument();
-  expect(screen.getAllByRole("button", { name: /^save changes$/i })[0]).toBeDisabled();
+  expect(screen.queryByText(/unsaved change/i)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
   expect(puts).toBe(0);
 });
 
@@ -584,8 +591,9 @@ test("a refetch with a new value moves a clean field and leaves a dirty one alon
   server.use(http.get("/api/v1/settings", () => HttpResponse.json(current)));
 
   const { queryClient } = renderWithProviders(<SettingsPage />);
-  await screen.findByText("Upstreams");
+  await screen.findByRole("button", { name: "Upstreams" });
 
+  await user.click(screen.getByRole("button", { name: "Blocking" }));
   const ttl = screen.getByLabelText(/^blocked response ttl/i);
   await user.clear(ttl);
   await user.type(ttl, "45");
@@ -617,12 +625,13 @@ test("a clean field the server moved is saved back from its new value", async ()
   );
 
   const { queryClient } = renderWithProviders(<SettingsPage />);
-  await screen.findByText("Upstreams");
+  await screen.findByRole("button", { name: "Upstreams" });
 
   current = fullSettings({ "qlog.retention_days": "30" });
   await act(async () => {
     await queryClient.invalidateQueries({ queryKey: ["settings"] });
   });
+  await user.click(screen.getByRole("button", { name: "Query logging" }));
   const retention = await screen.findByLabelText(/^retention \(days\)/i);
   await waitFor(() => expect(retention).toHaveValue("30"));
 
@@ -655,8 +664,9 @@ test("leaving with unsaved changes asks first, and Stay keeps them", async () =>
   mockSettings(fullSettings());
 
   renderSettingsWithNav();
-  await screen.findByText("Upstreams");
+  await screen.findByRole("button", { name: "Upstreams" });
 
+  await user.click(screen.getByRole("button", { name: "Blocking" }));
   const ttl = screen.getByLabelText(/^blocked response ttl/i);
   await user.clear(ttl);
   await user.type(ttl, "45");
@@ -676,8 +686,9 @@ test("Leave goes on to the page that was asked for", async () => {
   mockSettings(fullSettings());
 
   renderSettingsWithNav();
-  await screen.findByText("Upstreams");
+  await screen.findByRole("button", { name: "Upstreams" });
 
+  await user.click(screen.getByRole("button", { name: "Blocking" }));
   const ttl = screen.getByLabelText(/^blocked response ttl/i);
   await user.clear(ttl);
   await user.type(ttl, "45");
@@ -694,7 +705,7 @@ test("a form with nothing unsaved navigates without asking", async () => {
   mockSettings(fullSettings());
 
   renderSettingsWithNav();
-  await screen.findByText("Upstreams");
+  await screen.findByRole("button", { name: "Upstreams" });
 
   await user.click(screen.getByRole("link", { name: "Zones" }));
 
@@ -719,10 +730,10 @@ test("a cert path that saves and a key path that is rejected keeps only the key 
   );
 
   renderWithProviders(<SettingsPage />);
-  await screen.findByText("Protocols");
+  await user.click(await screen.findByRole("button", { name: "Protocols" }));
 
-  await user.type(screen.getByLabelText("Certificate"), "/etc/dnsaur/tls.crt");
-  await user.type(screen.getByLabelText("Private key"), "/etc/dnsaur/other.key");
+  await user.type(screen.getByLabelText("Certificate path"), "/etc/dnsaur/tls.crt");
+  await user.type(screen.getByLabelText("Private key path"), "/etc/dnsaur/other.key");
   await user.click(screen.getAllByRole("button", { name: /^save changes$/i })[0]);
 
   await waitFor(() =>
@@ -731,7 +742,7 @@ test("a cert path that saves and a key path that is rejected keeps only the key 
   // The rejected half stays dirty and retryable; the half that landed does
   // not, so the bar counts one rather than two.
   expect(await screen.findByText("1 unsaved change")).toBeInTheDocument();
-  expect(screen.getByLabelText("Private key")).toHaveValue("/etc/dnsaur/other.key");
+  expect(screen.getByLabelText("Private key path")).toHaveValue("/etc/dnsaur/other.key");
   expect(screen.getByText("tls: private key does not match public key")).toBeInTheDocument();
 });
 
@@ -749,11 +760,13 @@ test("Discard after a partial failure keeps what was saved", async () => {
   vi.spyOn(toast, "error");
 
   renderWithProviders(<SettingsPage />);
-  await screen.findByText("Upstreams");
+  await screen.findByRole("button", { name: "Upstreams" });
 
+  await user.click(screen.getByRole("button", { name: "Blocking" }));
   const ttl = screen.getByLabelText(/^blocked response ttl/i);
   await user.clear(ttl);
   await user.type(ttl, "45");
+  await user.click(screen.getByRole("button", { name: "Query logging" }));
   const retention = screen.getByLabelText(/^retention \(days\)/i);
   await user.clear(retention);
   await user.type(retention, "7");
@@ -761,9 +774,10 @@ test("Discard after a partial failure keeps what was saved", async () => {
 
   expect(await screen.findByText("1 unsaved change")).toBeInTheDocument();
 
+  await user.click(await screen.findByRole("button", { name: "Back" }));
   await user.click(screen.getAllByRole("button", { name: /^discard$/i })[0]);
 
-  expect(screen.getByText("All changes saved")).toBeInTheDocument();
+  expect(screen.queryByText(/unsaved change/i)).not.toBeInTheDocument();
   // The blocked TTL landed, so Discard leaves it at 45 rather than putting
   // the loaded 30 back.
   expect(screen.getByLabelText(/^blocked response ttl/i)).toHaveValue("45");
@@ -785,8 +799,8 @@ test("Back up now writes a backup and says where it went", async () => {
   );
 
   renderWithProviders(<SettingsPage />);
-  await screen.findByText("Upstreams");
 
+  await user.click(await screen.findByRole("button", { name: "Backup" }));
   await user.click(screen.getByRole("button", { name: /back up now/i }));
 
   expect(
@@ -796,7 +810,7 @@ test("Back up now writes a backup and says where it went", async () => {
   expect(posted).toBe(1);
   // It is an action, not a field: nothing about it belongs to the form's
   // unsaved-changes count.
-  expect(screen.getByText("All changes saved")).toBeInTheDocument();
+  expect(screen.queryByText(/unsaved change/i)).not.toBeInTheDocument();
 });
 
 // The 409 names the tool to run instead, which is the useful half, so it is
@@ -814,8 +828,8 @@ test("a postgres install is shown the server's own pg_dump answer", async () => 
   );
 
   renderWithProviders(<SettingsPage />);
-  await screen.findByText("Upstreams");
 
+  await user.click(await screen.findByRole("button", { name: "Backup" }));
   await user.click(screen.getByRole("button", { name: /back up now/i }));
 
   expect(
@@ -836,11 +850,13 @@ test("a replica keeps the local bands editable and shows the synced ones read-on
   // Synced: the main's to change.
   expect(screen.getByLabelText("Blocked response TTL (seconds)")).toBeDisabled();
   expect(screen.getByLabelText("Retention (days)")).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "Query logging" }));
   expect(screen.getByRole("button", { name: "Add exclusion" })).toBeDisabled();
 
   // Local: still this box's own. The Sync band is the one a replica has to
   // keep, since promotion is the way out of being one.
   expect(screen.getByLabelText("DNS-over-TLS listen address")).toBeEnabled();
+  await userEvent.click(screen.getByRole("button", { name: "Sync" }));
   expect(screen.getByRole("button", { name: "Stop following" })).toBeEnabled();
 });
 
@@ -861,7 +877,7 @@ test("the Sync band offers no key select, and keeps interval and override under 
   server.use(...replicaHandlers("https://main.lan"));
 
   renderWithProviders(<SettingsPage />);
-  await screen.findByText("Sync");
+  await user.click(await screen.findByRole("button", { name: "Sync" }));
 
   expect(screen.queryByLabelText("Sync key")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Token")).not.toBeInTheDocument();
@@ -872,19 +888,16 @@ test("the Sync band offers no key select, and keeps interval and override under 
 
   // The top bar's replica chip links to /settings#sync, so the band has to
   // be an anchor the browser can actually land on.
-  expect(document.getElementById("sync")).toContainElement(screen.getByText("Sync"));
+  expect(document.getElementById("sync")).toContainElement(
+    screen.getByRole("heading", { name: "Sync" }),
+  );
 });
 
-test("arriving at /settings#sync scrolls the band into view", async () => {
-  const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+test("arriving at /settings#sync opens the Sync panel", async () => {
   mockSettings(fullSettings());
-
   renderWithProviders(<SettingsPage />, { route: "/settings#sync" });
-  await screen.findByText("Sync");
-
-  await waitFor(() =>
-    expect(scrollIntoView.mock.contexts).toContain(document.getElementById("sync")),
-  );
+  expect(await screen.findByRole("heading", { name: "Sync" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Sync" })).toHaveAttribute("aria-current", "page");
 });
 
 // A message under a control nobody can see is a save that fails for no
@@ -894,19 +907,20 @@ test("an interval the server would refuse opens Advanced and says why", async ()
   mockSettings(fullSettings({ "sync.interval_seconds": "3" }));
 
   renderWithProviders(<SettingsPage />);
-  await screen.findByText("Sync");
+  await user.click(await screen.findByRole("button", { name: "Sync" }));
 
   expect(screen.getByRole("button", { name: /advanced/i })).toHaveAttribute(
     "aria-expanded",
     "false",
   );
+  await user.click(screen.getByRole("button", { name: "Blocking" }));
   const ttl = screen.getByLabelText(/^blocked response ttl/i);
   await user.clear(ttl);
   await user.type(ttl, "60");
   await user.click(screen.getAllByRole("button", { name: /^save changes$/i })[0]);
 
   expect(await screen.findByText("Must be 5 or more.")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /advanced/i })).toHaveAttribute(
+  expect(await screen.findByRole("button", { name: /advanced/i })).toHaveAttribute(
     "aria-expanded",
     "true",
   );
@@ -927,9 +941,10 @@ test("saving a setting re-reads the sync status the band renders", async () => {
   );
 
   renderWithProviders(<SettingsPage />);
-  await screen.findByText("Sync");
+  await user.click(await screen.findByRole("button", { name: "Sync" }));
   await waitFor(() => expect(statusReads).toBe(1));
 
+  await user.click(screen.getByRole("button", { name: "Blocking" }));
   const ttl = screen.getByLabelText(/^blocked response ttl/i);
   await user.clear(ttl);
   await user.type(ttl, "60");
@@ -943,7 +958,7 @@ test("the DHCP band is not on a box with no engine", async () => {
 
   renderWithProviders(<SettingsPage />);
 
-  expect(await screen.findByText("Upstreams")).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Upstreams" })).toBeInTheDocument();
   expect(screen.queryByText("DHCP")).not.toBeInTheDocument();
 });
 
@@ -967,7 +982,7 @@ test("the DHCP band saves exactly its own five keys", async () => {
   );
 
   renderWithProviders(<SettingsPage />);
-  expect(await screen.findByText("DHCP")).toBeInTheDocument();
+  await userEvent.click(await screen.findByRole("button", { name: "DHCP" }));
 
   const retype = async (label: RegExp, value: string) => {
     const field = screen.getByLabelText(label);
@@ -1004,7 +1019,7 @@ test("the DHCP band refuses what the server would refuse", async () => {
   );
 
   renderWithProviders(<SettingsPage />);
-  expect(await screen.findByText("DHCP")).toBeInTheDocument();
+  await userEvent.click(await screen.findByRole("button", { name: "DHCP" }));
 
   const retype = async (label: RegExp, value: string) => {
     const field = screen.getByLabelText(label);
@@ -1032,7 +1047,7 @@ test("a replica may still name its own DHCP interfaces", async () => {
   mockSettings(fullSettings({ "dhcp.domain": "home.lan", "serve.dhcp_interfaces": "eth0" }));
 
   renderWithProviders(<SettingsPage />);
-  expect(await screen.findByText("DHCP")).toBeInTheDocument();
+  await userEvent.click(await screen.findByRole("button", { name: "DHCP" }));
 
   expect(screen.getByLabelText(/^lease dns suffix/i)).toBeDisabled();
   expect(screen.getByLabelText(/^dhcp interfaces/i)).toBeEnabled();
@@ -1062,7 +1077,7 @@ test("OIDC settings lock env values and preserve the stored secret on save", asy
     }),
   );
   renderWithProviders(<SettingsPage />);
-  await user.click(await screen.findByRole("button", { name: "Configure OIDC" }));
+  await user.click(await screen.findByRole("button", { name: "Single sign-on" }));
   expect(await screen.findByDisplayValue("https://id.example")).toBeDisabled();
   expect(screen.getByText("Environment override")).toBeVisible();
   expect(screen.getByText("https://dns.example/api/v1/auth/oidc/callback")).toBeInTheDocument();
@@ -1113,7 +1128,7 @@ test("an OIDC admin can create a local fallback and configure role rules without
     }),
   );
   renderWithProviders(<SettingsPage />);
-  await user.click(await screen.findByRole("button", { name: "Configure OIDC" }));
+  await user.click(await screen.findByRole("button", { name: "Single sign-on" }));
   expect(await screen.findByLabelText("Allowed groups")).toBeDisabled();
   expect(screen.getByLabelText("Admin groups")).toHaveValue("operators");
   expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute(
@@ -1149,9 +1164,9 @@ test("read-only users cannot edit settings or access OIDC configuration", async 
     ),
   );
   renderWithProviders(<SettingsPage />);
-  await screen.findByText("Upstreams");
+  await screen.findByRole("button", { name: "Upstreams" });
   await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Configure OIDC" })).not.toBeInTheDocument(),
+    expect(screen.queryByRole("button", { name: "Single sign-on" })).not.toBeInTheDocument(),
   );
   expect(screen.getByLabelText(/^minimum cache ttl/i)).toBeDisabled();
 });
@@ -1170,7 +1185,7 @@ test("passkey settings preserve pinned environment fields and require local conf
     }),
   );
   renderWithProviders(<SettingsPage />);
-  await user.click(await screen.findByRole("button", { name: "Configure passkeys" }));
+  await user.click(await screen.findByRole("button", { name: "Passkeys" }));
   expect(await screen.findByLabelText("Dashboard origin")).toBeDisabled();
   await user.click(screen.getByLabelText("Enable passkeys"));
   await user.type(screen.getByLabelText("Current password"), "password123");
@@ -1213,7 +1228,7 @@ test("MCP settings respect deployment overrides and confirm local changes with b
     }),
   );
   renderWithProviders(<SettingsPage />);
-  await user.click(await screen.findByRole("button", { name: "Configure MCP" }));
+  await user.click(await screen.findByRole("button", { name: "MCP server" }));
   const dialog = within(await screen.findByRole("dialog"));
   expect(await dialog.findByLabelText("Enable MCP")).toBeDisabled();
   expect(dialog.getByText("Available tools (1)")).toBeInTheDocument();
@@ -1267,7 +1282,7 @@ test("MCP settings explain missing replica writes and disabled query logging", a
     ),
   );
   renderWithProviders(<SettingsPage />);
-  await user.click(await screen.findByRole("button", { name: "Configure MCP" }));
+  await user.click(await screen.findByRole("button", { name: "MCP server" }));
   const dialog = within(await screen.findByRole("dialog"));
   expect(await dialog.findByText("Available tools (1)")).toBeVisible();
   expect(dialog.getByText(/configure OIDC/i)).toBeVisible();
@@ -1275,4 +1290,40 @@ test("MCP settings explain missing replica writes and disabled query logging", a
   expect(dialog.getByText(/replicas always/i)).toBeVisible();
   expect(dialog.getByText(/query logging is off/i)).toBeVisible();
   expect(dialog.queryByLabelText("Current password")).not.toBeInTheDocument();
+});
+
+test("retrying a partial save only resubmits failed settings and explains a restart", async () => {
+  const user = userEvent.setup();
+  const settings = fullSettings();
+  const writes: string[] = [];
+  let failCache = true;
+  server.use(
+    http.get("/api/v1/settings", () => HttpResponse.json(settings)),
+    http.put("/api/v1/settings", async ({ request }) => {
+      const { key, value } = (await request.json()) as { key: string; value: string };
+      writes.push(key);
+      if (key === "cache.max_entries" && failCache)
+        return HttpResponse.json({ error: "temporarily unavailable" }, { status: 503 });
+      settings[key] = value;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderWithProviders(<SettingsPage />);
+  await user.selectOptions(await screen.findByLabelText("Strategy"), "failover");
+  await user.click(screen.getByRole("button", { name: "Cache" }));
+  fireEvent.change(screen.getByLabelText("Maximum cache entries"), { target: { value: "5000" } });
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(
+    await screen.findByRole("dialog", { name: /1 change still needs attention/i }),
+  ).toHaveTextContent("Maximum cache entries");
+  failCache = false;
+  await user.click(screen.getByRole("button", { name: "Retry save" }));
+  expect(await screen.findByRole("dialog", { name: "Settings saved" })).toHaveTextContent(
+    "Restart dnsaur",
+  );
+  expect(writes.filter((key) => key === "upstream.strategy")).toHaveLength(1);
+  expect(writes.filter((key) => key === "cache.max_entries")).toHaveLength(2);
+  expect(settings["cache.max_entries"]).toBe("5000");
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  expect(screen.queryByText(/unsaved change/i)).toBeNull();
 });

@@ -104,6 +104,7 @@ export function useLogout() {
 /** POST /auth/password. */
 export function useChangePassword() {
   return useMutation({
+    gcTime: 0,
     mutationFn: (v: { current_password: string; new_password: string }) =>
       api.post<void>("/auth/password", v),
   });

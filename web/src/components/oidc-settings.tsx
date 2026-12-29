@@ -1,3 +1,4 @@
+import { systemDialog } from "./system-ui";
 import { Fragment, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -54,7 +55,7 @@ export function OIDCDialog({ close }: { close: () => void }) {
         if (!open) close();
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-[640px]">
+      <DialogContent className={systemDialog + " sm:max-w-[640px]"}>
         <DialogHeader>
           <DialogTitle>OpenID Connect</DialogTitle>
           <DialogDescription>

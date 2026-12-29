@@ -111,7 +111,7 @@ test("an enabled but failed protocol shows the real bind error, visually distinc
   expect(line).not.toHaveClass("text-muted-foreground");
 });
 
-test("both protocol rows render side by side, independently of each other", async () => {
+test("both protocol rows show their independent listener states", async () => {
   mockResolverStatus({
     encryption_downgraded: false,
     reason: "",
@@ -141,8 +141,7 @@ test("both protocol rows render side by side, independently of each other", asyn
   );
   expect(dohLine).toHaveClass("text-success-foreground");
 
-  const grid = dotGroup().parentElement;
-  expect(grid).toHaveClass("grid-cols-2");
+  expect(dotGroup()).not.toContainElement(dohLine);
 });
 
 test("clicking a protocol's checkbox flips its enabled setting", async () => {
@@ -241,8 +240,8 @@ test("an unreadable certificate shows the save-time rejection reason, destructiv
 
   // Both certificate path inputs flag invalid, not just the one whose save
   // actually failed — a broken pair is a fact about the pair.
-  expect(screen.getByLabelText("Certificate")).toHaveAttribute("aria-invalid", "true");
-  expect(screen.getByLabelText("Private key")).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByLabelText("Certificate path")).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByLabelText("Private key path")).toHaveAttribute("aria-invalid", "true");
 });
 
 test("the closing note about certificate order is always shown", async () => {
@@ -281,7 +280,7 @@ test("a save-time certificate rejection still shows while the status is unknown"
 
   let form: UseFormReturn<Record<string, string>> | undefined;
   renderWithProviders(<Harness values={defaultValues()} onForm={(f) => (form = f)} />);
-  await screen.findByLabelText("Certificate");
+  await screen.findByLabelText("Certificate path");
 
   act(() => {
     form?.setError(rhfName("serve.tls.cert"), {

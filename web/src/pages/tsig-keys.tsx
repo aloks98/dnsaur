@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Clipboard,
+  Copy,
+  Ellipsis,
   Eye,
   EyeOff,
   KeyRound,
@@ -11,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
@@ -20,7 +23,10 @@ import {
   AlertTitle,
   Button,
   cn,
-  CopyButton,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  FormLabel,
   EmptyState,
   Form,
   FormControl,
@@ -56,12 +62,10 @@ import {
   isBase64,
 } from "../lib/tsig";
 
-/** Mask secrets at a fixed width to avoid revealing their length. */
-export const MASK = "•".repeat(24);
-
-/** Share column widths across the header, editor and key rows. */
-const GRID = "grid grid-cols-[1fr_132px_316px_108px_116px] items-center gap-3.5 px-4";
-
+import { PHONE, useMediaQuery } from "../hooks/use-media-query";
+import { SystemHeader, systemDialog, dialogActions } from "../components/system-ui";
+const GRID =
+  "grid grid-cols-[minmax(0,2.2fr)_1.2fr_1fr_minmax(175px,1.45fr)_44px] items-center gap-3 px-5 lg:px-8";
 const keyFormSchema = z.object({
   // The same check the zones list's name field makes, and for the same
   // reason: both are `dns.CanonicalName` on the other side — see
@@ -78,467 +82,315 @@ const keyFormSchema = z.object({
 
 type KeyFormValues = z.infer<typeof keyFormSchema>;
 
-/** The three inputs, identical in the create row and the edit row. */
-function KeyFields({
-  form,
-  algorithms,
-  secretPlaceholder,
-  nameFixed = false,
-  onRegenerate,
+function usage(count: number | undefined) {
+  if (count === undefined) return "Unknown";
+  if (count === 0) return "Unused";
+  return count + " " + (count === 1 ? "zone" : "zones");
+}
+
+async function copySecret(secret: string) {
+  try {
+    await navigator.clipboard.writeText(secret);
+    toast.success("Secret copied");
+  } catch {
+    toast.error("Couldn't copy the secret. Show it and copy it manually.");
+  }
+}
+
+function KeyEditor({
+  item,
+  usedBy,
+  onClose,
 }: {
-  form: UseFormReturn<KeyFormValues>;
-  algorithms: string[];
-  secretPlaceholder?: string;
-  /** A zone names this key, so its name is not this row's to change — see
-   * EditKeyRow. The other two fields stay editable. */
-  nameFixed?: boolean;
-  onRegenerate: () => void;
+  item?: TSIGKey;
+  usedBy?: number;
+  onClose: (id?: number) => void;
+}) {
+  const create = useCreateTSIGKey();
+  const update = useUpdateTSIGKey();
+  const pending = create.isPending || update.isPending;
+  const locked = !!item && usedBy !== 0;
+  const [initialSecret] = useState(() => item?.secret ?? generateSecret());
+  const [generated, setGenerated] = useState(!item);
+  const [visible, setVisible] = useState(false);
+  const form = useForm<KeyFormValues>({
+    resolver: zodResolver(keyFormSchema),
+    defaultValues: {
+      name: item?.name ?? "",
+      algorithm: item?.algorithm ?? DEFAULT_TSIG_ALGORITHM,
+      secret: initialSecret,
+    },
+  });
+  const name = useWatch({ control: form.control, name: "name" });
+  const canonical = canonicalKeyName(name);
+  const { setFocus } = form;
+  const editorRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    setFocus(locked ? "algorithm" : "name");
+  }, [locked, setFocus]);
+
+  useEffect(() => {
+    function escape(event: KeyboardEvent) {
+      if (
+        event.key === "Escape" &&
+        !pending &&
+        !event.defaultPrevented &&
+        event.target instanceof Node &&
+        editorRef.current?.contains(event.target)
+      )
+        onClose();
+    }
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  }, [pending, onClose]);
+  function replaceSecret(generate: boolean) {
+    setVisible(false);
+    setGenerated(generate);
+    form.setValue("secret", generate ? generateSecret() : "", { shouldDirty: true });
+    form.clearErrors("secret");
+    if (!generate) form.setFocus("secret");
+  }
+  async function submit(values: KeyFormValues) {
+    try {
+      if (item) {
+        await update.mutateAsync({
+          ...values,
+          id: item.id,
+          name: locked ? item.name : values.name,
+        });
+        toast.success("Key saved");
+        onClose(item.id);
+      } else {
+        const result = await create.mutateAsync(values);
+        toast.success("Key added");
+        onClose(result.id);
+      }
+    } catch (e) {
+      if (item && e instanceof ApiError && e.status === 409)
+        form.setError("name", { message: e.message });
+      else
+        toast.error(
+          e instanceof ApiError
+            ? e.message
+            : item
+              ? "Couldn't save the key"
+              : "Couldn't add the key",
+        );
+    }
+  }
+  return (
+    <Form {...form}>
+      <form
+        ref={editorRef}
+        className="flex min-h-0 flex-1 flex-col sm:bg-accent/50 sm:px-5 sm:py-5 lg:px-8"
+        onSubmit={form.handleSubmit(submit)}
+        noValidate
+      >
+        <div className="flex items-center justify-between max-sm:min-h-16 max-sm:border-b max-sm:px-4.5">
+          <h2 className="text-xl font-bold tracking-tight">{item ? "Edit" : "New"} TSIG key</h2>
+          <Button
+            variant="ghost"
+            type="button"
+            size="icon"
+            className="w-11 sm:hidden"
+            disabled={pending}
+            aria-label="Close"
+            onClick={() => onClose()}
+          >
+            <X />
+          </Button>
+        </div>
+        <div className="max-sm:min-h-0 max-sm:flex-1 max-sm:overflow-y-auto max-sm:px-4.5 max-sm:pb-6">
+          <fieldset
+            disabled={pending}
+            className="grid min-w-0 grid-cols-1 items-start gap-5 pt-5 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_2.2fr]"
+          >
+            <FormField
+              control={form.control}
+              name="name"
+              render={({ field, fieldState }) => (
+                <FormItem>
+                  <FormLabel>Key name</FormLabel>
+                  <FormControl>
+                    <Input
+                      {...field}
+                      disabled={locked}
+                      className="font-mono"
+                      spellCheck={false}
+                      autoComplete="off"
+                      placeholder="xfer.example.org"
+                    />
+                  </FormControl>
+                  <FormMessage />
+                  {!fieldState.error && (
+                    <p className="text-sm wrap-anywhere text-muted-foreground">
+                      {locked
+                        ? usedBy === undefined
+                          ? "Usage unavailable. The name is locked."
+                          : "Used by " + usage(usedBy) + ". The name is locked."
+                        : canonical && canonical !== name
+                          ? "Saved as " + canonical
+                          : "Saved in lowercase with a trailing dot."}
+                    </p>
+                  )}
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="algorithm"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Algorithm</FormLabel>
+                  <FormControl>
+                    <NativeSelect {...field} className="font-mono">
+                      {algorithmOptions(item?.algorithm).map((a) => (
+                        <NativeSelectOption value={a} key={a}>
+                          {algorithmLabel(a)}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                  </FormControl>
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="secret"
+              render={({ field, fieldState }) => (
+                <FormItem className="min-w-0 sm:col-span-full lg:col-span-1">
+                  <FormLabel>Secret</FormLabel>
+                  <div className="flex min-w-0 items-center gap-1">
+                    <div className="relative min-w-0 flex-1">
+                      <FormControl>
+                        <Input
+                          {...field}
+                          type={visible ? "text" : "password"}
+                          autoComplete="new-password"
+                          className="pr-11 font-mono"
+                          spellCheck={false}
+                          placeholder="Base64 secret from the other server"
+                          onChange={(e) => {
+                            setGenerated(false);
+                            field.onChange(e);
+                          }}
+                        />
+                      </FormControl>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="absolute top-0 right-0 w-11"
+                        aria-label={visible ? "Hide secret" : "Show secret"}
+                        onClick={() => setVisible(!visible)}
+                      >
+                        {visible ? <EyeOff /> : <Eye />}
+                      </Button>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="w-11"
+                      disabled={!field.value}
+                      aria-label="Copy secret"
+                      onClick={() => void copySecret(field.value)}
+                    >
+                      <Copy />
+                    </Button>
+                  </div>
+                  <FormMessage />
+                  {!fieldState.error && (
+                    <p className="text-sm text-muted-foreground">
+                      {generated
+                        ? "Generated automatically · 32 bytes"
+                        : item && field.value === item.secret
+                          ? "Existing secret"
+                          : "Use the secret from the other DNS server."}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    <Button type="button" variant="outline" onClick={() => replaceSecret(true)}>
+                      <RotateCw />
+                      {generated ? "Regenerate" : "Generate"}
+                    </Button>
+                    <Button type="button" variant="ghost" onClick={() => replaceSecret(false)}>
+                      <Clipboard />
+                      {item ? "Replace secret" : "Paste existing secret"}
+                    </Button>
+                  </div>
+                </FormItem>
+              )}
+            />
+          </fieldset>
+          <p className="mt-6 text-sm text-muted-foreground sm:hidden">
+            {item
+              ? "Changing the secret also requires updating the peer."
+              : "Use the same name, algorithm and secret on the other DNS server."}
+          </p>
+        </div>
+        <div className="flex items-center gap-3 max-sm:border-t max-sm:bg-card max-sm:px-4.5 max-sm:py-3 sm:mt-3">
+          <p className="mr-auto hidden text-sm text-muted-foreground sm:block">
+            {item
+              ? "Changing the secret also requires updating the peer."
+              : "Use the same name, algorithm and secret on the other DNS server."}
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-w-24"
+            disabled={pending}
+            onClick={() => onClose()}
+          >
+            Cancel
+          </Button>
+          <Button type="submit" className="min-w-35 max-sm:grow" disabled={pending}>
+            {pending ? "Saving…" : item ? "Save changes" : "Create key"}
+          </Button>
+        </div>
+      </form>
+    </Form>
+  );
+}
+
+function SecretActions({
+  item,
+  shown,
+  toggle,
+  phone = false,
+}: {
+  item: TSIGKey;
+  shown: boolean;
+  toggle: () => void;
+  phone?: boolean;
 }) {
   return (
     <>
-      <FormField
-        control={form.control}
-        name="name"
-        render={({ field }) => (
-          <FormItem>
-            <FormControl>
-              <Input
-                {...field}
-                aria-label="Key name"
-                placeholder="xfer.e412.in"
-                autoComplete="off"
-                disabled={nameFixed}
-                className="font-mono"
-              />
-            </FormControl>
-          </FormItem>
-        )}
-      />
-      <FormField
-        control={form.control}
-        name="algorithm"
-        render={({ field }) => (
-          <FormItem>
-            <FormControl>
-              <NativeSelect {...field} aria-label="Algorithm">
-                {algorithms.map((algorithm) => (
-                  <NativeSelectOption key={algorithm} value={algorithm}>
-                    {algorithmLabel(algorithm)}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </FormControl>
-          </FormItem>
-        )}
-      />
-      <span className="flex min-w-0 items-center gap-1.5">
-        <FormField
-          control={form.control}
-          name="secret"
-          render={({ field }) => (
-            <FormItem className="min-w-0 flex-1">
-              <FormControl>
-                <Input
-                  {...field}
-                  aria-label="Secret"
-                  placeholder={secretPlaceholder}
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="font-mono"
-                />
-              </FormControl>
-            </FormItem>
-          )}
-        />
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="ghost"
-          aria-label="Generate a new secret"
-          onClick={onRegenerate}
-        >
-          <RotateCw />
-        </Button>
-      </span>
+      <Button
+        type="button"
+        variant="ghost"
+        aria-label={(shown ? "Hide" : "Show") + " the secret for " + item.name}
+        onClick={toggle}
+      >
+        {shown ? <EyeOff /> : <Eye />}
+        {shown ? "Hide" : "Show"}
+        {phone ? " secret" : ""}
+      </Button>
+      {shown && <code className="block px-4 py-3 text-sm break-all select-all">{item.secret}</code>}
+      <Button
+        type="button"
+        variant="ghost"
+        aria-label={"Copy the secret for " + item.name}
+        onClick={() => void copySecret(item.secret)}
+      >
+        <Copy />
+        Copy{phone ? " secret" : ""}
+      </Button>
     </>
   );
 }
 
-/**
- * The create row: a band under the header rather than a dialog, matching every other
- * create affordance in the app (zones, clients, tokens).
- */
-function NewKeyRow({ onClose }: { onClose: () => void }) {
-  const createKey = useCreateTSIGKey();
-  // Lazily, once: useForm reads defaultValues on first render only, so
-  // calling generateSecret() inline would burn a CSPRNG draw per render and
-  // throw all but the first away.
-  const [firstSecret] = useState(generateSecret);
-  const [pasting, setPasting] = useState(false);
-  const form = useForm<KeyFormValues>({
-    resolver: zodResolver(keyFormSchema),
-    defaultValues: { name: "", algorithm: DEFAULT_TSIG_ALGORITHM, secret: firstSecret },
-  });
-
-  useEffect(() => {
-    form.setFocus("name");
-  }, [form]);
-
-  const typedName = useWatch({ control: form.control, name: "name" });
-  const canonical = canonicalKeyName(typedName);
-  const nameError = form.formState.errors.name?.message;
-  const secretError = form.formState.errors.secret?.message;
-
-  function fillGenerated() {
-    setPasting(false);
-    form.setValue("secret", generateSecret(), { shouldValidate: false });
-    form.clearErrors("secret");
-  }
-
-  function switchToPasting() {
-    setPasting(true);
-    form.setValue("secret", "", { shouldValidate: false });
-    form.clearErrors("secret");
-    form.setFocus("secret");
-  }
-
-  function onSubmit(values: KeyFormValues) {
-    createKey.mutate(
-      // Sent as typed (trimmed by the schema), not canonicalised here: the
-      // server lowercases and fully qualifies every name it is given, and
-      // the line under this field already says what that will produce.
-      { name: values.name, algorithm: values.algorithm, secret: values.secret },
-      {
-        onSuccess: () => {
-          toast.success("Key added");
-          onClose();
-        },
-        onError: (err) =>
-          toast.error(err instanceof ApiError ? err.message : "Couldn't add the key"),
-      },
-    );
-  }
-
-  return (
-    <Form {...form}>
-      <form
-        onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
-        noValidate
-        data-slot="new-tsig-key-row"
-        className="shrink-0 border-b border-border bg-card shadow-[inset_3px_0_0_var(--primary)]"
-      >
-        <div className={cn(GRID, "py-2.5")}>
-          <KeyFields
-            form={form}
-            algorithms={algorithmOptions(undefined)}
-            secretPlaceholder={pasting ? "base64 secret from the other server" : undefined}
-            onRegenerate={fillGenerated}
-          />
-          {/* USED BY: a key that does not exist yet is used by nothing, and
-              the cell holds the column open rather than letting the actions
-              slide left. */}
-          <span />
-          <div className="flex items-center justify-end gap-1.5">
-            <Button type="submit" size="sm" disabled={createKey.isPending}>
-              {createKey.isPending ? "Adding…" : "Add"}
-            </Button>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Close the new-key row"
-              onClick={onClose}
-            >
-              <X />
-            </Button>
-          </div>
-        </div>
-
-        <div className={cn(GRID, "items-start pb-2.5 text-xs text-pretty")}>
-          <span>
-            {nameError ? (
-              <FormField control={form.control} name="name" render={() => <FormMessage />} />
-            ) : (
-              canonical !== "" && (
-                <span className="font-mono text-muted-foreground">Saved as {canonical}</span>
-              )
-            )}
-          </span>
-          <span />
-          <span className="flex items-center gap-2.5">
-            {secretError ? (
-              <FormField control={form.control} name="secret" render={() => <FormMessage />} />
-            ) : (
-              <>
-                {/* This control edits the row in place. */}
-                <button
-                  type="button"
-                  onClick={pasting ? fillGenerated : switchToPasting}
-                  className="rounded-xs text-primary underline-offset-2 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                >
-                  {pasting ? "Generate one" : "Paste an existing secret"}
-                </button>
-                {!pasting && <span className="text-muted-foreground">base64, 32 bytes</span>}
-              </>
-            )}
-          </span>
-          <span />
-          <span />
-        </div>
-      </form>
-    </Form>
-  );
-}
-
-/** PUT replaces the entire key. Preserve unchanged fields. */
-function EditKeyRow({
-  tsigKey,
-  usedBy,
-  onClose,
-}: {
-  tsigKey: TSIGKey;
-  usedBy: number;
-  onClose: () => void;
-}) {
-  const updateKey = useUpdateTSIGKey();
-  const form = useForm<KeyFormValues>({
-    resolver: zodResolver(keyFormSchema),
-    defaultValues: {
-      name: tsigKey.name,
-      algorithm: tsigKey.algorithm,
-      secret: tsigKey.secret,
-    },
-  });
-  const nameFixed = usedBy > 0;
-
-  const nameError = form.formState.errors.name?.message;
-  const secretError = form.formState.errors.secret?.message;
-
-  function onSubmit(values: KeyFormValues) {
-    updateKey.mutate(
-      { id: tsigKey.id, name: values.name, algorithm: values.algorithm, secret: values.secret },
-      {
-        onSuccess: () => {
-          toast.success("Key saved");
-          onClose();
-        },
-        onError: (err) => {
-          // A 409 is the server refusing this rename because a zone names
-          // the key — so it belongs on the name field, in the server's own
-          // words, with the attempted value still there to correct. Every
-          // other failure is the whole row's and stays a toast.
-          if (err instanceof ApiError && err.status === 409) {
-            form.setError("name", { type: "server", message: err.message });
-            return;
-          }
-          toast.error(err instanceof ApiError ? err.message : "Couldn't save the key");
-        },
-      },
-    );
-  }
-
-  return (
-    <Form {...form}>
-      <form onSubmit={(e) => void form.handleSubmit(onSubmit)(e)} noValidate>
-        <div className={cn(GRID, "py-2")}>
-          <KeyFields
-            form={form}
-            // The stored algorithm is always offered, even if this build
-            // doesn't recognise it — see lib/tsig.ts's algorithmOptions.
-            algorithms={algorithmOptions(tsigKey.algorithm)}
-            nameFixed={nameFixed}
-            onRegenerate={() => {
-              form.setValue("secret", generateSecret(), { shouldValidate: false });
-              form.clearErrors("secret");
-            }}
-          />
-          {/* Kept visible while editing, deliberately: it is the count of
-              zones whose next transfer this Save is about to change, which is
-              exactly what someone rotating a secret needs in front of them. */}
-          <UsedByCell count={usedBy} />
-          <div className="flex items-center justify-end gap-1.5">
-            <Button type="submit" size="sm" disabled={updateKey.isPending}>
-              {updateKey.isPending ? "Saving…" : "Save"}
-            </Button>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              aria-label={`Stop editing ${tsigKey.name}`}
-              onClick={onClose}
-            >
-              <X />
-            </Button>
-          </div>
-        </div>
-
-        {(nameError !== undefined || secretError !== undefined || nameFixed) && (
-          <div className={cn(GRID, "items-start pb-2.5 text-xs text-pretty")}>
-            <span>
-              {nameError ? (
-                <FormField control={form.control} name="name" render={() => <FormMessage />} />
-              ) : (
-                nameFixed && (
-                  <span className="text-muted-foreground">
-                    In use by {usedBy} {usedBy === 1 ? "zone" : "zones"}. The name can&apos;t
-                    change.
-                  </span>
-                )
-              )}
-            </span>
-            <span />
-            <span>
-              {secretError && (
-                <FormField control={form.control} name="secret" render={() => <FormMessage />} />
-              )}
-            </span>
-            <span />
-            <span />
-          </div>
-        )}
-      </form>
-    </Form>
-  );
-}
-
-function UsedByCell({ count }: { count: number }) {
-  return (
-    <span
-      className={cn(
-        "text-right font-mono text-sm",
-        count > 0 ? "text-foreground" : "text-muted-foreground",
-      )}
-    >
-      {count === 0 ? "—" : `${count} ${count === 1 ? "zone" : "zones"}`}
-    </span>
-  );
-}
-
-/** Copy the secret without making it visible. */
-function KeyRow({
-  tsigKey,
-  usedBy,
-  revealed,
-  onReveal,
-  onEdit,
-  onDelete,
-  dimActions,
-}: {
-  tsigKey: TSIGKey;
-  /** Zones whose tsig_key_id names this key — see UsedByCell. */
-  usedBy: number;
-  revealed: boolean;
-  onReveal: () => void;
-  onEdit: () => void;
-  onDelete: () => void;
-  /** Another row (or the create row) is mid-edit — see the page. */
-  dimActions: boolean;
-}) {
-  return (
-    <div className={cn(GRID, "py-2")}>
-      <span className="min-w-0 truncate font-mono text-sm" title={tsigKey.name}>
-        {tsigKey.name}
-      </span>
-      <span className="font-mono text-sm text-muted-foreground">
-        {algorithmLabel(tsigKey.algorithm)}
-      </span>
-      <span className="flex min-w-0 items-center gap-2">
-        <span
-          className={cn(
-            "min-w-0 flex-1 truncate font-mono text-sm",
-            revealed ? "text-foreground" : "tracking-wider text-muted-foreground",
-          )}
-          title={revealed ? tsigKey.secret : undefined}
-        >
-          {revealed ? tsigKey.secret : MASK}
-        </span>
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="ghost"
-          aria-label={`${revealed ? "Hide" : "Show"} the secret for ${tsigKey.name}`}
-          onClick={onReveal}
-        >
-          {revealed ? <EyeOff /> : <Eye />}
-        </Button>
-        {/* Copies without revealing: the value goes to the clipboard, the
-            row stays masked. */}
-        <CopyButton value={tsigKey.secret} label={`Copy the secret for ${tsigKey.name}`} />
-      </span>
-      <UsedByCell count={usedBy} />
-      {/* Disable competing actions during a key update. */}
-      <span className="flex items-center justify-end gap-1">
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="ghost"
-          aria-label={`Edit ${tsigKey.name}`}
-          className="disabled:opacity-30"
-          disabled={dimActions}
-          onClick={onEdit}
-        >
-          <Pencil />
-        </Button>
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="ghost"
-          aria-label={`Delete ${tsigKey.name}`}
-          className="disabled:opacity-30"
-          disabled={dimActions}
-          onClick={onDelete}
-        >
-          <Trash2 />
-        </Button>
-      </span>
-    </div>
-  );
-}
-
-/** The delete confirm: a strip under the row it is about, not a modal. */
-function DeleteConfirm({
-  tsigKey,
-  usedBy,
-  pending,
-  onCancel,
-  onConfirm,
-}: {
-  tsigKey: TSIGKey;
-  usedBy: number;
-  pending: boolean;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  const inUse = usedBy > 0;
-  return (
-    <div className="flex items-center gap-3 border-t border-border-muted px-4 pt-2 pb-2.5">
-      <TriangleAlert
-        aria-hidden="true"
-        className={cn("size-4 shrink-0", inUse && "text-destructive-foreground")}
-      />
-      <span className={cn("text-sm", inUse && "text-destructive-foreground")}>
-        {inUse
-          ? `In use by ${usedBy} ${usedBy === 1 ? "zone" : "zones"}. Remove it from them first.`
-          : `Delete ${tsigKey.name}?`}
-      </span>
-      <span className="ml-auto flex items-center gap-2">
-        <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="destructive"
-          disabled={pending || inUse}
-          onClick={onConfirm}
-        >
-          {pending ? "Deleting…" : "Delete"}
-        </Button>
-      </span>
-    </div>
-  );
-}
-
+type Task = { mode: "new" } | { mode: "details" | "edit" | "delete"; id: number };
 /** "No keys" / "1 key" / "4 keys" — the header's left-hand readout. */
 function countLabel(count: number): string {
   if (count === 0) return "No keys";
@@ -574,180 +426,262 @@ export function TSIGKeys() {
     }
     return counts;
   }, [zones.data, keys.data]);
-  const usedBy = (id: number) => usageByKeyID.get(id) ?? 0;
+  const phone = useMediaQuery(PHONE);
+  const scroller = useRef<HTMLDivElement>(null);
+  const [task, setTask] = useState<Task | null>(null);
+  const [revealed, setRevealed] = useState<number | null>(null);
+  const [saved, setSaved] = useState<number>();
+  const selected =
+    task && task.mode !== "new" ? keys.data?.find((k) => k.id === task.id) : undefined;
+  const usageReady = zones.isSuccess;
+  const usedBy = (id: number) => (usageReady ? (usageByKeyID.get(id) ?? 0) : undefined);
+  const count = selected && usedBy(selected.id);
+  const editing =
+    !sharedReadOnly && (task?.mode === "new" || (task?.mode === "edit" && !!selected));
 
-  const [addOpen, setAddOpen] = useState(false);
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [deletingId, setDeletingId] = useState<number | null>(null);
-  // One at a time, by design: revealing a second row closes the first.
-  const [revealedId, setRevealedId] = useState<number | null>(null);
-
-  const busy = addOpen || editingId !== null || deletingId !== null;
-
-  function openCreate() {
-    setAddOpen(true);
-    setEditingId(null);
-    setDeletingId(null);
-    setRevealedId(null);
+  function open(next: Task | null) {
+    setTask(next);
+    setRevealed(null);
+    if (next?.mode === "new" || next?.mode === "edit") scroller.current?.scrollTo?.(0, 0);
   }
-
-  function openEdit(id: number) {
-    setEditingId(id);
-    setAddOpen(false);
-    setDeletingId(null);
-    // A row being edited shows its secret in a field; leaving a *different*
-    // row revealed behind it just puts a second secret on screen.
-    setRevealedId(null);
-  }
-
-  function onConfirmDelete(target: TSIGKey) {
-    deleteKey.mutate(target.id, {
+  function confirmDelete(item: TSIGKey) {
+    if (sharedReadOnly || usedBy(item.id) !== 0) return;
+    deleteKey.mutate(item.id, {
       onSuccess: () => {
         toast.success("Key deleted");
-        setDeletingId(null);
-        if (revealedId === target.id) setRevealedId(null);
+        open(null);
       },
       onError: (err) => {
         if (err instanceof ApiError && err.status === 409) {
-          toast.error(`${target.name} is in use by a zone. Remove it from them first.`);
-          return;
-        }
-        toast.error(`Couldn't delete ${target.name}`);
+          toast.error(item.name + " is in use by a zone. Remove it from them first.");
+          void zones.refetch();
+        } else toast.error("Couldn't delete " + item.name);
       },
     });
   }
-
-  const hasKeys = keys.data !== undefined && keys.data.length > 0;
-
-  let body: ReactNode;
-  if (keys.isPending) {
-    body = (
-      <div className="flex flex-col gap-2 p-4" aria-hidden="true">
-        {Array.from({ length: 3 }).map((_, i) => (
-          <Skeleton key={i} className="h-8 w-full" />
-        ))}
-      </div>
-    );
-  } else if (keys.data === undefined) {
-    // isError with nothing in hand — the first load itself failed, so there is
-    // nothing to fall back to.
-    body = (
-      <div className="p-4">
-        <Alert variant="destructive">
-          <TriangleAlert />
-          <AlertTitle>Couldn&apos;t load TSIG keys</AlertTitle>
-          <AlertDescription>Try refreshing the page.</AlertDescription>
-        </Alert>
-      </div>
-    );
-  } else if (!hasKeys) {
-    // Nothing to say while the create row is open: it is already the answer
-    // to both halves of the empty state.
-    body = addOpen ? null : (
-      <div className="flex h-full flex-col items-center justify-center">
-        <EmptyState
-          icon={<KeyRound />}
-          title="No TSIG keys yet."
-          action={
-            <Button type="button" size="sm" disabled={sharedReadOnly} onClick={openCreate}>
-              <Plus />
-              New key
-            </Button>
-          }
-        />
-      </div>
-    );
-  } else {
-    body = keys.data.map((tsigKey) => (
-      <div
-        key={tsigKey.id}
-        data-testid="tsig-key-row"
-        data-slot="tsig-key-row"
-        className={cn(
-          "border-b border-border-muted",
-          editingId === tsigKey.id && "bg-card shadow-[inset_3px_0_0_var(--primary)]",
-          deletingId === tsigKey.id && "bg-card shadow-[inset_3px_0_0_var(--destructive)]",
-        )}
-      >
-        {editingId === tsigKey.id ? (
-          <EditKeyRow
-            tsigKey={tsigKey}
-            usedBy={usedBy(tsigKey.id)}
-            onClose={() => setEditingId(null)}
-          />
-        ) : (
-          <KeyRow
-            tsigKey={tsigKey}
-            usedBy={usedBy(tsigKey.id)}
-            revealed={revealedId === tsigKey.id}
-            onReveal={() => setRevealedId(revealedId === tsigKey.id ? null : tsigKey.id)}
-            onEdit={() => openEdit(tsigKey.id)}
-            onDelete={() => setDeletingId(tsigKey.id)}
-            // On a replica for the same reason as while another row is
-            // being written: these are not the thing to click.
-            dimActions={busy || sharedReadOnly}
-          />
-        )}
-        {deletingId === tsigKey.id && (
-          <DeleteConfirm
-            tsigKey={tsigKey}
-            usedBy={usedBy(tsigKey.id)}
-            pending={deleteKey.isPending}
-            onCancel={() => setDeletingId(null)}
-            onConfirm={() => onConfirmDelete(tsigKey)}
-          />
-        )}
-      </div>
-    ));
-  }
-
+  const editor = editing && (
+    <KeyEditor
+      key={selected?.id ?? "new"}
+      item={selected}
+      usedBy={count}
+      onClose={(id) => {
+        setSaved(id);
+        open(null);
+      }}
+    />
+  );
+  const newKey = (
+    <Button
+      type="button"
+      className="h-11 px-5"
+      disabled={sharedReadOnly}
+      onClick={() => open({ mode: "new" })}
+    >
+      <Plus />
+      New key
+    </Button>
+  );
+  const toggle = (item: TSIGKey) => setRevealed(revealed === item.id ? null : item.id);
+  const fullscreen = phone && editing;
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-2.5">
-        <span className="font-mono text-xs text-muted-foreground">
-          {keys.data ? countLabel(keys.data.length) : ""}
-        </span>
-        <div className="ml-auto flex items-center gap-3">
-          {sharedReadOnly && <ManagedNotice />}
-          {!addOpen && (
-            <Button type="button" size="sm" disabled={sharedReadOnly} onClick={openCreate}>
-              <Plus />
-              New key
-            </Button>
-          )}
-        </div>
+    <>
+      {!fullscreen && <SystemHeader action={sharedReadOnly ? <ManagedNotice /> : newKey} />}
+      <div
+        className={cn(
+          "system-form min-h-0 flex-1 overflow-y-auto text-[15px]",
+          fullscreen && "flex flex-col",
+        )}
+        ref={scroller}
+      >
+        {editing
+          ? editor
+          : !phone && (
+              <div className="flex min-h-22 items-center gap-3 px-5 lg:px-8">
+                <h1 className="text-2xl font-bold tracking-tight">TSIG keys</h1>
+                <span className="mr-auto text-sm text-muted-foreground">
+                  {keys.data && countLabel(keys.data.length)}
+                </span>
+                {sharedReadOnly && <ManagedNotice />}
+                {newKey}
+              </div>
+            )}
+        {!fullscreen && (
+          <>
+            {keys.isError && keys.data && (
+              <StaleDataAlert
+                what="TSIG keys"
+                onRetry={() => void keys.refetch()}
+                isRetrying={keys.isFetching}
+              />
+            )}
+            {keys.isPending ? (
+              <Skeleton className="m-5 h-14" />
+            ) : !keys.data ? (
+              <Alert variant="destructive">
+                <TriangleAlert />
+                <AlertTitle>Couldn't load TSIG keys</AlertTitle>
+                <AlertDescription>Try refreshing the page.</AlertDescription>
+              </Alert>
+            ) : !keys.data.length ? (
+              !editing && <EmptyState icon={<KeyRound />} title="No TSIG keys yet." />
+            ) : (
+              <>
+                {!phone && (
+                  <div
+                    className={cn(
+                      GRID,
+                      "min-h-10 border-y bg-card text-[13px] font-medium text-muted-foreground",
+                    )}
+                  >
+                    <span>Key name</span>
+                    <span>Algorithm</span>
+                    <span>Used by</span>
+                    <span>Secret</span>
+                  </div>
+                )}
+                {keys.data.map((item) =>
+                  editing && selected?.id === item.id ? null : (
+                    <div
+                      key={item.id}
+                      data-testid="tsig-key-row"
+                      className={cn(
+                        "border-b",
+                        !phone
+                          ? GRID + " min-h-16.5 py-2"
+                          : "grid min-h-22 grid-cols-[minmax(0,1fr)_44px] items-center px-4.5 py-4",
+                        saved === item.id && "bg-accent",
+                      )}
+                    >
+                      <span className="font-mono font-medium wrap-anywhere">{item.name}</span>
+                      <span className="text-sm wrap-anywhere text-muted-foreground sm:font-mono">
+                        {algorithmLabel(item.algorithm)}
+                        {phone && " · " + usage(usedBy(item.id))}
+                      </span>
+                      {!phone && (
+                        <>
+                          <span className="text-sm">{usage(usedBy(item.id))}</span>
+                          <div className="flex flex-wrap items-center text-muted-foreground">
+                            <SecretActions
+                              item={item}
+                              shown={revealed === item.id}
+                              toggle={() => toggle(item)}
+                            />
+                          </div>
+                        </>
+                      )}
+                      <Button
+                        className="w-11 max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={"Actions for " + item.name}
+                        disabled={editing}
+                        onClick={() => open({ mode: "details", id: item.id })}
+                      >
+                        <Ellipsis />
+                      </Button>
+                    </div>
+                  ),
+                )}
+              </>
+            )}
+          </>
+        )}
       </div>
-
-      {keys.isError && keys.data !== undefined && (
-        <div className="shrink-0 border-b border-border p-3">
-          <StaleDataAlert
-            what="TSIG keys"
-            onRetry={() => void keys.refetch()}
-            isRetrying={keys.isFetching}
-          />
-        </div>
-      )}
-
-      {/* Hide the header over the empty state. */}
-      {hasKeys && (
-        <div
-          className={cn(
-            GRID,
-            "shrink-0 border-b border-border py-2",
-            "font-mono text-xs tracking-widest text-muted-foreground uppercase",
-          )}
+      {selected && !editing && (
+        <Dialog
+          open
+          onOpenChange={(next) => {
+            if (!next && !deleteKey.isPending) open(null);
+          }}
         >
-          <span>Name</span>
-          <span>Algorithm</span>
-          <span>Secret</span>
-          <span className="text-right">Used by</span>
-          <span className="text-right">Actions</span>
-        </div>
+          <DialogContent className={systemDialog}>
+            {task?.mode === "delete" && count === 0 && !sharedReadOnly ? (
+              <>
+                <DialogTitle>Delete TSIG key?</DialogTitle>
+                <p className="wrap-anywhere">
+                  Delete {selected.name}? No zones on this server use this key.
+                </p>
+                <div className={dialogActions}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={deleteKey.isPending}
+                    onClick={() => open(null)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    className="bg-destructive text-destructive-solid-foreground hover:bg-destructive/90"
+                    disabled={deleteKey.isPending}
+                    onClick={() => confirmDelete(selected)}
+                  >
+                    {deleteKey.isPending ? "Deleting…" : "Delete key"}
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <DialogTitle>{selected.name}</DialogTitle>
+                <dl className="grid grid-cols-2 gap-3 text-sm [&>dt]:text-muted-foreground [&>dd]:text-right">
+                  <dt>Algorithm</dt>
+                  <dd>{algorithmLabel(selected.algorithm)}</dd>
+                  <dt>Used by</dt>
+                  <dd>{usage(count)}</dd>
+                </dl>
+                <div className="-mx-5 -mb-5 flex flex-col divide-y border-t sm:-mx-6 sm:-mb-6 [&>button]:min-h-13 [&>button]:justify-start [&>button]:gap-3 [&>button]:px-5">
+                  {phone && (
+                    <SecretActions
+                      phone
+                      item={selected}
+                      shown={revealed === selected.id}
+                      toggle={() => toggle(selected)}
+                    />
+                  )}
+                  {!sharedReadOnly && (
+                    <>
+                      <Button
+                        variant="ghost"
+                        onClick={() => open({ mode: "edit", id: selected.id })}
+                      >
+                        <Pencil />
+                        Edit key
+                      </Button>
+                      {count === 0 ? (
+                        <Button
+                          variant="ghost"
+                          className="text-destructive-foreground"
+                          onClick={() => open({ mode: "delete", id: selected.id })}
+                        >
+                          <Trash2 />
+                          Delete key
+                        </Button>
+                      ) : count === undefined ? (
+                        <div className="grid gap-2 p-5">
+                          <strong>Usage unavailable</strong>
+                          <p>Check which zones use this key before renaming or deleting it.</p>
+                          <Button
+                            variant="outline"
+                            disabled={zones.isFetching}
+                            onClick={() => void zones.refetch()}
+                          >
+                            {zones.isFetching ? "Checking…" : "Check again"}
+                          </Button>
+                        </div>
+                      ) : (
+                        <p className="p-5 text-sm text-muted-foreground">
+                          Used by {usage(count)}. Remove this key from{" "}
+                          {count === 1 ? "the zone" : "these zones"} before renaming or deleting it.
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              </>
+            )}
+          </DialogContent>
+        </Dialog>
       )}
-
-      {addOpen && <NewKeyRow onClose={() => setAddOpen(false)} />}
-
-      <div className="min-h-0 flex-1 overflow-y-auto">{body}</div>
-    </div>
+    </>
   );
 }

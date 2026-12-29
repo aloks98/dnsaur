@@ -13,8 +13,8 @@ test("given a plain value, the Plain transport is selected and there is no Serve
     <UpstreamsField value="1.1.1.1:53,1.0.0.1:53" onChange={vi.fn<(next: string) => void>()} />,
   );
 
-  expect(screen.getByRole("radio", { name: /plain/i })).toBeChecked();
-  expect(screen.getByRole("radio", { name: /^tls/i })).not.toBeChecked();
+  expect(screen.getByLabelText("Transport")).toHaveValue("plain");
+  expect(screen.getByLabelText("Transport")).not.toHaveValue("tls");
   expect(screen.queryByLabelText(/server name/i)).not.toBeInTheDocument();
   // The preset row only exists for encrypted transports.
   expect(screen.queryByText(/preset/i)).not.toBeInTheDocument();
@@ -28,7 +28,7 @@ test("given a tls:// value, DNS-over-TLS is selected and address/name show as se
     />,
   );
 
-  expect(screen.getByRole("radio", { name: /^tls/i })).toBeChecked();
+  expect(screen.getByLabelText("Transport")).toHaveValue("tls");
   expect(screen.getByLabelText("Address")).toHaveValue("1.1.1.1:853");
   expect(screen.getByLabelText("Server name")).toHaveValue("cloudflare-dns.com");
 });
@@ -37,7 +37,7 @@ test("choosing the Cloudflare preset under DNS-over-TLS emits a value parseUpstr
   const onChange = vi.fn<(next: string) => void>();
   render(<UpstreamsField value="" onChange={onChange} />);
 
-  fireEvent.click(screen.getByRole("radio", { name: /^tls/i }));
+  fireEvent.change(screen.getByLabelText("Transport"), { target: { value: "tls" } });
   fireEvent.click(screen.getByRole("button", { name: /^cloudflare$/i }));
 
   expect(onChange).toHaveBeenCalled();
@@ -63,7 +63,7 @@ test("choosing the Cloudflare preset under DNS-over-HTTPS shows one row with the
   const onChange = vi.fn<(next: string) => void>();
   render(<UpstreamsField value="" onChange={onChange} />);
 
-  fireEvent.click(screen.getByRole("radio", { name: /^https/i }));
+  fireEvent.change(screen.getByLabelText("Transport"), { target: { value: "https" } });
   fireEvent.click(screen.getByRole("button", { name: /^cloudflare$/i }));
 
   const emitted = onChange.mock.calls.at(-1)?.[0] as string;
@@ -81,7 +81,7 @@ test("typing a hostname into Address under DNS-over-TLS shows the fix-it message
   const onChange = vi.fn<(next: string) => void>();
   render(<UpstreamsField value="" onChange={onChange} />);
 
-  fireEvent.click(screen.getByRole("radio", { name: /^tls/i }));
+  fireEvent.change(screen.getByLabelText("Transport"), { target: { value: "tls" } });
   fireEvent.click(screen.getByRole("button", { name: /^custom$/i }));
   onChange.mockClear();
   fireEvent.change(screen.getByLabelText("Address"), {
@@ -115,7 +115,7 @@ test("correcting a rejected row emits again and clears the row error", () => {
   }
   render(<Harness />);
 
-  fireEvent.click(screen.getByRole("radio", { name: /^tls/i }));
+  fireEvent.change(screen.getByLabelText("Transport"), { target: { value: "tls" } });
   fireEvent.change(screen.getByLabelText("Address"), { target: { value: "dns.google" } });
   const rejected = onChange.mock.calls.at(-1)?.[0] as string;
   expect(rejected).toContain("dns.google");
@@ -126,7 +126,7 @@ test("correcting a rejected row emits again and clears the row error", () => {
   fireEvent.change(screen.getByLabelText("Server name"), { target: { value: "dns.google" } });
   fireEvent.change(screen.getByLabelText("Address"), { target: { value: "8.8.8.8:853" } });
 
-  expect(screen.getByRole("radio", { name: /^tls/i })).toBeChecked();
+  expect(screen.getByLabelText("Transport")).toHaveValue("tls");
   expect(
     screen.queryByText("Needs an address, not a name. Put the name in Server name."),
   ).not.toBeInTheDocument();
@@ -147,7 +147,7 @@ test("switching DNS-over-TLS to Plain keeps the addresses and drops the server n
     />,
   );
 
-  fireEvent.click(screen.getByRole("radio", { name: /plain/i }));
+  fireEvent.change(screen.getByLabelText("Transport"), { target: { value: "plain" } });
 
   expect(screen.getByText("Server names dropped.")).toBeInTheDocument();
   expect(screen.queryByLabelText(/server name/i)).not.toBeInTheDocument();
@@ -163,7 +163,7 @@ test("switching Plain with a hostname entry to DNS-over-TLS clears the entries a
   const onChange = vi.fn<(next: string) => void>();
   render(<UpstreamsField value="resolver.lan:5353" onChange={onChange} />);
 
-  fireEvent.click(screen.getByRole("radio", { name: /^tls/i }));
+  fireEvent.change(screen.getByLabelText("Transport"), { target: { value: "tls" } });
 
   expect(screen.getByText("Entries cleared — they had no address.")).toBeInTheDocument();
   expect(onChange).toHaveBeenCalledWith("");
@@ -220,7 +220,7 @@ test("plain shows only an Address column, no Server name or Path", () => {
     <UpstreamsField value="1.1.1.1:53,1.0.0.1:53" onChange={vi.fn<(next: string) => void>()} />,
   );
 
-  const headerRow = screen.getByText("Address").closest("div")!;
+  const headerRow = screen.getAllByLabelText("Address")[0].closest("div")!;
   expect(within(headerRow).queryByText("Server name")).not.toBeInTheDocument();
   expect(within(headerRow).queryByText("Path")).not.toBeInTheDocument();
 });
@@ -246,7 +246,7 @@ test("a stored value with a malformed percent-escape renders instead of throwing
     ),
   ).not.toThrow();
 
-  expect(screen.getByRole("radio", { name: /plain/i })).toBeChecked();
+  expect(screen.getByLabelText("Transport")).toHaveValue("plain");
   expect(screen.getByLabelText("Address")).toHaveValue("tls://1.1.1.1:853#a%zz");
 });
 
@@ -254,7 +254,7 @@ test("clicking Custom after a preset is applied keeps the rows and pins the chip
   const onChange = vi.fn<(next: string) => void>();
   render(<UpstreamsField value="" onChange={onChange} />);
 
-  fireEvent.click(screen.getByRole("radio", { name: /^tls/i }));
+  fireEvent.change(screen.getByLabelText("Transport"), { target: { value: "tls" } });
   fireEvent.click(screen.getByRole("button", { name: /^cloudflare$/i }));
 
   const addressesBefore = screen
@@ -283,7 +283,7 @@ test("choosing a named preset after Custom clears the pin and re-applies that pr
   const onChange = vi.fn<(next: string) => void>();
   render(<UpstreamsField value="" onChange={onChange} />);
 
-  fireEvent.click(screen.getByRole("radio", { name: /^tls/i }));
+  fireEvent.change(screen.getByLabelText("Transport"), { target: { value: "tls" } });
   fireEvent.click(screen.getByRole("button", { name: /^cloudflare$/i }));
   fireEvent.click(screen.getByRole("button", { name: /^custom$/i }));
 
@@ -305,12 +305,12 @@ test("changing transport clears the Custom pin, so a row set that still matches 
   const onChange = vi.fn<(next: string) => void>();
   render(<UpstreamsField value="" onChange={onChange} />);
 
-  fireEvent.click(screen.getByRole("radio", { name: /^tls/i }));
+  fireEvent.change(screen.getByLabelText("Transport"), { target: { value: "tls" } });
   fireEvent.click(screen.getByRole("button", { name: /^quad9$/i }));
   fireEvent.click(screen.getByRole("button", { name: /^custom$/i }));
 
-  fireEvent.click(screen.getByRole("radio", { name: /^https/i }));
-  fireEvent.click(screen.getByRole("radio", { name: /^tls/i }));
+  fireEvent.change(screen.getByLabelText("Transport"), { target: { value: "https" } });
+  fireEvent.change(screen.getByLabelText("Transport"), { target: { value: "tls" } });
 
   expect(screen.getAllByLabelText("Address").map((el) => (el as HTMLInputElement).value)).toEqual([
     "9.9.9.9:853",
@@ -327,7 +327,7 @@ test("with no pin set, hand-editing a preset row away from the preset still move
   const onChange = vi.fn<(next: string) => void>();
   render(<UpstreamsField value="" onChange={onChange} />);
 
-  fireEvent.click(screen.getByRole("radio", { name: /^tls/i }));
+  fireEvent.change(screen.getByLabelText("Transport"), { target: { value: "tls" } });
   fireEvent.click(screen.getByRole("button", { name: /^cloudflare$/i }));
 
   fireEvent.change(screen.getAllByLabelText("Address")[0], {
@@ -365,11 +365,11 @@ test("switching DNS-over-TLS to DNS-over-HTTPS moves the default port and keeps 
   const onChange = vi.fn<(next: string) => void>();
   render(<UpstreamsField value="" onChange={onChange} />);
 
-  fireEvent.click(screen.getByRole("radio", { name: /^tls/i }));
+  fireEvent.change(screen.getByLabelText("Transport"), { target: { value: "tls" } });
   fireEvent.click(screen.getByRole("button", { name: /^cloudflare$/i }));
   onChange.mockClear();
 
-  fireEvent.click(screen.getByRole("radio", { name: /^https/i }));
+  fireEvent.change(screen.getByLabelText("Transport"), { target: { value: "https" } });
 
   expect(onChange).toHaveBeenLastCalledWith(
     "https://1.1.1.1:443/dns-query#cloudflare-dns.com," +
@@ -388,7 +388,7 @@ test("switching DNS-over-HTTPS to DNS-over-TLS moves the default port back", () 
   );
   onChange.mockClear();
 
-  fireEvent.click(screen.getByRole("radio", { name: /^tls/i }));
+  fireEvent.change(screen.getByLabelText("Transport"), { target: { value: "tls" } });
 
   expect(onChange).toHaveBeenLastCalledWith("tls://1.1.1.1:853#cloudflare-dns.com");
 });
@@ -400,7 +400,7 @@ test("a non-default port survives a switch between encrypted transports unchange
   render(<UpstreamsField value="tls://1.1.1.1:8853#dns.example.net" onChange={onChange} />);
   onChange.mockClear();
 
-  fireEvent.click(screen.getByRole("radio", { name: /^https/i }));
+  fireEvent.change(screen.getByLabelText("Transport"), { target: { value: "https" } });
 
   expect(onChange).toHaveBeenLastCalledWith("https://1.1.1.1:8853/dns-query#dns.example.net");
   expect(screen.getAllByLabelText("Address").map((el) => (el as HTMLInputElement).value)).toEqual([
@@ -413,7 +413,7 @@ test("a bracketed IPv6 address keeps its brackets across an encrypted switch", (
   render(<UpstreamsField value="tls://[2606:4700::1111]:853#one.one" onChange={onChange} />);
   onChange.mockClear();
 
-  fireEvent.click(screen.getByRole("radio", { name: /^https/i }));
+  fireEvent.change(screen.getByLabelText("Transport"), { target: { value: "https" } });
 
   expect(onChange).toHaveBeenLastCalledWith("https://[2606:4700::1111]:443/dns-query#one.one");
 });

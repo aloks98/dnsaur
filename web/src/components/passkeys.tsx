@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Fingerprint, Pencil, Trash2 } from "lucide-react";
-import { Button, Input } from "@e412/rnui-react";
+import { Fingerprint, Pencil, Plus, Trash2 } from "lucide-react";
+import { Link } from "react-router";
+import { systemDialog, SignInRow, rowAction } from "./system-ui";
+import { Button, Dialog, DialogContent, DialogTitle, Input } from "@e412/rnui-react";
 import { alternativeAction, AuthError } from "./auth-layout";
 import { LocalAdminDialog, type Proof } from "./local-admin-dialog";
 import { toast } from "sonner";
@@ -90,7 +92,7 @@ export function PasskeySettings({ close }: { close: () => void }) {
   }
   return (
     <LocalAdminDialog
-      title="Passkeys"
+      title="Passkey sign-in"
       description="Use the HTTPS address of this dashboard. Disabling passkeys signs out passkey sessions and keeps registered keys."
       submit={save}
       close={close}
@@ -139,6 +141,7 @@ export function PasskeyList() {
   const qc = useQueryClient();
   const config = useConfig();
   const keys = useQuery({ queryKey: keysQuery, queryFn: () => api.get<Key[]>(endpoint) });
+  const [manage, setManage] = useState(false);
   const [edit, setEdit] = useState<Edit | null>(null);
   const cfg = config.data?.values;
   const ready =
@@ -167,60 +170,108 @@ export function PasskeyList() {
     }
     void qc.invalidateQueries({ queryKey: authKeys.setup });
     if (edit.mode === "remove") void qc.invalidateQueries({ queryKey: authKeys.me });
-    void qc.invalidateQueries({ queryKey: keysQuery });
+    await qc.invalidateQueries({ queryKey: keysQuery });
+    toast.success(
+      edit.mode === "add"
+        ? "Passkey added"
+        : edit.mode === "rename"
+          ? "Passkey renamed"
+          : "Passkey removed",
+    );
   }
   const removal = edit?.mode === "remove";
+  const count = keys.data?.length ?? 0;
+  const disabled = cfg?.enabled !== "true";
+  const status =
+    keys.isError || config.isError ? (
+      <span role="alert">Couldn’t load passkeys.</span>
+    ) : config.isPending || keys.isPending ? (
+      "Loading…"
+    ) : disabled ? (
+      "Off for this server"
+    ) : !ready ? (
+      "Open the configured origin in a browser that supports passkeys."
+    ) : count ? (
+      count + " " + (count === 1 ? "passkey" : "passkeys")
+    ) : (
+      "No passkeys yet"
+    );
   return (
-    <div className="flex flex-col gap-3 p-5 text-sm">
-      {keys.isError || config.isError ? (
-        <p role="alert">Couldn’t load passkeys.</p>
-      ) : config.isPending || keys.isPending ? (
-        <p>Loading…</p>
+    <SignInRow title="Passkeys" icon={Fingerprint} status={status}>
+      {count > 0 ? (
+        <button type="button" className={rowAction} onClick={() => setManage(true)}>
+          Manage
+        </button>
       ) : ready ? (
-        <Button
-          type="button"
-          variant="outline"
-          className="self-end"
-          onClick={() => setEdit({ mode: "add" })}
-        >
+        <button type="button" className={rowAction} onClick={() => setEdit({ mode: "add" })}>
           Add passkey
-        </Button>
+        </button>
       ) : (
-        <p className="text-muted-foreground">
-          {cfg?.enabled === "true"
-            ? "Open the configured dashboard origin in a browser that supports passkeys."
-            : "Enable passkeys in Settings to register a device."}
-        </p>
+        cfg && (
+          <Link className={rowAction + " flex items-center"} to="/settings#passkeys">
+            Open settings
+          </Link>
+        )
       )}
-      {keys.data?.map((key) => (
-        <div key={key.id} className="flex items-center gap-2 border-t border-border pt-3">
-          <div className="min-w-0 flex-1">
-            <p className="truncate font-medium">{key.name}</p>
-            <p className="text-xs text-muted-foreground">
-              {key.rp_id} · Created {new Date(key.created_at).toLocaleDateString()} · Last used{" "}
-              {relativeTime(key.last_used)}
-            </p>
-          </div>
-          <Button
-            variant="ghost"
-            type="button"
-            size="icon"
-            aria-label={"Rename " + key.name}
-            onClick={() => setEdit({ mode: "rename", key })}
-          >
-            <Pencil />
-          </Button>
-          <Button
-            variant="ghost"
-            type="button"
-            size="icon"
-            aria-label={"Remove " + key.name}
-            onClick={() => setEdit({ mode: "remove", key })}
-          >
-            <Trash2 />
-          </Button>
-        </div>
-      ))}
+      {manage && !edit && (
+        <Dialog open onOpenChange={setManage}>
+          <DialogContent className={systemDialog + " sm:max-w-[476px]"}>
+            <DialogTitle>Your passkeys</DialogTitle>
+            <div className="-mx-5 divide-y border-y sm:-mx-6">
+              {keys.data?.map((key) => (
+                <div key={key.id} className="flex min-h-22 items-center gap-1 px-5 py-3 sm:px-6">
+                  <div className="min-w-0 flex-1 wrap-anywhere">
+                    <p className="font-medium">{key.name}</p>
+                    <p className="mt-1 text-sm text-muted-foreground" title={key.rp_id}>
+                      Added {relativeTime(key.created_at)} ·{" "}
+                      {key.last_used ? "Used " + relativeTime(key.last_used) : "Never used"}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="icon"
+                    className="w-11"
+                    variant="ghost"
+                    aria-label={"Rename " + key.name}
+                    onClick={() => setEdit({ mode: "rename", key })}
+                  >
+                    <Pencil />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    className="w-11"
+                    variant="ghost"
+                    aria-label={"Remove " + key.name}
+                    onClick={() => setEdit({ mode: "remove", key })}
+                  >
+                    <Trash2 />
+                  </Button>
+                </div>
+              ))}
+              {!count && <p className="p-5">No passkeys yet</p>}
+            </div>
+            <div className="flex flex-wrap justify-end gap-3 max-sm:[&>*]:grow">
+              <Button variant="outline" className="min-w-24" onClick={() => setManage(false)}>
+                Done
+              </Button>
+              {ready ? (
+                <Button onClick={() => setEdit({ mode: "add" })}>
+                  <Plus />
+                  Add passkey
+                </Button>
+              ) : (
+                <Link
+                  to="/settings#passkeys"
+                  className="flex items-center justify-center font-medium text-primary"
+                >
+                  Open settings
+                </Link>
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
       {edit && (
         <LocalAdminDialog
           title={
@@ -229,6 +280,7 @@ export function PasskeyList() {
           action={
             removal ? "Remove passkey" : edit.mode === "add" ? "Register passkey" : "Save name"
           }
+          destructive={removal}
           confirm={edit.mode !== "rename"}
           close={() => setEdit(null)}
           submit={save}
@@ -252,6 +304,6 @@ export function PasskeyList() {
           )}
         </LocalAdminDialog>
       )}
-    </div>
+    </SignInRow>
   );
 }

@@ -39,14 +39,9 @@ export function SyncDescription() {
     : "Replicas that pull this instance's configuration.";
 }
 
-/** One labelled control, with the key printed beside the label — the same
- * pairing settings.tsx's SettingRow makes, rebuilt here because this band
- * bypasses SettingRow (and so rnui's FormField context) exactly as
- * protocols-field.tsx does. */
 function SyncRow({
   id,
   label,
-  settingKey,
   dirty,
   error,
   children,
@@ -54,7 +49,6 @@ function SyncRow({
 }: {
   id: string;
   label: string;
-  settingKey?: string;
   /** Unsaved, for this field — the same dot SettingRow puts at the end of
    * its label line (settings.tsx). */
   dirty?: boolean;
@@ -68,9 +62,7 @@ function SyncRow({
     <div className="flex min-w-0 flex-col gap-1.5">
       <div className="flex items-baseline gap-2">
         <Label htmlFor={id}>{label}</Label>
-        {settingKey && (
-          <span className="font-mono text-xs text-muted-foreground">{settingKey}</span>
-        )}
+
         {dirty && <span aria-hidden className="ml-auto size-1.5 bg-warning" />}
       </div>
       {children}
@@ -100,76 +92,78 @@ function ReplicaTable() {
   const replicas = status.data?.replicas ?? [];
 
   if (replicas.length === 0) {
-    return <p className="font-mono text-[11.5px] text-muted-foreground">No replicas registered.</p>;
+    return <p className="text-sm text-muted-foreground">No replicas registered.</p>;
   }
 
   return (
     <>
-      <table className="w-full border-collapse border border-border font-mono text-[12.5px]">
-        <thead>
-          <tr className="border-b border-border bg-muted text-[9.5px] tracking-[0.12em] text-muted-foreground uppercase">
-            <th className="px-2.5 py-1.5 text-left font-semibold">Instance</th>
-            <th className="w-[176px] px-2.5 py-1.5 text-left font-semibold">DNS address</th>
-            <th className="w-[92px] px-2.5 py-1.5 text-left font-semibold">DHCP</th>
-            <th className="w-24 px-2.5 py-1.5 text-left font-semibold">Applied</th>
-            <th className="w-32 px-2.5 py-1.5 text-left font-semibold">Last seen</th>
-            <th className="w-[72px] px-2.5 py-1.5">
-              {/* The board leaves this header blank; the name is still owed to
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse border border-border text-sm wrap-anywhere">
+          <thead>
+            <tr className="border-b border-border bg-muted text-[13px] text-muted-foreground">
+              <th className="px-2.5 py-1.5 text-left font-semibold">Instance</th>
+              <th className="w-[176px] px-2.5 py-1.5 text-left font-semibold">DNS address</th>
+              <th className="w-[92px] px-2.5 py-1.5 text-left font-semibold">DHCP</th>
+              <th className="w-24 px-2.5 py-1.5 text-left font-semibold">Applied</th>
+              <th className="w-32 px-2.5 py-1.5 text-left font-semibold">Last seen</th>
+              <th className="w-[72px] px-2.5 py-1.5">
+                {/* The board leaves this header blank; the name is still owed to
                 anyone reading the table a cell at a time. */}
-              <span className="sr-only">Actions</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {replicas.map((replica) => (
-            <tr key={replica.instance_id} className="border-b border-border-muted">
-              <td className="px-2.5 py-1.5 font-medium">{replica.instance_id}</td>
-              <td className="px-2.5 py-1.5">{replica.dns_addr}</td>
-              <td
-                className={cn(
-                  "px-2.5 py-1.5 whitespace-nowrap",
-                  !replica.dhcp && "text-muted-foreground",
-                )}
-              >
-                {replica.dhcp ? "engine" : "no engine"}
-              </td>
-              <td className="px-2.5 py-1.5 tabular-nums">v{replica.version_applied}</td>
-              {/* A stale replica is marked here and nowhere else: the row is
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {replicas.map((replica) => (
+              <tr key={replica.instance_id} className="border-b border-border-muted">
+                <td className="px-2.5 py-1.5 font-medium">{replica.instance_id}</td>
+                <td className="px-2.5 py-1.5">{replica.dns_addr}</td>
+                <td
+                  className={cn(
+                    "px-2.5 py-1.5 whitespace-nowrap",
+                    !replica.dhcp && "text-muted-foreground",
+                  )}
+                >
+                  {replica.dhcp ? "engine" : "no engine"}
+                </td>
+                <td className="px-2.5 py-1.5 tabular-nums">v{replica.version_applied}</td>
+                {/* A stale replica is marked here and nowhere else: the row is
                 not tinted and the id gains no badge, because the fact being
                 reported is exactly "this is how long it has been quiet". */}
-              <td className={cn("px-2.5 py-1.5", replica.stale && "text-muted-foreground")}>
-                {relativeTime(replica.last_seen)}
-              </td>
-              <td className="px-2.5 py-1.5 text-right">
-                {/* type="button": this band sits inside the settings form, and
+                <td className={cn("px-2.5 py-1.5", replica.stale && "text-muted-foreground")}>
+                  {relativeTime(replica.last_seen)}
+                </td>
+                <td className="px-2.5 py-1.5 text-right">
+                  {/* type="button": this band sits inside the settings form, and
                   a bare button in a form submits it. */}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  aria-label={`Forget ${replica.instance_id}`}
-                  disabled={forget.isPending}
-                  onClick={() =>
-                    forget.mutate(replica.instance_id, {
-                      // The row going away is the whole of the success
-                      // signal, so a refusal that said nothing would look
-                      // exactly like the moment before one that worked.
-                      onError: () =>
-                        toast.error(`Couldn't forget ${replica.instance_id} — try again`),
-                    })
-                  }
-                >
-                  Forget
-                </Button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`Forget ${replica.instance_id}`}
+                    disabled={forget.isPending}
+                    onClick={() =>
+                      forget.mutate(replica.instance_id, {
+                        // The row going away is the whole of the success
+                        // signal, so a refusal that said nothing would look
+                        // exactly like the moment before one that worked.
+                        onError: () =>
+                          toast.error(`Couldn't forget ${replica.instance_id} — try again`),
+                      })
+                    }
+                  >
+                    Forget
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {/* Only where it changes something: a box with no DHCP of its own has
         no standby to pick, so the line would describe nothing. */}
       {dhcpEnabled && replicas.some((r) => !r.dhcp) && (
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           Only DHCP-enabled replicas can act as standby.
         </p>
       )}
@@ -188,7 +182,7 @@ function MainState() {
   return (
     <>
       <div className="flex items-center gap-2">
-        <span className="text-[12.5px] font-medium">Replicas</span>
+        <span className="text-lg font-bold">Replicas</span>
         <Button
           type="button"
           size="sm"
@@ -207,7 +201,7 @@ function MainState() {
       </div>
 
       {code !== undefined && (
-        <div className="grid grid-cols-[1fr_auto] items-start gap-4 border border-border bg-card px-4 py-3.5 shadow-[inset_3px_0_0_var(--primary)]">
+        <div className="grid sm:grid-cols-[minmax(0,1fr)_auto] items-start gap-4 border border-border bg-card px-4 py-3.5 shadow-[inset_3px_0_0_var(--primary)]">
           <div className="flex min-w-0 flex-col gap-2">
             <span className="font-mono text-[9.5px] font-semibold tracking-[0.14em] text-muted-foreground">
               PAIRING CODE · ONE-TIME
@@ -215,7 +209,7 @@ function MainState() {
             <span className="font-mono text-[28px] leading-none font-semibold tracking-[0.14em]">
               {code}
             </span>
-            <span className="flex flex-wrap items-baseline gap-2.5 text-[11.5px] text-muted-foreground">
+            <span className="flex flex-wrap items-baseline gap-2.5 text-sm text-muted-foreground">
               <span>Expires in 10 minutes</span>
               <span>· Enter it on the replica under Settings › Sync.</span>
             </span>
@@ -266,8 +260,8 @@ function FollowRow() {
 
   return (
     <>
-      <div className="grid grid-cols-[1fr_200px_auto] items-end gap-3.5">
-        <SyncRow id={peerId} label="Peer URL" settingKey="sync.peer_url">
+      <div className="grid md:grid-cols-[minmax(0,1fr)_150px_auto] items-end gap-3.5">
+        <SyncRow id={peerId} label="Peer URL">
           <Input
             id={peerId}
             value={peerUrl}
@@ -299,14 +293,18 @@ function FollowRow() {
           Follow
         </Button>
       </div>
-      <p className="text-[11.5px] text-muted-foreground">
+      <p className="text-sm text-muted-foreground">
         The code is shown once on the main, under Settings › Sync › Add replica.
       </p>
       {/* Verbatim, and next to the code that was typed: a refused code, an
           unreachable peer and a malformed URL are three different things to do about
           it, and only the server knows which happened. */}
       {follow.error && (
-        <p id={failureId} role="alert" className="text-[11.5px] text-destructive-foreground">
+        <p
+          id={failureId}
+          role="alert"
+          className="text-sm wrap-anywhere text-destructive-foreground"
+        >
           {follow.error.message}
         </p>
       )}
@@ -323,32 +321,30 @@ function FollowingState() {
   const failed = Boolean(sync?.last_error);
 
   return (
-    <div className="grid grid-cols-[1fr_auto] items-start gap-4">
+    <div className="grid sm:grid-cols-[minmax(0,1fr)_auto] items-start gap-4">
       <div className="flex min-w-0 flex-col gap-1.5">
-        <p className="flex items-center gap-2 text-[13.5px] font-medium">
+        <p className="flex items-center gap-2 text-[15px] font-medium">
           <span
             aria-hidden
             className={cn("size-[7px] shrink-0", failed ? "bg-destructive" : "bg-success")}
           />
-          Following <span className="font-mono text-[12.5px]">{sync?.peer_url}</span>
+          Following <span className="text-sm wrap-anywhere">{sync?.peer_url}</span>
         </p>
-        <p className="pl-[15px] font-mono text-[11.5px] text-muted-foreground">
+        <p className="pl-[15px] font-mono text-sm text-muted-foreground">
           applied {sync?.applied_version ?? 0} of {sync?.peer_version ?? 0} · last pull{" "}
           {relativeTime(sync?.last_pull_at ?? 0)}
         </p>
         {/* The reason verbatim. A failed pull leaves the configuration that
             was already applied in force, so this is not a DNS outage. */}
         {failed && (
-          <p className="pl-[15px] text-[11.5px] text-destructive-foreground">
+          <p className="pl-[15px] text-sm wrap-anywhere text-destructive-foreground">
             Last pull failed: {sync?.last_error}
           </p>
         )}
         {/* Beside the peer URL rather than in the status panel: it is a
             reading of that URL and nothing else can change it. */}
         {sync?.plain_http && (
-          <p className="pl-[15px] text-[11.5px] text-muted-foreground">
-            Peer reached over plain HTTP
-          </p>
+          <p className="pl-[15px] text-sm text-muted-foreground">Peer reached over plain HTTP</p>
         )}
       </div>
       <Button
@@ -405,7 +401,7 @@ function Advanced({
       onValueChange={(next) => setOpen(next.includes(ADVANCED_ITEM))}
     >
       <AccordionItem value={ADVANCED_ITEM}>
-        <AccordionTrigger className="py-1 font-mono text-[9.5px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+        <AccordionTrigger className="min-h-12 py-2 text-base font-semibold">
           Advanced
         </AccordionTrigger>
         {/* The same two-column grid a settings group gets (see SettingsForm),
@@ -416,7 +412,6 @@ function Advanced({
           <SyncRow
             id={intervalId}
             label="Pull interval (seconds)"
-            settingKey={INTERVAL}
             error={intervalError}
             dirty={interval.fieldState.isDirty}
           >
@@ -437,11 +432,10 @@ function Advanced({
             <SyncRow
               id={primaryDNSId}
               label="Primary DNS address (override)"
-              settingKey={PRIMARY_DNS}
               error={overrideError}
               dirty={primaryDNS.fieldState.isDirty}
               note={
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-sm text-muted-foreground">
                   Leave empty to use the address the main advertises.
                 </span>
               }
@@ -469,17 +463,14 @@ export function SyncField({ control }: { control: Control<Record<string, string>
   const isReplica = status.data?.role === "replica";
 
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="flex flex-col gap-5">
       {isReplica ? (
         <FollowingState />
       ) : (
         <>
           <MainState />
-          {/* The boards draw "not following" as its own screen; the server
-              has no such role — an instance with no peer *is* a main — so
-              the way to become a replica sits below the registry rather
-              than instead of it. */}
-          <div className="flex flex-col gap-2.5 border-t border-border-muted pt-2.5">
+          <div className="flex flex-col gap-4 border-t pt-5">
+            <h3 className="text-lg font-bold">Follow another server</h3>
             <FollowRow />
           </div>
         </>

@@ -104,17 +104,18 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
   const groups = navGroups(useDHCPEnabled());
   const zones = activeGroup?.id === "network";
   const monitor = onDashboard || onQueryLog;
-  const compact = monitor || zones;
+  const system = activeGroup?.id === "system";
+  const compact = monitor || zones || system;
   const phone = useMediaQuery(PHONE);
   if (compact && phone) {
-    // Zones provides its own title and actions (including Back on detail).
+    // Zones and System supply their own phone titles and contextual actions.
     const warnings = (
       <div className="flex shrink-0 flex-wrap justify-center empty:hidden [&>*]:min-h-11">
         <PauseControl variant="warning" />
         <StatusCell compact warningsOnly />
       </div>
     );
-    if (zones) return warnings;
+    if (zones || system) return warnings;
     return (
       <header data-slot="top-nav" className="shrink-0 bg-background">
         <div className="flex h-16 items-center gap-1 px-1">
@@ -218,7 +219,7 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
         <div
           className={cn(
             "flex items-stretch border-b border-border bg-card",
-            monitor ? "h-11 pl-3 pr-6" : "h-10",
+            monitor ? "h-11 pl-3 pr-6" : system ? "h-12.5 pl-4" : "h-10",
           )}
         >
           <nav
@@ -231,7 +232,11 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
                 to={item.to}
                 end={item.end}
                 className={cn(
-                  monitor ? COMPACT_TAB : CELL,
+                  system
+                    ? "flex min-w-29.5 items-center justify-center border-b-2 border-b-transparent text-sm font-medium"
+                    : monitor
+                      ? COMPACT_TAB
+                      : CELL,
                   CELL_QUIET,
                   isNavItemActive(pathname, item) && CELL_ACTIVE,
                 )}
@@ -585,7 +590,7 @@ export function PhoneMenu({ onOpenCommandPalette }: Partial<TopNavProps>) {
           </button>
           <Link className={row} to="/account" onClick={() => setOpen(false)}>
             Account{" "}
-            <span className="ml-auto truncate text-sm text-muted-foreground">
+            <span className="ml-auto text-right text-sm wrap-anywhere text-muted-foreground">
               {me.data?.displayName} {me.data?.role === "read" && "(Read-only)"}
             </span>
             <ChevronRight size={16} />

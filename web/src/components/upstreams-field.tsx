@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Minus, Plus } from "lucide-react";
-import { Button, cn, Input } from "@e412/rnui-react";
+import { X, Plus } from "lucide-react";
+import { settingsRow } from "./system-ui";
+import { Button, cn, Input, NativeSelect, NativeSelectOption } from "@e412/rnui-react";
 import {
   buildUpstream,
   defaultPortFor,
@@ -53,22 +54,6 @@ function blankRow(): Row {
 function schemeFor(transport: Transport): UpstreamScheme {
   return transport === "plain" ? "udp" : transport;
 }
-
-const TRANSPORT_OPTIONS: { value: Transport; label: string; sample: string; hint: string }[] = [
-  { value: "plain", label: "plain", sample: "1.1.1.1:53", hint: "Unencrypted." },
-  {
-    value: "tls",
-    label: "tls",
-    sample: "tls://1.1.1.1:853#name",
-    hint: "DNS-over-TLS, port 853.",
-  },
-  {
-    value: "https",
-    label: "https",
-    sample: "https://1.1.1.1/dns-query#name",
-    hint: "DNS-over-HTTPS, port 443.",
-  },
-];
 
 interface PresetRow {
   address: string;
@@ -356,114 +341,69 @@ export function UpstreamsField({
   }
 
   const preset = presetOverride ?? activePreset(transport, rows);
-  const columns =
-    transport === "https"
-      ? "grid-cols-[1fr_116px_1fr_30px]"
-      : transport === "tls"
-        ? "grid-cols-[1fr_1fr_30px]"
-        : "grid-cols-[1fr_30px]";
-  const headers =
-    transport === "https"
-      ? ["Address", "Path", "Server name"]
-      : transport === "tls"
-        ? ["Address", "Server name"]
-        : ["Address"];
-
   return (
-    <div className="flex flex-col gap-3">
-      {/* 1. Transport selector — same control shape as upstream.strategy's
-          SettingRadioList (settings.tsx), reimplemented here rather than
-          shared because that one is typed to SelectField's option shape. */}
-      <fieldset aria-label="Transport" className="flex flex-col border border-border-muted">
-        {TRANSPORT_OPTIONS.map((option) => (
-          <label
-            key={option.value}
-            aria-label={option.label}
-            className="grid cursor-pointer grid-cols-[14px_1fr] items-start gap-2.5 border-b border-border-muted px-2.5 py-[7px] last:border-b-0 has-[:checked]:bg-accent"
-          >
-            <input
-              type="radio"
-              name="upstreams-transport"
-              value={option.value}
-              checked={transport === option.value}
-              onChange={() => changeTransport(option.value)}
-              className="peer sr-only"
-            />
-            <span
-              aria-hidden
-              className="mt-0.5 size-3 border border-border peer-checked:border-primary peer-checked:bg-primary peer-checked:shadow-[inset_0_0_0_2px_var(--background)]"
-            />
-            <span className="flex min-w-0 flex-col gap-0.5">
-              <span className="flex items-baseline gap-2">
-                <span className="font-mono text-[11.5px] peer-checked:font-semibold">
-                  {option.label}
-                </span>
-                <span className="font-mono text-[10px] text-muted-foreground">{option.sample}</span>
-              </span>
-              <span className="text-[11px] text-pretty text-muted-foreground">{option.hint}</span>
-            </span>
+    <>
+      <div className={settingsRow}>
+        <div className="lg:pt-2">
+          <label htmlFor="resolver-transport" className="font-medium lg:text-base lg:font-bold">
+            Transport
           </label>
-        ))}
-      </fieldset>
-
-      {/* 2. Preset row — encrypted transports only. */}
-      {transport !== "plain" && (
-        <div className="flex items-center gap-2.5">
-          <span className="font-mono text-[9.5px] tracking-[0.12em] text-muted-foreground uppercase">
-            Preset
-          </span>
-          <div className="flex divide-x divide-border-muted overflow-hidden rounded-md border border-border-muted">
-            {(["cloudflare", "quad9", "google", "custom"] as const).map((name) => (
-              <button
-                key={name}
-                type="button"
-                onClick={() => choosePreset(name)}
-                aria-pressed={preset === name}
-                className={cn(
-                  "h-[26px] px-[11px] font-mono text-xs",
-                  preset === name
-                    ? "bg-primary font-semibold text-primary-foreground"
-                    : "hover:bg-muted",
-                )}
-              >
-                {PRESET_LABELS[name]}
-              </button>
-            ))}
-          </div>
+          <p className="mt-1 hidden text-sm text-muted-foreground lg:block">
+            Use TLS or HTTPS to encrypt traffic to your resolvers.
+          </p>
         </div>
-      )}
-
-      {/* 5. Switch notice — what converting the list just did, shown until
-          the next edit. Sits above the table, not the transport selector,
-          so it reads as "here's what's about to be saved" rather than
-          "here's what you just clicked". */}
-      {note && (
-        <WarningStrip
-          as="output"
-          size="tight"
-          className="block font-mono text-[11.5px] text-warning-foreground"
-        >
-          {note}
-        </WarningStrip>
-      )}
-
-      {/* 3. Entry table. */}
-      <div className="border border-border-muted">
-        <div className={cn("grid items-center bg-muted px-2.5 py-1.5", columns)}>
-          {headers.map((h) => (
-            <span
-              key={h}
-              className="font-mono text-[9.5px] font-semibold tracking-[0.12em] text-muted-foreground uppercase"
+        <div className="grid min-w-0 gap-2">
+          <NativeSelect
+            id="resolver-transport"
+            value={transport}
+            onChange={(e) => changeTransport(e.target.value as Transport)}
+          >
+            <NativeSelectOption value="plain">Plain DNS</NativeSelectOption>
+            <NativeSelectOption value="tls">DNS-over-TLS</NativeSelectOption>
+            <NativeSelectOption value="https">DNS-over-HTTPS</NativeSelectOption>
+          </NativeSelect>
+          <p className="text-sm text-muted-foreground">{hintFor(transport)}</p>
+          {transport !== "plain" && (
+            <div className="flex flex-wrap gap-1">
+              {(["cloudflare", "quad9", "google", "custom"] as const).map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  onClick={() => choosePreset(name)}
+                  aria-pressed={preset === name}
+                  className={cn(
+                    "min-h-11 px-2 text-sm font-medium",
+                    preset === name ? "bg-primary text-primary-foreground" : "hover:bg-accent",
+                  )}
+                >
+                  {PRESET_LABELS[name]}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+      <div className={settingsRow}>
+        <div className="lg:pt-2">
+          <h3 className="font-medium lg:text-base lg:font-bold">Resolver addresses</h3>
+          <p className="mt-1 hidden text-sm text-muted-foreground lg:block">
+            Include the port after each IP address.
+          </p>
+        </div>
+        <div className="grid min-w-0 gap-2">
+          {note && (
+            <WarningStrip as="output" size="tight">
+              {note}
+            </WarningStrip>
+          )}
+          {rows.map((row, index) => (
+            <div
+              key={row.id}
+              className={cn(
+                "grid min-w-0 grid-cols-[minmax(0,1fr)_44px] gap-1.5",
+                transport !== "plain" && "mb-2 border-b pb-4",
+              )}
             >
-              {h}
-            </span>
-          ))}
-          <span aria-hidden />
-        </div>
-
-        {rows.map((row, index) => (
-          <div key={row.id} className="border-t border-border-muted">
-            <div className={cn("grid items-center gap-2 px-2.5 py-1.5", columns)}>
               <Input
                 aria-label="Address"
                 aria-invalid={rowError?.index === index && rowError.target === "address"}
@@ -471,62 +411,62 @@ export function UpstreamsField({
                 onChange={(e) => updateRow(index, { address: e.target.value })}
                 autoComplete="off"
                 spellCheck={false}
-                className="font-mono text-xs"
+                className="font-mono"
               />
-              {transport === "https" && (
-                <Input
-                  aria-label="Path"
-                  value={row.path}
-                  onChange={(e) => updateRow(index, { path: e.target.value })}
-                  placeholder={DEFAULT_DOH_PATH}
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="text-xs"
-                />
-              )}
-              {transport !== "plain" && (
-                <Input
-                  aria-label="Server name"
-                  aria-invalid={rowError?.index === index && rowError.target === "serverName"}
-                  value={row.serverName}
-                  onChange={(e) => updateRow(index, { serverName: e.target.value })}
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="text-xs"
-                />
-              )}
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-sm"
-                title="Remove"
+                size="icon"
+                className="w-11"
                 aria-label="Remove"
                 onClick={() => removeRow(index)}
               >
-                <Minus />
+                <X />
               </Button>
+              {transport === "https" && (
+                <label htmlFor={row.id + "-path"} className="grid gap-1 text-sm">
+                  Path
+                  <Input
+                    id={row.id + "-path"}
+                    value={row.path}
+                    onChange={(e) => updateRow(index, { path: e.target.value })}
+                    placeholder={DEFAULT_DOH_PATH}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
+              )}
+              {transport !== "plain" && (
+                <label htmlFor={row.id + "-server"} className="col-start-1 grid gap-1 text-sm">
+                  Server name
+                  <Input
+                    id={row.id + "-server"}
+                    aria-invalid={rowError?.index === index && rowError.target === "serverName"}
+                    value={row.serverName}
+                    onChange={(e) => updateRow(index, { serverName: e.target.value })}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
+              )}
+              {rowError?.index === index && (
+                <p role="alert" className="col-span-full text-sm text-destructive-foreground">
+                  {rowError.message}
+                </p>
+              )}
             </div>
-            {rowError?.index === index && (
-              <p className="px-2.5 pb-2 text-[11.5px] text-destructive-foreground">
-                {rowError.message}
-              </p>
-            )}
-          </div>
-        ))}
-
-        <div className="border-t border-border-muted p-1.5">
-          <Button type="button" variant="ghost" size="sm" onClick={addRow}>
+          ))}
+          <Button
+            type="button"
+            variant="outline"
+            className="justify-self-start px-5"
+            onClick={addRow}
+          >
             <Plus />
             Add resolver
           </Button>
         </div>
       </div>
-
-      {/* 4. The transport-dependent hint. Not the outer FormDescription:
-          that reads from the static per-field config in settings.tsx, and
-          this has to track the transport that's on screen right now, which
-          can lead the saved value while an edit is still being corrected. */}
-      <p className="text-xs text-pretty text-muted-foreground">{hintFor(transport)}</p>
-    </div>
+    </>
   );
 }

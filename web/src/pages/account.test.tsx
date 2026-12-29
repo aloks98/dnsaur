@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router";
 import { delay, http, HttpResponse } from "msw";
 import { toast } from "sonner";
 import { expect, test, vi } from "vitest";
@@ -19,7 +20,11 @@ function renderWithQueryClient(ui: ReactElement): { client: QueryClient } {
   const client = makeQueryClient();
   const defaults = client.getDefaultOptions();
   client.setDefaultOptions({ ...defaults, mutations: { ...defaults.mutations, gcTime: 0 } });
-  render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>{ui}</MemoryRouter>
+    </QueryClientProvider>,
+  );
   return { client };
 }
 
@@ -102,6 +107,7 @@ test("changes the password, sending the current one with it", async () => {
   await screen.findByText("Two-factor authentication");
 
   const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Change" }));
   await user.type(screen.getByLabelText(/current password/i), "password123");
   await user.type(screen.getByLabelText(/^new password$/i), "new-password1");
   await user.type(screen.getByLabelText(/confirm new password/i), "new-password1");
@@ -113,7 +119,7 @@ test("changes the password, sending the current one with it", async () => {
   // The toast says the other sessions went with it: the server revokes them
   // and nothing else on screen would tell the admin that happened.
   await waitFor(() => expect(success).toHaveBeenCalledWith(expect.stringMatching(/signed out/i)));
-  expect(screen.getByLabelText(/current password/i)).toHaveValue("");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 });
 
 test("a mistyped confirmation never reaches the server", async () => {
@@ -131,6 +137,7 @@ test("a mistyped confirmation never reaches the server", async () => {
   await screen.findByText("Two-factor authentication");
 
   const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Change" }));
   await user.type(screen.getByLabelText(/current password/i), "password123");
   await user.type(screen.getByLabelText(/^new password$/i), "new-password1");
   await user.type(screen.getByLabelText(/confirm new password/i), "new-passwordX");
@@ -155,6 +162,7 @@ test("a wrong current password is shown on the field", async () => {
   await screen.findByText("Two-factor authentication");
 
   const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Change" }));
   await user.type(screen.getByLabelText(/current password/i), "wrong-password");
   await user.type(screen.getByLabelText(/^new password$/i), "new-password1");
   await user.type(screen.getByLabelText(/confirm new password/i), "new-password1");
@@ -178,20 +186,20 @@ test("logs every other session out", async () => {
   renderWithProviders(<Account />);
   await screen.findByText("Two-factor authentication");
 
-  await userEvent.setup().click(screen.getByRole("button", { name: /log out everywhere/i }));
+  await userEvent.setup().click(screen.getByRole("button", { name: /sign out others/i }));
 
   await waitFor(() => expect(called).toBe(1));
   await waitFor(() => expect(success).toHaveBeenCalledWith("Other sessions signed out"));
 });
 
-test("TOTP off shows Enable 2FA; TOTP on shows Disable 2FA and an Enabled badge", async () => {
+test("two-factor status and setup action match the current account", async () => {
   mockMe({ totp_enabled: false });
   mockTokens([]);
   const off = renderWithProviders(<Account />);
   await screen.findByText("Two-factor authentication");
   expect(screen.getByRole("button", { name: /^set up 2fa$/i })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^disable 2fa$/i })).not.toBeInTheDocument();
-  expect(screen.getByText(/^disabled$/i)).toBeInTheDocument();
+  expect(screen.getByText(/^off$/i)).toBeInTheDocument();
   off.unmount();
 
   mockMe({ totp_enabled: true });
@@ -199,7 +207,7 @@ test("TOTP off shows Enable 2FA; TOTP on shows Disable 2FA and an Enabled badge"
   await screen.findByText("Two-factor authentication");
   expect(screen.getByRole("button", { name: /^disable 2fa$/i })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^set up 2fa$/i })).not.toBeInTheDocument();
-  expect(screen.getByText(/^enabled$/i)).toBeInTheDocument();
+  expect(screen.getByText(/^on$/i)).toBeInTheDocument();
 });
 
 // Required test (c): start -> confirm with a code -> `me` refetches and the
@@ -233,8 +241,7 @@ test("TOTP enable: start then confirm with a code refetches me and flips the car
 
   await user.click(screen.getByRole("button", { name: /^set up 2fa$/i }));
 
-  // Enrollment happens in the section itself, not a dialog — the QR, the
-  // secret and the confirm field are all on the page at once.
+  expect(await screen.findByRole("dialog", { name: /set up two-factor/i })).toBeInTheDocument();
   expect(await screen.findByText("JBSWY3DPEHPK3PXP")).toBeInTheDocument();
   // The QR is whatever the server drew, shown as-is — nothing in the bundle
   // re-encodes the otpauth:// URL.
@@ -398,7 +405,7 @@ test("shows an EmptyState with a New token action when there are no tokens", asy
   expect(screen.getByRole("button", { name: /new token/i })).toBeInTheDocument();
 });
 
-test("the empty state gives way to the create row rather than sitting under it", async () => {
+test("the empty state opens the token dialog and stays available on cancel", async () => {
   mockMe();
   mockTokens([]);
 
@@ -407,14 +414,14 @@ test("the empty state gives way to the create row rather than sitting under it",
   await screen.findByText(/no api tokens yet/i);
   await user.click(screen.getByRole("button", { name: /new token/i }));
 
-  expect(document.querySelector('[data-slot="new-token-row"]')).toBeInTheDocument();
-  // Both halves of the empty state are now false: there is something
-  // here, and the way to start is already open.
-  expect(screen.queryByText("No API tokens yet")).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /new token/i })).not.toBeInTheDocument();
+  const dialog = await screen.findByRole("dialog", { name: "New API token" });
+  expect(within(dialog).getByLabelText("Scope")).toHaveValue("read");
+  expect(within(dialog).getByLabelText("Expires")).toHaveValue("never");
+  await user.click(within(dialog).getByText("Cancel"));
+  expect(await screen.findByRole("button", { name: "New token" })).toBeInTheDocument();
 });
 
-test("renders the tokens table with name, scope badge, and relative created/last-used times", async () => {
+test("renders the tokens table with name, scope, and relative created/last-used times", async () => {
   mockMe();
   mockTokens([
     sampleToken({ id: 1, name: "Home Assistant", scope: "read", last_used: Date.now() - 60_000 }),
@@ -438,7 +445,7 @@ test("renders the tokens table with name, scope badge, and relative created/last
 
   // last_used: 0 reads as "never" (relativeTime's sentinel), not an epoch date.
   const rows = document.querySelectorAll<HTMLElement>('[data-slot="token-row"]');
-  expect(within(rows[1]).getAllByText("never").length).toBeGreaterThanOrEqual(1);
+  expect(within(rows[1]).getAllByText("Never").length).toBeGreaterThanOrEqual(1);
 });
 
 test("shows how long a token with an expiry has left", async () => {
@@ -453,10 +460,10 @@ test("shows how long a token with an expiry has left", async () => {
 
   const rows = document.querySelectorAll<HTMLElement>('[data-slot="token-row"]');
   expect(within(rows[0]).getByText(/in 29d|in 30d/)).toBeInTheDocument();
-  expect(within(rows[1]).getAllByText("never").length).toBeGreaterThanOrEqual(1);
+  expect(within(rows[1]).getAllByText("Never").length).toBeGreaterThanOrEqual(1);
 });
 
-test("the create row sends the chosen expiry as a unix-ms stamp", async () => {
+test("the create dialog sends the chosen expiry as a unix-ms stamp", async () => {
   mockMe();
   mockTokens([]);
   let sent: { name: string; scope: string; expires_at?: number } | undefined;
@@ -472,9 +479,9 @@ test("the create row sends the chosen expiry as a unix-ms stamp", async () => {
 
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: /new token/i }));
-  await user.type(screen.getByLabelText("Name"), "ci");
+  await user.type(screen.getByLabelText("Token name"), "ci");
   await user.selectOptions(screen.getByLabelText("Expires"), "90");
-  await user.click(screen.getByRole("button", { name: /^create$/i }));
+  await user.click(screen.getByRole("button", { name: /^create token$/i }));
 
   const ninetyDays = 90 * 24 * 60 * 60 * 1000;
   await waitFor(() => expect(sent).toBeDefined());
@@ -482,7 +489,7 @@ test("the create row sends the chosen expiry as a unix-ms stamp", async () => {
   expect(sent?.expires_at).toBeLessThan(Date.now() + ninetyDays + 60_000);
 });
 
-test("the create row omits expires_at when the token should never expire", async () => {
+test("the create dialog omits expires_at when the token should never expire", async () => {
   mockMe();
   mockTokens([]);
   let sent: Record<string, unknown> | undefined;
@@ -498,8 +505,8 @@ test("the create row omits expires_at when the token should never expire", async
 
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: /new token/i }));
-  await user.type(screen.getByLabelText("Name"), "forever");
-  await user.click(screen.getByRole("button", { name: /^create$/i }));
+  await user.type(screen.getByLabelText("Token name"), "forever");
+  await user.click(screen.getByRole("button", { name: /^create token$/i }));
 
   await waitFor(() => expect(sent).toBeDefined());
   // Absent, not 0: the server reads a missing field as "never" and would
@@ -540,7 +547,7 @@ test.each([
   ["write", "REST read & write"],
   ["mcp:read", "MCP read-only"],
   ["mcp:write", "MCP read & write"],
-])("the new-token row posts the selected %s scope", async (scope, label) => {
+])("the new-token dialog posts the selected %s scope", async (scope, label) => {
   const user = userEvent.setup();
   let body: unknown;
   mockMe();
@@ -556,13 +563,13 @@ test.each([
   await screen.findByText(/no api tokens yet/i);
   await user.click(screen.getByRole("button", { name: /new token/i }));
 
-  const row = document.querySelector<HTMLElement>('[data-slot="new-token-row"]')!;
-  await user.type(within(row).getByLabelText(/^name$/i), "grafana");
+  const row = await screen.findByRole("dialog", { name: "New API token" });
+  await user.type(within(row).getByLabelText(/^token name$/i), "grafana");
   await user.selectOptions(
     within(row).getByLabelText(/^scope$/i),
     within(row).getByRole("option", { name: label }),
   );
-  await user.click(within(row).getByRole("button", { name: /^create$/i }));
+  await user.click(within(row).getByRole("button", { name: /^create token$/i }));
 
   await waitFor(() => expect(body).toEqual({ name: "grafana", scope }));
 });
@@ -581,25 +588,20 @@ test("creating a token reveals the plaintext exactly once, then it's gone", asyn
       return HttpResponse.json({ id: 7, token: "dnsaur_pat_abcdef123456" }, { status: 201 });
     }),
   );
-  const successSpy = vi.spyOn(toast, "success");
-
   renderWithProviders(<Account />);
   await screen.findByText("No API tokens yet");
 
   await user.click(screen.getByRole("button", { name: /new token/i }));
-  const createDialog = document.querySelector<HTMLElement>('[data-slot="new-token-row"]')!;
-  await user.type(within(createDialog).getByLabelText(/^name$/i), "Home Assistant");
-  await user.click(within(createDialog).getByRole("button", { name: /^create$/i }));
+  const createDialog = await screen.findByRole("dialog", { name: "New API token" });
+  await user.type(within(createDialog).getByLabelText(/^token name$/i), "Home Assistant");
+  await user.click(within(createDialog).getByRole("button", { name: /^create token$/i }));
 
   await waitFor(() => expect(createBody).toEqual({ name: "Home Assistant", scope: "read" }));
-  await waitFor(() => expect(successSpy).toHaveBeenCalledWith("Token created"));
-
-  // A banner, not a dialog: this is the only time the plaintext exists on screen,
-  // and a modal invites the two gestures that lose it — Escape and a backdrop click.
-  expect(await screen.findByText(/copy your token now/i)).toBeInTheDocument();
+  expect(await screen.findByRole("dialog", { name: "API token created" })).toBeInTheDocument();
   expect(screen.getByText("dnsaur_pat_abcdef123456")).toBeInTheDocument();
-
   await user.keyboard("{Escape}");
+  expect(await screen.findByRole("dialog", { name: /have you saved/i })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Back to token" }));
   expect(screen.getByText("dnsaur_pat_abcdef123456")).toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: /i.ve saved it/i }));
@@ -613,7 +615,7 @@ test("creating a token reveals the plaintext exactly once, then it's gone", asyn
   expect(screen.queryByText("dnsaur_pat_abcdef123456")).not.toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: /new token/i }));
-  expect(await screen.findByLabelText(/^name$/i)).toBeInTheDocument();
+  expect(await screen.findByLabelText(/^token name$/i)).toBeInTheDocument();
   expect(screen.queryByText("dnsaur_pat_abcdef123456")).not.toBeInTheDocument();
 });
 
@@ -630,9 +632,9 @@ async function revealToken(user: ReturnType<typeof userEvent.setup>) {
   renderWithProviders(<Account />);
   await screen.findByText("No API tokens yet");
   await user.click(screen.getByRole("button", { name: /new token/i }));
-  const row = document.querySelector<HTMLElement>('[data-slot="new-token-row"]')!;
-  await user.type(within(row).getByLabelText(/^name$/i), "Home Assistant");
-  await user.click(within(row).getByRole("button", { name: /^create$/i }));
+  const row = await screen.findByRole("dialog", { name: "New API token" });
+  await user.type(within(row).getByLabelText(/^token name$/i), "Home Assistant");
+  await user.click(within(row).getByRole("button", { name: /^create token$/i }));
 
   await screen.findByText("dnsaur_pat_abcdef123456");
   return screen.getByRole("button", { name: /copy token/i });
@@ -687,17 +689,18 @@ test("a clipboard write that lands says so", async () => {
   expect(written).toEqual(["dnsaur_pat_abcdef123456"]);
 });
 
-test("the fixed-width token grid sits in a horizontal scroll container", async () => {
+test("token details lead to a named revoke confirmation", async () => {
   mockMe();
   mockTokens([sampleToken({ id: 3, name: "CI script" })]);
 
   renderWithProviders(<Account />);
   await screen.findByText("CI script");
 
-  const scroller = document.querySelector('[data-slot="h-scroll"]');
-  expect(scroller).not.toBeNull();
-  expect(scroller!.className).toContain("overflow-x-auto");
-  expect(scroller!.contains(screen.getByText("CI script"))).toBe(true);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Details for CI script" }));
+  const details = await screen.findByRole("dialog", { name: "CI script" });
+  await user.click(within(details).getByText("Revoke token"));
+  expect(within(await screen.findByRole("alertdialog")).getByText("CI script")).toBeInTheDocument();
 });
 
 // Required test (b): revoke DELETEs the token and its row disappears.
@@ -732,7 +735,7 @@ test("revoking a token DELETEs it and the row disappears", async () => {
   expect(await screen.findByText("No API tokens yet")).toBeInTheDocument();
 });
 
-test("a failed token creation surfaces the server's error as a toast and leaves the row open", async () => {
+test("a failed token creation surfaces the server's error in the dialog and keeps the values", async () => {
   const user = userEvent.setup();
   mockMe();
   mockTokens([]);
@@ -741,18 +744,59 @@ test("a failed token creation surfaces the server's error as a toast and leaves 
       HttpResponse.json({ error: "name required" }, { status: 400 }),
     ),
   );
-  const errorSpy = vi.spyOn(toast, "error");
 
   renderWithProviders(<Account />);
   await screen.findByText("No API tokens yet");
   await user.click(screen.getByRole("button", { name: /new token/i }));
-  const row = document.querySelector<HTMLElement>('[data-slot="new-token-row"]')!;
-  await user.type(within(row).getByLabelText(/^name$/i), "Anything");
-  await user.click(within(row).getByRole("button", { name: /^create$/i }));
+  const row = await screen.findByRole("dialog", { name: "New API token" });
+  await user.type(within(row).getByLabelText(/^token name$/i), "Anything");
+  await user.click(within(row).getByRole("button", { name: /^create token$/i }));
 
-  await waitFor(() => expect(errorSpy).toHaveBeenCalledWith("name required"));
-  // The row stays put with the typed name intact, so it can be corrected
-  // rather than retyped.
-  expect(document.querySelector('[data-slot="new-token-row"]')).toBeInTheDocument();
-  expect(within(row).getByLabelText(/^name$/i)).toHaveValue("Anything");
+  expect(await within(row).findByRole("alert")).toHaveTextContent("name required");
+  // Keep the draft available for correction.
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  expect(within(row).getByLabelText(/^token name$/i)).toHaveValue("Anything");
+});
+
+test("a server with passkeys off links to configuration without listing devices", async () => {
+  mockMe();
+  mockTokens([]);
+  server.use(
+    http.get("/api/v1/settings/passkeys", () =>
+      HttpResponse.json({ values: { enabled: "false" }, locked: [] }),
+    ),
+    http.get("/api/v1/auth/passkeys", () => HttpResponse.json([])),
+  );
+  renderWithProviders(<Account />);
+  expect(await screen.findByRole("link", { name: "Open settings" })).toHaveAttribute(
+    "href",
+    "/settings#passkeys",
+  );
+  expect(screen.queryByRole("button", { name: "Add passkey" })).toBeNull();
+});
+
+test("passkey management keeps devices out of the account summary and returns after cancel", async () => {
+  const user = userEvent.setup();
+  mockMe();
+  mockTokens([]);
+  server.use(
+    http.get("/api/v1/auth/passkeys", () =>
+      HttpResponse.json([
+        { id: 11, name: "Kitchen tablet", created_at: Date.now(), last_used: 0, rp_id: "local" },
+      ]),
+    ),
+  );
+  renderWithProviders(<Account />);
+  const manage = await screen.findByRole("button", { name: "Manage" });
+  expect(screen.queryByText("Kitchen tablet")).toBeNull();
+  await user.click(manage);
+  await user.click(screen.getByRole("button", { name: "Remove Kitchen tablet" }));
+  const confirm = await screen.findByRole("dialog", { name: "Remove passkey" });
+  expect(within(confirm).getByLabelText("Current password")).toBeRequired();
+  await user.click(within(confirm).getByText("Cancel"));
+  expect(await screen.findByRole("dialog", { name: "Your passkeys" })).toHaveTextContent(
+    "Kitchen tablet",
+  );
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  expect(screen.queryByText("Kitchen tablet")).toBeNull();
 });

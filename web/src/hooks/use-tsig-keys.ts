@@ -25,6 +25,7 @@ export function useTSIGKeys() {
 export function useCreateTSIGKey() {
   const qc = useQueryClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: (v: TSIGKeyWrite) => api.post<{ id: number }>("/tsig-keys", v),
     onSuccess: () => qc.invalidateQueries({ queryKey: tsigKeyKeys.all }),
   });
@@ -33,6 +34,7 @@ export function useCreateTSIGKey() {
 export function useUpdateTSIGKey() {
   const qc = useQueryClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: ({ id, ...v }: TSIGKeyWrite & { id: number }) =>
       api.put<void>(`/tsig-keys/${id}`, v),
     onSuccess: () => qc.invalidateQueries({ queryKey: tsigKeyKeys.all }),

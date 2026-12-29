@@ -47,16 +47,34 @@ export function QueryExclusionsField({
   }
 
   return (
-    <div className="grid gap-3">
-      <p className="text-xs text-pretty text-muted-foreground">
-        Queries still resolve. If all filled fields in any enabled rule match, DNSaur skips the
-        query log, live tail and statistics.
-      </p>
-      {rules.length > 0 && (
-        <p className="text-xs text-pretty text-muted-foreground">
-          Use *.example.org for subdomains only. Separate clients with commas. Keep NOERROR to see
-          failed checks.
+    <div className="grid gap-3 border-t pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-lg font-bold">Exclusions</h3>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setRules([...rules, { rcode: "NOERROR" }])}
+        >
+          <Plus aria-hidden /> Add exclusion
+        </Button>
+      </div>
+      {!rules.length && (
+        <p className="text-sm text-muted-foreground">
+          No exclusions yet. Filter by domain, client or response code.
         </p>
+      )}
+      {rules.length > 0 && (
+        <>
+          <p className="text-sm text-pretty text-muted-foreground">
+            Queries still resolve. If all filled fields in any enabled rule match, DNSaur skips the
+            query log, live tail and statistics.
+          </p>
+          <p className="text-sm text-pretty text-muted-foreground">
+            Use *.example.org for subdomains only. Separate clients with commas. Keep NOERROR to see
+            failed checks.
+          </p>
+        </>
       )}
       {rules.map((rule, index) => {
         const update = (change: Rules[number]) =>
@@ -67,9 +85,9 @@ export function QueryExclusionsField({
             aria-label={`Exclusion ${index + 1}`}
             className="min-w-0 border border-border"
           >
-            <div className="flex items-center gap-4 border-b border-border bg-muted px-3 py-1">
-              <span className="text-xs font-medium">Rule {index + 1}</span>
-              <label className="flex items-center gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-3 border-b border-border bg-muted px-3 py-1">
+              <span className="text-sm font-medium">Rule {index + 1}</span>
+              <label className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"
                   className="accent-primary"
@@ -91,7 +109,7 @@ export function QueryExclusionsField({
             </div>
             <div className="grid gap-3 p-3 lg:grid-cols-2 xl:grid-cols-[1.6fr_2fr_1fr_1fr]">
               {fields.map(({ key, label, placeholder }) => (
-                <label key={key} className="grid min-w-0 gap-1.5 text-xs">
+                <label key={key} className="grid min-w-0 gap-1.5 text-sm">
                   {label}
                   <Input
                     className="font-mono"
@@ -109,7 +127,7 @@ export function QueryExclusionsField({
               !rule.clients?.trim() &&
               !rule.qtype?.trim() &&
               rule.rcode?.trim() && (
-                <p className="px-3 pb-3 text-xs text-warning-foreground">
+                <p className="px-3 pb-3 text-sm wrap-anywhere text-warning-foreground">
                   This excludes every {rule.rcode.toUpperCase()} response for all domains and
                   clients.
                 </p>
@@ -117,15 +135,6 @@ export function QueryExclusionsField({
           </fieldset>
         );
       })}
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="justify-self-start"
-        onClick={() => setRules([...rules, { rcode: "NOERROR" }])}
-      >
-        <Plus aria-hidden /> Add exclusion
-      </Button>
     </div>
   );
 }

@@ -174,9 +174,7 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
     topNav.getByRole("navigation", { name: "System" }).getByRole("link", { name: "TSIG keys" }),
   ).toHaveAttribute("aria-current", "page");
 
-  // No keys on a fresh instance, so "New key" is offered twice (the header
-  // and the empty state); `.first()` picks either.
-  await page.getByRole("button", { name: "New key" }).first().click();
+  await page.getByRole("button", { name: "New key" }).click();
   // Generated, not typed — the field opens pre-filled from
   // crypto.getRandomValues (see src/lib/tsig.ts).
   const generatedSecret = await page.getByLabel("Secret", { exact: true }).inputValue();
@@ -186,17 +184,17 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   // Picked **by label** — by what the design shows — so what reaches the server is
   // whatever the option was valued with.
   await page.getByLabel("Algorithm").selectOption({ label: "hmac-sha512" });
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Create key", exact: true }).click();
 
   const keyRow = page.locator('[data-testid="tsig-key-row"]', { hasText: "xfer.e412.in." });
   await expect(keyRow).toBeVisible();
   await expect(keyRow.getByText("hmac-sha512", { exact: true })).toBeVisible();
-  await expect(keyRow.getByText("•".repeat(24))).toBeVisible();
+  await expect(keyRow.getByText(generatedSecret)).toHaveCount(0);
   await keyRow.getByRole("button", { name: "Show the secret for xfer.e412.in." }).click();
   await expect(keyRow.getByText(generatedSecret, { exact: true })).toBeVisible();
   // Nothing uses it yet, so it is deletable — the other half is asserted
   // once a zone references it, below.
-  await expect(keyRow.getByText("—", { exact: true })).toBeVisible();
+  await expect(keyRow.getByText("Unused", { exact: true })).toBeVisible();
 
   await topNav.getByRole("button", { name: "Zones", exact: true }).click();
   await page.getByRole("menuitem", { name: "Zones" }).click();
@@ -323,9 +321,9 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   await systemMenu.click();
   await page.getByRole("menuitem", { name: "TSIG keys" }).click();
   await expect(keyRow.getByText("1 zone", { exact: true })).toBeVisible();
-  await keyRow.getByRole("button", { name: "Delete xfer.e412.in." }).click();
-  await expect(page.getByText("In use by 1 zone. Remove it from them first.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Delete", exact: true })).toBeDisabled();
+  await keyRow.getByRole("button", { name: "Actions for xfer.e412.in." }).click();
+  await expect(page.getByText(/Used by 1 zone. Remove this key/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete key" })).toHaveCount(0);
 
   // An open tab can request a chunk that a new deployment has removed.
   // Reloading from the error screen must recover the same deep link.
@@ -342,10 +340,10 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   // The password section must not cover the token picker on short screens.
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByRole("button", { name: "New token" }).click();
-  const tokenRow = page.locator('[data-slot="new-token-row"]');
-  await tokenRow.getByLabel("Name").fill("agent");
+  const tokenRow = page.getByRole("dialog", { name: "New API token" });
+  await tokenRow.getByLabel("Token name").fill("agent");
   await tokenRow.getByLabel("Scope").selectOption({ label: "MCP read-only" });
-  await tokenRow.getByRole("button", { name: "Create", exact: true }).click();
+  await tokenRow.getByRole("button", { name: "Create token", exact: true }).click();
   await page.getByRole("button", { name: /saved it/i }).click();
   await expect(page.getByText("MCP read-only", { exact: true })).toBeVisible();
 });
@@ -371,7 +369,7 @@ test("local passkey registration, passwordless login and revocation", async ({ p
     },
   });
   await page.goto(origin + "/settings");
-  await page.getByRole("button", { name: "Configure passkeys" }).click();
+  await page.getByRole("button", { name: "Passkeys", exact: true }).click();
   await page.getByLabel("Enable passkeys").check();
   await page.getByLabel("Dashboard origin").fill(origin);
   await page.getByLabel("Current password", { exact: true }).fill(PASSWORD);
@@ -383,7 +381,10 @@ test("local passkey registration, passwordless login and revocation", async ({ p
   await dialog.getByLabel("Passkey name").fill("Laptop");
   await dialog.getByLabel("Current password", { exact: true }).fill(PASSWORD);
   await dialog.getByRole("button", { name: "Register passkey" }).click();
-  await expect(page.getByText("Laptop", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 passkey", { exact: true })).toBeVisible();
+  await expect(page.getByText("Laptop", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Manage", exact: true }).click();
+  await expect(dialog.getByText("Laptop", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Rename Laptop" }).click();
   await dialog.getByLabel("Passkey name").fill("Home key");
   await dialog.getByRole("button", { name: "Save name" }).click();
@@ -397,7 +398,7 @@ test("local passkey registration, passwordless login and revocation", async ({ p
   };
   await signInWithKey();
   await page.goto(origin + "/settings");
-  await page.getByRole("button", { name: "Configure passkeys" }).click();
+  await page.getByRole("button", { name: "Passkeys", exact: true }).click();
   await page.getByLabel("Enable passkeys").uncheck();
   await dialog.getByLabel("Current password", { exact: true }).fill(PASSWORD);
   await dialog.getByRole("button", { name: "Save passkeys" }).click();
@@ -413,6 +414,7 @@ test("local passkey registration, passwordless login and revocation", async ({ p
   await signInWithKey();
   await page.goto(origin + "/account");
   const session = (await page.context().cookies()).find((c) => c.name === "dnsaur_session")!;
+  await page.getByRole("button", { name: "Manage", exact: true }).click();
   await page.getByRole("button", { name: "Remove Home key" }).click();
   await dialog.getByLabel("Current password", { exact: true }).fill(PASSWORD);
   await dialog.getByRole("button", { name: "Remove passkey" }).click();

@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { Check } from "lucide-react";
+import { settingsRow } from "./system-ui";
 import { useController, type Control } from "react-hook-form";
 import { Input, Label, cn } from "@e412/rnui-react";
 import type { CertificateStatus, ProtocolStatus } from "../api/types";
@@ -20,26 +20,23 @@ const TLS_CERT = "serve.tls.cert";
 const TLS_KEY = "serve.tls.key";
 
 function realityLine(reality: ProtocolStatus | undefined): {
-  glyph: string;
   text: string;
   colorClass: string;
 } {
   if (!reality) {
-    return { glyph: "◌", text: "status unavailable", colorClass: "text-muted-foreground" };
+    return { text: "status unavailable", colorClass: "text-muted-foreground" };
   }
   const state = servingState(reality);
   if (state === "off") {
-    return { glyph: "○", text: "off", colorClass: "text-muted-foreground" };
+    return { text: "off", colorClass: "text-muted-foreground" };
   }
   if (state === "listening") {
     return {
-      glyph: "●",
       text: `listening on ${reality.addr}`,
       colorClass: "text-success-foreground",
     };
   }
   return {
-    glyph: "●",
     text: reality.error ? `not listening — ${reality.error}` : "not listening",
     colorClass: "text-destructive-foreground",
   };
@@ -47,17 +44,17 @@ function realityLine(reality: ProtocolStatus | undefined): {
 
 function ProtocolRow({
   name,
-  enabledKey,
-  listenKey,
+  port,
   enabledField,
   listenField,
+  listenError,
   reality,
 }: {
   name: string;
-  enabledKey: string;
-  listenKey: string;
+  port: number;
   enabledField: ReturnType<typeof useController>["field"];
   listenField: ReturnType<typeof useController>["field"];
+  listenError?: string;
   reality: ProtocolStatus | undefined;
 }) {
   // Destructured, then spread, rather than picked apart prop by prop.
@@ -66,62 +63,54 @@ function ProtocolRow({
   const line = realityLine(reality);
 
   return (
-    <fieldset
-      aria-label={name}
-      className={cn(
-        "flex min-w-0 flex-col gap-[9px] border border-border px-3 py-[11px]",
-        !enabled && "bg-black/[0.015] dark:bg-white/[0.02]",
-      )}
-    >
-      <label className="flex min-w-0 cursor-pointer items-center gap-[9px]">
-        <input
-          {...enabledRest}
-          type="checkbox"
-          checked={enabled}
-          onChange={(e) => onEnabledChange(e.target.checked ? "true" : "false")}
-          className="peer sr-only"
-        />
-        <span
-          aria-hidden
-          className={cn(
-            "flex size-[13px] flex-none items-center justify-center border",
-            enabled ? "border-primary bg-primary" : "border-border bg-transparent",
-          )}
+    <fieldset aria-label={name} className={settingsRow}>
+      <div className="hidden pt-2 lg:block">
+        <h3 className="text-base font-bold">{name}</h3>
+        <p className="mt-1 text-sm text-muted-foreground">Default port {port}</p>
+      </div>
+      <div className="grid min-w-0 gap-2">
+        <label className="relative flex min-h-11 cursor-pointer items-center justify-between">
+          <span className="text-base font-bold lg:hidden">{name}</span>
+          <span className="hidden lg:block">Enable listener</span>
+          <input
+            {...enabledRest}
+            type="checkbox"
+            aria-label={name}
+            checked={enabled}
+            onChange={(e) => onEnabledChange(e.target.checked ? "true" : "false")}
+            className="peer sr-only"
+          />
+          <span
+            aria-hidden
+            className="flex h-5 w-9 items-center bg-muted-foreground p-0.5 rounded-full! peer-checked:justify-end peer-checked:bg-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring"
+          >
+            <span className="size-4 rounded-full! bg-background" />
+          </span>
+        </label>
+        <label
+          htmlFor={listenField.name}
+          className="grid grid-cols-[minmax(0,32%)_1fr] items-center gap-3 lg:grid-cols-[146px_1fr]"
         >
-          {enabled && <Check className="size-[9px] stroke-[3.4] text-primary-foreground" />}
-        </span>
-        <span className="font-mono text-[12.5px] leading-none font-semibold whitespace-nowrap">
-          {name}
-        </span>
-        <span className="truncate font-mono text-[9.5px] leading-none text-muted-foreground">
-          {enabledKey}
-        </span>
-      </label>
-
-      <span className="flex items-center gap-[9px]">
-        <Input
-          aria-label={`${name} listen address`}
-          {...listenField}
-          autoComplete="off"
-          spellCheck={false}
-          className="w-[200px] font-mono text-xs"
-        />
-        <span className="font-mono text-[9.5px] leading-none whitespace-nowrap text-muted-foreground">
-          {listenKey}
-        </span>
-      </span>
-
-      <span className="flex min-w-0 items-start gap-[7px]">
-        <span
-          aria-hidden
-          className={cn("flex-none font-mono text-[11.5px] leading-[1.35]", line.colorClass)}
-        >
-          {line.glyph}
-        </span>
-        <span className={cn("text-pretty font-mono text-[11.5px] leading-[1.35]", line.colorClass)}>
-          {line.text}
-        </span>
-      </span>
+          Listen address
+          <Input
+            id={listenField.name}
+            aria-label={name + " listen address"}
+            {...listenField}
+            autoComplete="off"
+            spellCheck={false}
+            className="font-mono"
+            aria-invalid={!!listenError}
+          />
+        </label>
+        {listenError && (
+          <p role="alert" className="text-sm text-destructive-foreground">
+            {listenError}
+          </p>
+        )}
+        <p className={cn("text-sm wrap-anywhere", line.colorClass)}>
+          Listener <span className={line.colorClass}>{line.text}</span>
+        </p>
+      </div>
     </fieldset>
   );
 }
@@ -176,67 +165,62 @@ export function ProtocolsField({ control }: { control: Control<Record<string, st
   const line = certLine(status.data?.certificate, certErrorMessage, status.data !== undefined);
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-2 gap-[14px]">
+    <div className="flex flex-col gap-9 lg:gap-11">
+      <div className="grid gap-6 lg:gap-10">
         <ProtocolRow
           name="DNS-over-TLS"
-          enabledKey={DOT_ENABLED}
-          listenKey={DOT_LISTEN}
+          port={853}
+          listenError={dotListen.fieldState.error?.message}
           enabledField={dotEnabled.field}
           listenField={dotListen.field}
           reality={serving?.dot}
         />
         <ProtocolRow
           name="DNS-over-HTTPS"
-          enabledKey={DOH_ENABLED}
-          listenKey={DOH_LISTEN}
+          port={443}
+          listenError={dohListen.fieldState.error?.message}
           enabledField={dohEnabled.field}
           listenField={dohListen.field}
           reality={serving?.doh}
         />
       </div>
 
-      <div className="flex flex-col gap-2.5 border border-border p-3">
-        <div className="grid grid-cols-2 gap-[14px]">
-          <div className="flex min-w-0 flex-col gap-2">
-            <div className="flex items-baseline gap-2">
-              <Label htmlFor={certId}>Certificate</Label>
-              <span className="font-mono text-xs text-muted-foreground">{TLS_CERT}</span>
-            </div>
+      <div className="grid gap-5 border-t pt-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="text-lg font-bold">TLS certificate</h3>
+          <span className={cn("text-sm wrap-anywhere", line.colorClass)}>{line.text}</span>
+        </div>
+        <div className="grid gap-5 md:grid-cols-2">
+          <div className="grid min-w-0 gap-2">
+            <Label htmlFor={certId}>Certificate path</Label>
             <Input
               id={certId}
               {...cert.field}
-              placeholder="/etc/letsencrypt/live/adam.dns.e412.in/fullchain.pem"
+              placeholder="/etc/dnsaur/cert.pem"
               autoComplete="off"
               spellCheck={false}
               aria-invalid={certBroken}
-              className="font-mono text-xs"
+              className="font-mono"
             />
           </div>
-          <div className="flex min-w-0 flex-col gap-2">
-            <div className="flex items-baseline gap-2">
-              <Label htmlFor={keyId}>Private key</Label>
-              <span className="font-mono text-xs text-muted-foreground">{TLS_KEY}</span>
-            </div>
+          <div className="grid min-w-0 gap-2">
+            <Label htmlFor={keyId}>Private key path</Label>
             <Input
               id={keyId}
               {...key.field}
-              placeholder="/etc/letsencrypt/live/adam.dns.e412.in/privkey.pem"
+              placeholder="/etc/dnsaur/key.pem"
               autoComplete="off"
               spellCheck={false}
               aria-invalid={certBroken}
-              className="font-mono text-xs"
+              className="font-mono"
             />
           </div>
         </div>
-        <span className={cn("text-pretty font-mono text-[11.5px] leading-[1.35]", line.colorClass)}>
-          {line.text}
-        </span>
+        <p className="text-sm text-muted-foreground">
+          Use absolute paths on the DNS server.{" "}
+          <span>Set the certificate before enabling a protocol.</span>
+        </p>
       </div>
-
-      <p className="text-[11.5px] leading-[1.45] text-pretty text-muted-foreground">
-        Set the certificate before enabling a protocol.
-      </p>
     </div>
   );
 }

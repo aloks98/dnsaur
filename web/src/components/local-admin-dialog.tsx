@@ -5,11 +5,11 @@ import {
   DialogClose,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
   Input,
 } from "@e412/rnui-react";
+import { dialogActions, systemDialog } from "./system-ui";
 import { ApiError } from "../api/client";
 import { useMe } from "../hooks/use-auth";
 
@@ -20,6 +20,7 @@ export function LocalAdminDialog({
   description,
   action,
   confirm = true,
+  destructive = false,
   close,
   submit,
   children,
@@ -28,6 +29,7 @@ export function LocalAdminDialog({
   description: string;
   action?: string;
   confirm?: boolean;
+  destructive?: boolean;
   close: () => void;
   submit: (form: FormData, proof: Proof) => Promise<void>;
   children: ReactNode;
@@ -66,7 +68,7 @@ export function LocalAdminDialog({
         if (!open && !busy) close();
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+      <DialogContent className={systemDialog}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
@@ -105,16 +107,24 @@ export function LocalAdminDialog({
               {error}
             </p>
           )}
-          <DialogFooter>
+          <div className={dialogActions}>
             <DialogClose render={<Button type="button" variant="outline" disabled={busy} />}>
               {action ? "Cancel" : "Close"}
             </DialogClose>
             {action && (
-              <Button type="submit" disabled={busy}>
+              <Button
+                type="submit"
+                disabled={busy}
+                className={
+                  destructive
+                    ? "bg-destructive text-destructive-solid-foreground hover:bg-destructive/90"
+                    : undefined
+                }
+              >
                 {busy ? "Working…" : action}
               </Button>
             )}
-          </DialogFooter>
+          </div>
         </form>
       </DialogContent>
     </Dialog>

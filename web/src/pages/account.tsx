@@ -1,17 +1,13 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
+import { ShieldCheck, TriangleAlert, Lock, LogOut } from "lucide-react";
 import {
-  Fingerprint,
-  Eye,
-  KeyRound,
-  Pencil,
-  Plus,
-  ShieldCheck,
-  TriangleAlert,
-  type LucideIcon,
-  Copy,
-  Lock,
-  X,
-} from "lucide-react";
+  SystemHeader,
+  SignInRow,
+  rowAction,
+  systemDialog,
+  dialogActions,
+} from "../components/system-ui";
+import { ApiTokens } from "./api-tokens";
 import { toast } from "sonner";
 import { useForm, type Control } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -20,7 +16,6 @@ import {
   Alert,
   AlertDescription,
   AlertTitle,
-  Badge,
   Button,
   Dialog,
   DialogClose,
@@ -29,9 +24,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  cn,
   CopyButton,
-  EmptyState,
   Form,
   FormControl,
   FormDescription,
@@ -40,8 +33,6 @@ import {
   FormLabel,
   FormMessage,
   Input,
-  NativeSelect,
-  NativeSelectOption,
   InputOTP,
   InputOTPGroup,
   InputOTPSeparator,
@@ -50,25 +41,20 @@ import {
 } from "@e412/rnui-react";
 import { PasskeyList } from "../components/passkeys";
 import { ApiError } from "../api/client";
-import { API_TOKEN_SCOPES, type ApiToken } from "../api/types";
 import { useChangePassword, useMe, useRevokeSessions } from "../hooks/use-auth";
-import { useCreateToken, useRevokeToken, useTokens } from "../hooks/use-tokens";
 import {
   useTotpConfirm,
   useTotpDisable,
   useTotpStart,
   type TotpStartResult,
 } from "../hooks/use-totp";
-import { formatDuration, relativeTime } from "../lib/format";
-import { requiredText, totpCodeSchema } from "../lib/schemas";
+import { totpCodeSchema } from "../lib/schemas";
 import { StaleDataAlert } from "../components/stale-data-alert";
-import { ConfirmDeleteDialog } from "./dialogs";
 
 // --- shared: copyable secret/token block ------------------------------
 
 /**
- * A monospace, break-anywhere block for a value the admin needs to copy verbatim (a
- * TOTP setup key or a freshly minted API token) — paired with rnui's CopyButton.
+ * Manual fallback for authenticators that cannot scan the QR code.
  */
 function CopyableCode({ value, label }: { value: string; label: string }) {
   return (
@@ -151,7 +137,7 @@ function CodeField({
  * Open enrollment only after receiving a fresh TOTP secret. Clear it when the dialog
  * closes.
  */
-function TotpEnrollRow({
+function TotpEnrollment({
   enrollment,
   totpConfirm,
   onDone,
@@ -189,7 +175,7 @@ function TotpEnrollRow({
   return (
     <Form {...form}>
       <form
-        className="grid grid-cols-[auto_1fr] items-start gap-5 p-5"
+        className="grid min-w-0 gap-4"
         onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
         noValidate
       >
@@ -205,9 +191,7 @@ function TotpEnrollRow({
               className="size-40"
             />
           </div>
-          <span className="font-mono text-xs tracking-widest text-muted-foreground uppercase">
-            Scan in your app
-          </span>
+          <span className="text-sm text-muted-foreground">Scan in your app</span>
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
@@ -217,19 +201,22 @@ function TotpEnrollRow({
             <p className="text-xs text-muted-foreground">Confirm within five minutes.</p>
           </div>
 
-          {/* No width cap on the field: CodeField renders six OTP slots and
-              a separator, which is wider than any guess — constraining it
-              made the button overlap the last slots. Each item sizes itself
-              and the row wraps if the band is narrow. */}
-          <div className="flex flex-wrap items-end gap-3">
+          <div className="grid min-w-0 gap-4">
             <FactorPassword control={form.control} />
             <CodeField control={form.control} />
-            <Button type="submit" disabled={totpConfirm.isPending}>
-              {totpConfirm.isPending ? "Confirming…" : "Turn on 2FA"}
-            </Button>
-            <Button type="button" variant="ghost" onClick={onDone}>
-              Cancel
-            </Button>
+            <div className={dialogActions}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={totpConfirm.isPending}
+                onClick={onDone}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={totpConfirm.isPending}>
+                {totpConfirm.isPending ? "Confirming…" : "Turn on 2FA"}
+              </Button>
+            </div>
           </div>
         </div>
       </form>
@@ -237,7 +224,7 @@ function TotpEnrollRow({
   );
 }
 
-/** Same ownership story as TotpEnableDialog above: `totpDisable` is created
+/** Same ownership story as TotpEnrollment above: `totpDisable` is created
  * by TotpCard and reset there when this closes, so the entered code doesn't
  * sit in `totpDisable.variables` afterward. Lower stakes than the shared
  * secret (a TOTP code is single-use and time-limited) but the same leak,
@@ -279,8 +266,13 @@ function TotpDisableDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!totpDisable.isPending) onOpenChange(next);
+      }}
+    >
+      <DialogContent className={systemDialog}>
         <DialogHeader>
           <DialogTitle>Disable two-factor authentication</DialogTitle>
           <DialogDescription>
@@ -296,7 +288,7 @@ function TotpDisableDialog({
           >
             <FactorPassword control={form.control} />
             <CodeField control={form.control} />
-            <DialogFooter>
+            <DialogFooter className="m-0 flex-row flex-wrap justify-end border-0 bg-transparent p-0">
               <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
               {/* Use a solid background for this destructive action. */}
               <Button
@@ -314,40 +306,6 @@ function TotpDisableDialog({
   );
 }
 
-/** The band every section on this page sits in — the same 288px label
- * column Settings uses, so the two System tabs read as one shape. */
-function Section({
-  title,
-  icon: Icon,
-  badge,
-  description,
-  grow = false,
-  children,
-}: {
-  title: string;
-  icon: LucideIcon;
-  badge?: ReactNode;
-  description?: string;
-  grow?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <section
-      className={cn("grid shrink-0 grid-cols-[288px_1fr] border-b border-border", grow && "grow")}
-    >
-      <div className="flex flex-col items-start gap-2 border-r border-border p-5">
-        <h2 className="flex items-center gap-2 font-heading text-base font-semibold">
-          <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          {title}
-        </h2>
-        {badge}
-        {description && <p className="text-xs text-pretty text-muted-foreground">{description}</p>}
-      </div>
-      <div className="flex min-w-0 flex-col">{children}</div>
-    </section>
-  );
-}
-
 function TotpCard({ enabled }: { enabled: boolean }) {
   // All three TOTP mutations are owned here, not inside the dialogs that
   // use them, so this component can reset() the exact instances that hold
@@ -356,14 +314,12 @@ function TotpCard({ enabled }: { enabled: boolean }) {
   const totpConfirm = useTotpConfirm();
   const totpDisable = useTotpDisable();
   const [enrollment, setEnrollment] = useState<TotpStartResult | null>(null);
-  const [enableOpen, setEnableOpen] = useState(false);
   const [disableOpen, setDisableOpen] = useState(false);
 
   function onStartEnroll() {
     totpStart.mutate(undefined, {
       onSuccess: (data) => {
         setEnrollment(data);
-        setEnableOpen(true);
       },
       onError: (err) =>
         toast.error(err instanceof ApiError ? err.message : "Couldn't start setup — try again"),
@@ -371,7 +327,6 @@ function TotpCard({ enabled }: { enabled: boolean }) {
   }
 
   function onEnableOpenChange(next: boolean) {
-    setEnableOpen(next);
     if (!next) {
       // The secret lives only for the flow's duration — dropped the moment the
       // dialog closes, whether that's a successful confirm, Cancel, Escape, or a
@@ -390,490 +345,48 @@ function TotpCard({ enabled }: { enabled: boolean }) {
   }
 
   return (
-    <Section
+    <SignInRow
       title="Two-factor authentication"
       icon={ShieldCheck}
-      badge={
-        <Badge variant={enabled ? "success-light" : enableOpen ? "warning-light" : "secondary"}>
-          {enabled ? "Enabled" : enableOpen ? "Setting up" : "Disabled"}
-        </Badge>
-      }
-      description="A code from your authenticator app, plus your password."
+      status={enabled ? "On" : enrollment ? "Setting up" : "Off"}
     >
-      {enableOpen && enrollment ? (
-        <TotpEnrollRow
-          enrollment={enrollment}
-          totpConfirm={totpConfirm}
-          onDone={() => onEnableOpenChange(false)}
-        />
+      {enabled ? (
+        <button className={rowAction} onClick={() => setDisableOpen(true)} aria-label="Disable 2FA">
+          Disable
+        </button>
       ) : (
-        <div className="flex flex-wrap items-center gap-5 p-5">
-          <div className="ml-auto">
-            {enabled ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setDisableOpen(true)}
-              >
-                Disable 2FA
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                size="sm"
-                onClick={onStartEnroll}
-                disabled={totpStart.isPending}
-              >
-                {totpStart.isPending ? "Starting…" : "Set up 2FA"}
-              </Button>
-            )}
-          </div>
-        </div>
+        <button
+          className={rowAction}
+          onClick={onStartEnroll}
+          disabled={totpStart.isPending}
+          aria-label="Set up 2FA"
+        >
+          {totpStart.isPending ? "Starting…" : "Set up"}
+        </button>
       )}
-
+      {enrollment && (
+        <Dialog
+          open
+          onOpenChange={(next) => {
+            if (!totpConfirm.isPending) onEnableOpenChange(next);
+          }}
+        >
+          <DialogContent className={systemDialog}>
+            <DialogTitle>Set up two-factor authentication</DialogTitle>
+            <TotpEnrollment
+              enrollment={enrollment}
+              totpConfirm={totpConfirm}
+              onDone={() => onEnableOpenChange(false)}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
       <TotpDisableDialog
         open={disableOpen}
         onOpenChange={onDisableOpenChange}
         totpDisable={totpDisable}
       />
-    </Section>
-  );
-}
-
-// --- API tokens ----------------------------------------------------------
-
-const SCOPE_META: Record<
-  ApiToken["scope"],
-  { label: string; icon: LucideIcon; badge: "secondary" | "warning-light" }
-> = {
-  read: { label: "REST read-only", icon: Eye, badge: "secondary" },
-  write: { label: "REST read & write", icon: Pencil, badge: "warning-light" },
-  "mcp:read": { label: "MCP read-only", icon: Eye, badge: "secondary" },
-  "mcp:write": { label: "MCP read & write", icon: Pencil, badge: "warning-light" },
-};
-
-function TokenScopeBadge({ scope }: { scope: ApiToken["scope"] }) {
-  const meta = SCOPE_META[scope];
-  const Icon = meta.icon;
-  return (
-    <Badge variant={meta.badge} size="sm">
-      <Icon />
-      {meta.label}
-    </Badge>
-  );
-}
-
-// The expiry options, as day counts.
-const EXPIRY_OPTIONS: { value: string; label: string; days: number }[] = [
-  { value: "never", label: "never", days: 0 },
-  { value: "30", label: "30 days", days: 30 },
-  { value: "90", label: "90 days", days: 90 },
-  { value: "365", label: "1 year", days: 365 },
-];
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** Unix ms the token should stop working, or undefined for never — the
- * shape POST /tokens takes, where the field is simply absent. */
-function expiresAtFor(option: string): number | undefined {
-  const days = EXPIRY_OPTIONS.find((o) => o.value === option)?.days ?? 0;
-  return days === 0 ? undefined : Date.now() + days * DAY_MS;
-}
-
-/** What the Expires column says. `0` is the server's "never", and every
- * token created before the field existed carries it. */
-function expiresLabel(expiresAt: number): string {
-  if (!expiresAt) return "never";
-  const remaining = expiresAt - Date.now();
-  return remaining <= 0 ? "expired" : `in ${formatDuration(remaining)}`;
-}
-
-const tokenFormSchema = z.object({
-  name: requiredText("Name is required"),
-  scope: z.enum(API_TOKEN_SCOPES),
-  expiresIn: z.string(),
-});
-
-type TokenFormValues = z.infer<typeof tokenFormSchema>;
-
-// Default to read access explicitly because omitting the scope grants write access.
-function tokenFormDefaults(): TokenFormValues {
-  return { name: "", scope: "read", expiresIn: "never" };
-}
-
-/** One declaration of the column geometry, shared by the header, the
- * create row and every token row. */
-const TOKEN_GRID =
-  "grid grid-cols-[minmax(144px,1fr)_164px_108px_116px_112px_84px] items-center gap-3.5 px-5";
-
-/**
- * The create row: a band under the header rather than a dialog, so a token is
- * written on the line the existing ones are read on.
- */
-function NewTokenRow({
-  createToken,
-  onCreated,
-  onClose,
-}: {
-  createToken: ReturnType<typeof useCreateToken>;
-  onCreated: (result: { id: number; token: string }) => void;
-  onClose: () => void;
-}) {
-  const form = useForm<TokenFormValues>({
-    resolver: zodResolver(tokenFormSchema),
-    defaultValues: tokenFormDefaults(),
-  });
-
-  useEffect(() => {
-    form.setFocus("name");
-  }, [form]);
-
-  function onSubmit(values: TokenFormValues) {
-    createToken.mutate(
-      { name: values.name.trim(), scope: values.scope, expires_at: expiresAtFor(values.expiresIn) },
-      {
-        onSuccess: (result) => {
-          toast.success("Token created");
-          onClose();
-          onCreated(result);
-        },
-        onError: (err) =>
-          toast.error(err instanceof ApiError ? err.message : "Couldn't create the token"),
-      },
-    );
-  }
-
-  return (
-    <Form {...form}>
-      <form
-        onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
-        noValidate
-        data-slot="new-token-row"
-        className="shrink-0 border-b border-border bg-card shadow-[inset_3px_0_0_var(--primary)]"
-      >
-        <div className={cn(TOKEN_GRID, "py-2.5")}>
-          <FormField
-            control={form.control}
-            name="name"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    {...field}
-                    aria-label="Name"
-                    placeholder="homeassistant"
-                    autoComplete="off"
-                  />
-                </FormControl>
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="scope"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <NativeSelect {...field} aria-label="Scope">
-                    {API_TOKEN_SCOPES.map((scope) => (
-                      <NativeSelectOption key={scope} value={scope}>
-                        {SCOPE_META[scope].label}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                </FormControl>
-              </FormItem>
-            )}
-          />
-          {/* The two the server fills in, shown so the row lines up with
-              the header and says what the token will be. */}
-          <span className="font-mono text-sm text-muted-foreground">now</span>
-          <span className="font-mono text-sm text-muted-foreground">—</span>
-          <FormField
-            control={form.control}
-            name="expiresIn"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <NativeSelect {...field} aria-label="Expires">
-                    {EXPIRY_OPTIONS.map((option) => (
-                      <NativeSelectOption key={option.value} value={option.value}>
-                        {option.label}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                </FormControl>
-              </FormItem>
-            )}
-          />
-          <div className="flex items-center justify-end gap-1.5">
-            <Button type="submit" size="sm" disabled={createToken.isPending}>
-              {createToken.isPending ? "Creating…" : "Create"}
-            </Button>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Close the new-token row"
-              onClick={onClose}
-            >
-              <X />
-            </Button>
-          </div>
-        </div>
-        {/* Validation only. */}
-        {form.formState.errors.name && (
-          <div className={cn(TOKEN_GRID, "pb-2.5 text-xs")}>
-            <FormField control={form.control} name="name" render={() => <FormMessage />} />
-          </div>
-        )}
-      </form>
-    </Form>
-  );
-}
-
-function TokensCard() {
-  const tokens = useTokens();
-  const revokeToken = useRevokeToken();
-  // Lifted up from NewTokenDialog (not called there directly) so it can be
-  // reset() here, once the reveal dialog closes — see onDismissReveal.
-  const createToken = useCreateToken();
-  const [addOpen, setAddOpen] = useState(false);
-  const [revealResult, setRevealResult] = useState<{ id: number; token: string } | null>(null);
-  const [revokeTarget, setRevokeTarget] = useState<ApiToken | null>(null);
-
-  // Reset the mutation when the dialog closes to clear the plaintext token from
-  // component state.
-  function onDismissReveal(open: boolean) {
-    if (open) return;
-    setRevealResult(null);
-    createToken.reset();
-  }
-
-  function onConfirmRevoke() {
-    if (!revokeTarget) return;
-    const target = revokeTarget;
-    revokeToken.mutate(target.id, {
-      onSuccess: () => {
-        toast.success("Token revoked");
-        setRevokeTarget(null);
-      },
-      onError: () => toast.error(`Couldn't revoke ${target.name}`),
-    });
-  }
-
-  const isEmpty = tokens.data?.length === 0;
-
-  let body: ReactNode;
-  if (tokens.isPending) {
-    body = (
-      <div className="flex flex-col gap-2" aria-hidden="true">
-        {Array.from({ length: 3 }).map((_, i) => (
-          <Skeleton key={i} className="h-10 w-full" />
-        ))}
-      </div>
-    );
-  } else if (tokens.data === undefined) {
-    // isError with no data — the first load itself failed, so there's nothing to
-    // fall back to.
-    body = (
-      <Alert variant="destructive">
-        <TriangleAlert />
-        <AlertTitle>Couldn&apos;t load API tokens</AlertTitle>
-        <AlertDescription>Try refreshing the page.</AlertDescription>
-      </Alert>
-    );
-  } else if (isEmpty && addOpen) {
-    // The create row above is already the answer to both halves of the empty state —
-    // there's something here now, and the way to start is open.
-    body = null;
-  } else if (isEmpty) {
-    body = (
-      <EmptyState
-        icon={<KeyRound />}
-        title="No API tokens yet"
-        description="Create a token to let a script or another tool call the dnsaur API on your behalf."
-        action={
-          <Button type="button" size="sm" onClick={() => setAddOpen(true)}>
-            <Plus />
-            New token
-          </Button>
-        }
-      />
-    );
-  } else {
-    body = tokens.data.map((token) => (
-      <div
-        key={token.id}
-        data-slot="token-row"
-        className={cn(
-          TOKEN_GRID,
-          "border-b border-border-muted py-2.5",
-          // The one just created, so it stays findable after the banner
-          // above it is dismissed.
-          revealResult?.id === token.id && "bg-primary/5",
-        )}
-      >
-        <span className="truncate font-mono text-sm" title={token.name}>
-          {token.name}
-        </span>
-        <span>
-          <TokenScopeBadge scope={token.scope} />
-        </span>
-        <span
-          className="font-mono text-sm text-muted-foreground"
-          title={new Date(token.created_at).toLocaleString()}
-        >
-          {relativeTime(token.created_at)}
-        </span>
-        <span
-          className={cn(
-            "font-mono text-sm",
-            token.last_used ? "text-foreground" : "text-muted-foreground",
-          )}
-          title={token.last_used ? new Date(token.last_used).toLocaleString() : undefined}
-        >
-          {relativeTime(token.last_used)}
-        </span>
-        <span
-          className={cn(
-            "font-mono text-sm",
-            token.expires_at ? "text-foreground" : "text-muted-foreground",
-          )}
-          title={token.expires_at ? new Date(token.expires_at).toLocaleString() : undefined}
-        >
-          {expiresLabel(token.expires_at)}
-        </span>
-        <span className="flex items-center justify-end">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            aria-label={`Revoke ${token.name}`}
-            onClick={() => setRevokeTarget(token)}
-          >
-            Revoke
-          </Button>
-        </span>
-      </div>
-    ));
-  }
-
-  return (
-    <Section title="API tokens" icon={KeyRound} grow>
-      {/* A banner, not a dialog. */}
-      {revealResult && (
-        <div className="shrink-0 border-b border-border bg-invert p-5 text-invert-foreground">
-          <div className="flex items-center gap-2.5">
-            <span className="bg-warning px-2 py-1 font-mono text-xs font-semibold tracking-widest text-warning-solid-foreground uppercase">
-              Shown once
-            </span>
-            <p className="font-heading text-sm font-semibold">
-              Copy your token now — it can&apos;t be shown again
-            </p>
-          </div>
-          <p className="mt-3 border border-invert-foreground/25 bg-invert-foreground/5 p-3 font-mono text-base break-all">
-            {revealResult.token}
-          </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => {
-                if (!navigator.clipboard) {
-                  toast.error("Couldn't copy — this browser won't allow clipboard access here");
-                  return;
-                }
-                navigator.clipboard.writeText(revealResult.token).then(
-                  () => toast.success("Token copied"),
-                  () => toast.error("Couldn't copy the token"),
-                );
-              }}
-            >
-              <Copy />
-              Copy token
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => onDismissReveal(false)}
-            >
-              I&apos;ve saved it
-            </Button>
-          </div>
-        </div>
-      )}
-
-      <div className="flex shrink-0 items-center gap-2.5 border-b border-border px-5 py-2.5">
-        <span className="font-mono text-xs text-muted-foreground">
-          {tokens.data
-            ? `${tokens.data.length} ${tokens.data.length === 1 ? "token" : "tokens"}`
-            : ""}
-        </span>
-        {!isEmpty && !addOpen && (
-          <Button type="button" size="sm" className="ml-auto" onClick={() => setAddOpen(true)}>
-            <Plus />
-            New token
-          </Button>
-        )}
-      </div>
-
-      <div
-        className={cn(
-          TOKEN_GRID,
-          "shrink-0 border-b border-border py-2",
-          "font-mono text-xs tracking-widest text-muted-foreground uppercase",
-        )}
-      >
-        <span>Name</span>
-        <span>Scope</span>
-        <span>Created</span>
-        <span>Last used</span>
-        <span>Expires</span>
-        <span className="text-right">Actions</span>
-      </div>
-
-      {addOpen && (
-        <NewTokenRow
-          createToken={createToken}
-          onCreated={setRevealResult}
-          onClose={() => setAddOpen(false)}
-        />
-      )}
-
-      <div className="grow">
-        {tokens.isError && tokens.data !== undefined && (
-          <div className="p-3">
-            <StaleDataAlert
-              what="API tokens"
-              onRetry={() => void tokens.refetch()}
-              isRetrying={tokens.isFetching}
-            />
-          </div>
-        )}
-        {body}
-      </div>
-
-      <ConfirmDeleteDialog
-        open={revokeTarget !== null}
-        onOpenChange={(open) => !open && setRevokeTarget(null)}
-        title="Revoke this token?"
-        description={
-          revokeTarget && (
-            <>
-              <code className="font-mono break-all text-foreground">{revokeTarget.name}</code> stops
-              working immediately. Anything using it needs a new token.
-            </>
-          )
-        }
-        confirmLabel="Revoke"
-        pendingLabel="Revoking…"
-        isPending={revokeToken.isPending}
-        onConfirm={onConfirmRevoke}
-      />
-    </Section>
+    </SignInRow>
   );
 }
 
@@ -896,6 +409,7 @@ const passwordFormSchema = z
 type PasswordFormValues = z.infer<typeof passwordFormSchema>;
 
 function PasswordCard() {
+  const [open, setOpen] = useState(false);
   const changePassword = useChangePassword();
   const revokeSessions = useRevokeSessions();
   const form = useForm<PasswordFormValues>({
@@ -903,16 +417,18 @@ function PasswordCard() {
     defaultValues: { current: "", next: "", confirm: "" },
   });
 
+  function close() {
+    setOpen(false);
+    form.reset();
+    changePassword.reset();
+  }
   function onSubmit(values: PasswordFormValues) {
     changePassword.mutate(
       { current_password: values.current, new_password: values.next },
       {
         onSuccess: () => {
           toast.success("Password changed. Other sessions signed out.");
-          form.reset({ current: "", next: "", confirm: "" });
-          // Reset mutation variables too, since clearing the form leaves
-          // passwords in memory.
-          changePassword.reset();
+          close();
         },
         onError: (err) => {
           // The only 400 that can still reach here is a wrong current
@@ -930,7 +446,7 @@ function PasswordCard() {
     );
   }
 
-  function onLogOutEverywhere() {
+  function onSignOutOthers() {
     revokeSessions.mutate(undefined, {
       onSuccess: () => toast.success("Other sessions signed out"),
       onError: (err) =>
@@ -939,97 +455,98 @@ function PasswordCard() {
   }
 
   return (
-    <Section title="Password" icon={Lock}>
-      <Form {...form}>
-        <form
-          className="flex max-w-sm flex-col gap-4 p-5"
-          onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
-          noValidate
-        >
-          <FormField
-            control={form.control}
-            name="current"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Current password</FormLabel>
-                <FormControl>
-                  <Input {...field} type="password" autoComplete="current-password" />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="next"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>New password</FormLabel>
-                <FormControl>
-                  <Input {...field} type="password" autoComplete="new-password" />
-                </FormControl>
-                <FormDescription>At least 8 characters.</FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="confirm"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Confirm new password</FormLabel>
-                <FormControl>
-                  <Input {...field} type="password" autoComplete="new-password" />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <div>
-            <Button type="submit" size="sm" disabled={changePassword.isPending}>
-              {changePassword.isPending ? "Changing…" : "Change password"}
-            </Button>
-          </div>
-        </form>
-      </Form>
-
-      <div className="flex flex-wrap items-center gap-5 border-t border-border-muted p-5">
-        <p className="text-sm text-muted-foreground">
-          Signs every other browser out. This one stays signed in.
-        </p>
-        <div className="ml-auto">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onLogOutEverywhere}
-            disabled={revokeSessions.isPending}
-          >
-            {revokeSessions.isPending ? "Signing out…" : "Log out everywhere"}
-          </Button>
-        </div>
-      </div>
-    </Section>
+    <>
+      <SignInRow title="Password" icon={Lock}>
+        <button className={rowAction} onClick={() => setOpen(true)}>
+          Change
+        </button>
+      </SignInRow>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next && !changePassword.isPending) close();
+        }}
+      >
+        <DialogContent className={systemDialog}>
+          <DialogTitle>Change password</DialogTitle>
+          <DialogDescription>Changing your password signs out other browsers.</DialogDescription>
+          <Form {...form}>
+            <form
+              className="grid gap-4"
+              onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
+              noValidate
+            >
+              <FormField
+                control={form.control}
+                name="current"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Current password</FormLabel>
+                    <FormControl>
+                      <Input {...field} type="password" autoComplete="current-password" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="next"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>New password</FormLabel>
+                    <FormControl>
+                      <Input {...field} type="password" autoComplete="new-password" />
+                    </FormControl>
+                    <FormDescription>At least 8 characters.</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="confirm"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Confirm new password</FormLabel>
+                    <FormControl>
+                      <Input {...field} type="password" autoComplete="new-password" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <div className={dialogActions}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={close}
+                  disabled={changePassword.isPending}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={changePassword.isPending}>
+                  {changePassword.isPending ? "Changing…" : "Change password"}
+                </Button>
+              </div>
+            </form>
+          </Form>
+        </DialogContent>
+      </Dialog>
+      <SignInRow title="Browser sessions" icon={LogOut}>
+        <button className={rowAction} onClick={onSignOutOthers} disabled={revokeSessions.isPending}>
+          {revokeSessions.isPending ? "Signing out…" : "Sign out others"}
+        </button>
+      </SignInRow>
+    </>
   );
 }
-
-// --- page ------------------------------------------------------------------
 
 function AccountSkeleton() {
   return (
     <div className="flex flex-col" aria-hidden="true">
       {Array.from({ length: 2 }).map((_, i) => (
-        <div key={i} className="grid grid-cols-[288px_1fr] border-b border-border">
-          <div className="flex flex-col gap-2 border-r border-border p-5">
-            <Skeleton className="h-5 w-40" />
-            <Skeleton className="h-4 w-24" />
-          </div>
-          <div className="flex flex-col gap-3 p-5">
-            <Skeleton className="h-8 w-full" />
-            <Skeleton className="h-8 w-2/3" />
-          </div>
-        </div>
+        <Skeleton key={i} className="m-5 h-12" />
       ))}
     </div>
   );
@@ -1041,62 +558,67 @@ export function Account() {
   const me = useMe();
 
   return (
-    <div data-slot="h-scroll" className="flex h-full min-h-0 flex-col overflow-x-auto">
-      {me.isPending && <AccountSkeleton />}
+    <>
+      <SystemHeader />
+      <div className="system-form min-h-0 flex-1 overflow-y-auto text-[15px]">
+        {me.isPending && <AccountSkeleton />}
 
-      {me.isError && me.data === undefined && (
-        <div className="p-5">
-          <Alert variant="destructive">
-            <TriangleAlert />
-            <AlertTitle>Couldn&apos;t load your account</AlertTitle>
-            <AlertDescription>Try refreshing the page.</AlertDescription>
-          </Alert>
-        </div>
-      )}
+        {me.isError && me.data === undefined && (
+          <div className="p-5">
+            <Alert variant="destructive">
+              <TriangleAlert />
+              <AlertTitle>Couldn&apos;t load your account</AlertTitle>
+              <AlertDescription>Try refreshing the page.</AlertDescription>
+            </Alert>
+          </div>
+        )}
 
-      {/* `data !== undefined`, not `isSuccess` — a failed background
+        {/* `data !== undefined`, not `isSuccess` — a failed background
           refetch (every TOTP mutation invalidates `me`) flips isSuccess
           false while data is still perfectly good, and unmounting these
           sections mid-flow would throw away the enrollment dialog's state
           along with them. */}
-      {me.data !== undefined && (
-        <>
-          {me.isError && (
-            <div className="shrink-0 border-b border-border p-3">
-              <StaleDataAlert
-                what="your account"
-                onRetry={() => void me.refetch()}
-                isRetrying={me.isFetching}
-              />
-            </div>
-          )}
-          {me.data.auth_method === "oidc" ? (
-            <div className="p-5">
-              <Alert variant="info">
-                <AlertTitle>
-                  {me.data.role === "read" ? "Read-only" : "Administrator"} · Single sign-on
-                </AlertTitle>
-                <AlertDescription>
-                  Your identity provider manages your password and multi-factor authentication.
-                </AlertDescription>
-              </Alert>
-            </div>
-          ) : (
-            <>
-              <TotpCard enabled={me.data.totp_enabled} />
-              <Section
-                title="Passkeys"
-                icon={Fingerprint}
-                description="Sign in with your device or security key."
-              >
-                <PasskeyList />
-              </Section>
-              <TokensCard />
-              <PasswordCard />
-            </>
-          )}
-        </>
-      )}
-    </div>
+        {me.data !== undefined && (
+          <>
+            {me.isError && (
+              <div className="shrink-0 border-b border-border p-3">
+                <StaleDataAlert
+                  what="your account"
+                  onRetry={() => void me.refetch()}
+                  isRetrying={me.isFetching}
+                />
+              </div>
+            )}
+            {me.data.auth_method === "oidc" ? (
+              <div className="p-5">
+                <Alert variant="info">
+                  <AlertTitle>
+                    {me.data.role === "read" ? "Read-only" : "Administrator"} · Single sign-on
+                  </AlertTitle>
+                  <AlertDescription>
+                    Your identity provider manages your password and multi-factor authentication.
+                  </AlertDescription>
+                </Alert>
+              </div>
+            ) : (
+              <>
+                <section>
+                  <div className="flex min-h-17 items-center justify-between gap-3 px-4.5 sm:px-[5%]">
+                    <h2 className="shrink-0 text-xl font-bold tracking-tight">Sign-in</h2>
+                    <span className="text-right text-sm wrap-anywhere text-muted-foreground">
+                      {me.data.username} · {me.data.role === "read" ? "Read-only" : "Administrator"}
+                    </span>
+                  </div>
+                  <TotpCard enabled={me.data.totp_enabled} />
+                  <PasskeyList />
+                  <PasswordCard />
+                </section>
+                <ApiTokens />
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </>
   );
 }

@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { useBlocker, useLocation } from "react-router";
+import { useBlocker, useLocation, useNavigate } from "react-router";
 import {
+  Archive,
+  ArrowLeft,
+  ChevronRight,
+  Fingerprint,
+  Puzzle,
+  ShieldCheck,
   Database,
-  Link2,
-  ListChecks,
+  RefreshCw,
+  List,
   Lock,
   Router,
-  ScrollText,
+  ListFilter,
   Server,
   ShieldBan,
   TriangleAlert,
@@ -29,6 +35,11 @@ import {
   AlertDialogTitle,
   AlertTitle,
   Badge,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  NativeSelect,
+  NativeSelectOption,
   Button,
   cn,
   Form,
@@ -56,7 +67,8 @@ import { QueryExclusionsField } from "../components/query-exclusions-field";
 import { StaleDataAlert } from "../components/stale-data-alert";
 import { SyncDescription, SyncField } from "../components/sync-field";
 import { UpstreamsField } from "../components/upstreams-field";
-import { WARNING_STRIP_TINT } from "../components/warning-strip";
+import { SystemHeader, settingsRow, dialogActions, systemDialog } from "../components/system-ui";
+import { PHONE, useMediaQuery } from "../hooks/use-media-query";
 import { formatBytes } from "../lib/format";
 import { splitHostPort } from "../lib/hostport";
 import { rhfName } from "../lib/rhf-name";
@@ -64,8 +76,6 @@ import { parseUpstreams } from "../lib/upstreams";
 
 interface SelectOption {
   value: string;
-  /** The stored value, shown verbatim — these are the strings the API,
-   * the config file and the docs all use. */
   label: string;
   /** What the choice produces, when that is short enough to show: the
    * answer a blocking mode returns, the client IP a privacy level records. */
@@ -116,6 +126,8 @@ interface OpaqueField extends BaseField {
 type SettingField = TextField | IntField | SelectField | StructuredField | OpaqueField;
 
 interface SettingGroup {
+  id: string;
+  category: "DNS" | "Network";
   title: string;
   /** A node rather than a string so a band whose line depends on server
    * state can supply a component — see the Sync group's SyncDescription. */
@@ -355,8 +367,10 @@ const WRITE_ONLY_KEYS = new Set(["sync.token"]);
 // would 400 with "setting not editable").
 const SETTING_GROUPS: SettingGroup[] = [
   {
+    id: "upstreams",
+    category: "DNS",
     title: "Upstreams",
-    description: "Where queries go when not answered locally.",
+    description: "Send queries here when dnsaur can’t answer locally.",
     icon: Server,
     fields: [
       {
@@ -372,17 +386,24 @@ const SETTING_GROUPS: SettingGroup[] = [
       {
         key: "upstream.strategy",
         kind: "select",
-        label: "Upstream strategy",
+        label: "Strategy",
+        description: "For failover, list resolvers in the order you want to try them.",
         options: [
-          { value: "race", label: "race", hint: "All at once, first good answer." },
-          { value: "fastest", label: "fastest", hint: "By measured latency." },
-          { value: "failover", label: "failover", hint: "In the order listed." },
+          {
+            value: "race",
+            label: "Race",
+            hint: "Ask all resolvers at once. Use the first valid answer.",
+          },
+          { value: "fastest", label: "Fastest", hint: "Choose a resolver by measured latency." },
+          { value: "failover", label: "Failover", hint: "Try each resolver in order." },
         ],
         schema: oneOfSchema(["failover", "fastest", "race"]),
       },
     ],
   },
   {
+    id: "blocking",
+    category: "DNS",
     title: "Blocking",
     description: "How dnsaur responds when a query matches a block list or rule.",
     icon: ShieldBan,
@@ -394,13 +415,13 @@ const SETTING_GROUPS: SettingGroup[] = [
         options: [
           {
             value: "null-ip",
-            label: "null-ip",
+            label: "Null IP",
             sample: "0.0.0.0",
             hint: "Unroutable address.",
           },
           {
             value: "nxdomain",
-            label: "nxdomain",
+            label: "NXDOMAIN",
             sample: "NXDOMAIN",
             hint: "Name doesn't exist.",
           },
@@ -417,6 +438,8 @@ const SETTING_GROUPS: SettingGroup[] = [
     ],
   },
   {
+    id: "cache",
+    category: "DNS",
     title: "Cache",
     description: "In-memory response cache sizing. Read once at startup.",
     icon: Database,
@@ -453,23 +476,36 @@ const SETTING_GROUPS: SettingGroup[] = [
     ],
   },
   {
-    title: "Query Logging",
-    description: "What gets recorded per query, and how long it and its statistics are kept.",
-    icon: ScrollText,
+    id: "query-logging",
+    category: "DNS",
+    title: "Query logging",
+    description: "Choose what to record and how long to keep it.",
+    icon: ListFilter,
     fields: [
       {
         key: "qlog.privacy",
         kind: "select",
-        label: "Query log privacy",
+        label: "Client IP addresses",
+        description: "Control how much client information appears in the query log.",
         options: [
           {
             value: "full",
-            label: "full",
+            label: "Log full addresses",
             sample: "192.168.11.104",
-            hint: "Client IP as seen.",
+            hint: "Each query includes the original client IP.",
           },
-          { value: "anon", label: "anon", sample: "192.168.11.0", hint: "Last octet masked." },
-          { value: "none", label: "none", sample: "—", hint: "Nothing logged. History stays." },
+          {
+            value: "anon",
+            label: "Anonymize addresses",
+            sample: "192.168.11.0",
+            hint: "Last octet masked.",
+          },
+          {
+            value: "none",
+            label: "Disable query logging",
+            sample: "—",
+            hint: "Nothing logged. History stays.",
+          },
         ],
         schema: oneOfSchema(["full", "anon", "none"]),
       },
@@ -497,9 +533,11 @@ const SETTING_GROUPS: SettingGroup[] = [
     ],
   },
   {
+    id: "lists",
+    category: "DNS",
     title: "Lists",
     description: "How often subscribed block/allow lists are re-fetched.",
-    icon: ListChecks,
+    icon: List,
     fields: [
       {
         key: "lists.refresh_hours",
@@ -511,8 +549,10 @@ const SETTING_GROUPS: SettingGroup[] = [
     ],
   },
   {
+    id: "protocols",
+    category: "Network",
     title: "Protocols",
-    description: "Encrypted DNS served to clients.",
+    description: "Both listeners use the same TLS certificate.",
     icon: Lock,
     fields: [
       {
@@ -555,9 +595,11 @@ const SETTING_GROUPS: SettingGroup[] = [
     render: (control) => <ProtocolsField control={control} />,
   },
   {
+    id: "sync",
+    category: "Network",
     title: "Sync",
     description: <SyncDescription />,
-    icon: Link2,
+    icon: RefreshCw,
     fields: [
       {
         key: "sync.peer_url",
@@ -587,6 +629,8 @@ const SETTING_GROUPS: SettingGroup[] = [
     render: (control) => <SyncField control={control} />,
   },
   {
+    id: "dhcp",
+    category: "Network",
     title: "DHCP",
     description: "Default DHCP settings. Scopes can override the lease time and domain.",
     icon: Router,
@@ -711,112 +755,91 @@ function isLocalKey(key: string): boolean {
   return LOCAL_SETTING_PREFIXES.some((p) => key.startsWith(p));
 }
 
-/** A one-of choice as a list of rows, not a select. */
-function SettingRadioList({
-  field,
-  value,
-  onChange,
-}: {
-  field: SettingField & { kind: "select" };
-  value: string;
-  onChange: (next: string) => void;
-}) {
-  // aria-label rather than an sr-only <legend>: the visible FormLabel above
-  // already carries this text, and a legend would put a second copy of it in
-  // both the DOM and the accessibility tree.
-  return (
-    <fieldset aria-label={field.label} className="flex flex-col border border-border">
-      {field.options.map((option) => (
-        <label
-          key={option.value}
-          className="grid cursor-pointer grid-cols-[14px_1fr] items-start gap-2.5 border-b border-border-muted p-2.5 last:border-b-0 has-[:checked]:bg-accent"
-        >
-          <input
-            type="radio"
-            name={rhfName(field.key)}
-            value={option.value}
-            checked={value === option.value}
-            onChange={() => onChange(option.value)}
-            className="peer sr-only"
-          />
-          <span
-            aria-hidden
-            className="mt-0.5 size-3 border border-border peer-checked:border-primary peer-checked:bg-primary peer-checked:shadow-[inset_0_0_0_2px_var(--background)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring"
-          />
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="flex items-baseline gap-2">
-              <span className="font-mono text-xs peer-checked:font-semibold">{option.label}</span>
-              {option.sample && (
-                <span className="font-mono text-xs text-muted-foreground">{option.sample}</span>
-              )}
-            </span>
-            {option.hint && (
-              <span className="text-xs text-pretty text-muted-foreground">{option.hint}</span>
-            )}
-          </span>
-        </label>
-      ))}
-    </fieldset>
-  );
-}
-
 function SettingRow({
   field,
   control,
+  compact = false,
 }: {
   field: SettingField;
   control: Control<SettingsFormValues>;
+  compact?: boolean;
 }) {
-  const name = rhfName(field.key);
-
   return (
     <FormField
       control={control}
-      name={name}
-      render={({ field: rhfField, fieldState }) => {
-        return (
-          <FormItem
-            className={cn(
-              "min-w-0",
-              field.key === "qlog.privacy" && "sm:row-span-2",
-              field.kind === "exclusions" && "col-span-full",
-            )}
-          >
-            <div className="flex items-baseline gap-2">
-              <FormLabel>{field.label}</FormLabel>
-              <span className="font-mono text-xs text-muted-foreground">{field.key}</span>
-              {/* What is unsaved, at the one field it's on — the same fact
-                  SaveBar states for the form as a whole. */}
-              {fieldState.isDirty && <span aria-hidden className="ml-auto size-1.5 bg-warning" />}
-            </div>
-
-            {/* The Protocols group renders its own controls. */}
-            {field.kind === "select" ? (
-              <SettingRadioList field={field} value={rhfField.value} onChange={rhfField.onChange} />
-            ) : field.kind === "upstreams" ? (
-              <UpstreamsField value={rhfField.value} onChange={rhfField.onChange} />
-            ) : field.kind === "exclusions" ? (
-              <QueryExclusionsField value={rhfField.value} onChange={rhfField.onChange} />
-            ) : field.kind === "opaque" ? null : (
-              <FormControl>
-                <Input
-                  {...rhfField}
-                  inputMode={field.kind === "int" ? "numeric" : undefined}
-                  placeholder={field.kind === "text" ? field.placeholder : undefined}
-                  autoComplete="off"
-                  className={cn(
-                    field.kind === "text" && "font-mono",
-                    field.kind === "int" && "w-32",
-                  )}
-                />
-              </FormControl>
-            )}
-
-            {fieldState.error ? (
+      name={rhfName(field.key)}
+      render={({ field: input }) => {
+        if (field.kind === "upstreams" || field.kind === "exclusions") {
+          return (
+            <FormItem className="contents">
+              {field.kind === "upstreams" ? (
+                <UpstreamsField value={input.value} onChange={input.onChange} />
+              ) : (
+                <QueryExclusionsField value={input.value} onChange={input.onChange} />
+              )}
               <FormMessage />
-            ) : "description" in field && field.description ? (
-              <FormDescription>{field.description}</FormDescription>
-            ) : null}
+            </FormItem>
+          );
+        }
+        const option =
+          field.kind === "select" ? field.options.find((o) => o.value === input.value) : undefined;
+        const description = "description" in field ? field.description : undefined;
+        return (
+          <FormItem className={compact ? "min-w-0" : settingsRow}>
+            <div className={compact ? "" : "lg:pt-2"}>
+              <FormLabel className={cn("text-[15px]", !compact && "lg:text-base lg:font-bold")}>
+                {compact
+                  ? field.key === "qlog.retention_days"
+                    ? "Query log"
+                    : "Statistics"
+                  : field.label}
+              </FormLabel>
+              {description && (
+                <FormDescription
+                  className={cn("mt-1 text-sm", field.kind === "select" && "hidden lg:block")}
+                >
+                  {description}
+                </FormDescription>
+              )}
+            </div>
+            <div className="grid min-w-0 gap-2">
+              {field.kind === "select" ? (
+                <FormControl>
+                  <NativeSelect {...input}>
+                    {field.options.map((o) => (
+                      <NativeSelectOption key={o.value} value={o.value}>
+                        {o.label}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                </FormControl>
+              ) : (
+                <div className="relative">
+                  <FormControl>
+                    <Input
+                      {...input}
+                      aria-label={field.label}
+                      inputMode={field.kind === "int" ? "numeric" : undefined}
+                      placeholder={field.kind === "text" ? field.placeholder : undefined}
+                      autoComplete="off"
+                      className={cn("font-mono", compact && "pr-14")}
+                    />
+                  </FormControl>
+                  {compact && (
+                    <span className="pointer-events-none absolute top-3 right-3 text-sm text-muted-foreground">
+                      days
+                    </span>
+                  )}
+                </div>
+              )}
+              {option?.hint && (
+                <p className="text-sm text-muted-foreground">
+                  {option.hint}
+                  {field.key === "blocking.mode" && option.sample && " " + option.sample}
+                </p>
+              )}
+              <FormMessage />
+            </div>
           </FormItem>
         );
       }}
@@ -824,99 +847,131 @@ function SettingRow({
   );
 }
 
-// --- skeleton --------------------------------------------------------------
-
-function SettingsSkeleton() {
-  return (
-    <div className="flex flex-col" aria-hidden="true">
-      {Array.from({ length: 4 }).map((_, i) => (
-        <div key={i} className="grid grid-cols-[288px_1fr] border-b border-border">
-          <div className="flex flex-col gap-2 border-r border-border p-5">
-            <Skeleton className="h-5 w-32" />
-            <Skeleton className="h-4 w-28" />
+function SettingsFields({
+  group,
+  control,
+  managed,
+}: {
+  group: SettingGroup;
+  control: Control<SettingsFormValues>;
+  managed: boolean;
+}) {
+  if (group.render) return group.render(control);
+  const retention = group.fields.filter((f) => f.key.endsWith(".retention_days"));
+  return group.fields.map((field) => {
+    const disabled = managed && !isLocalKey(field.key);
+    if (retention.includes(field)) {
+      if (field !== retention[0]) return null;
+      return (
+        <fieldset disabled={disabled} className={settingsRow} key={field.key}>
+          <div className="hidden pt-2 lg:block">
+            <h3 className="text-base font-bold">Retention</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Keep detailed logs and aggregate statistics for different periods.
+            </p>
           </div>
-          <div className="flex flex-col gap-3 p-5">
-            <Skeleton className="h-8 w-full" />
-            <Skeleton className="h-8 w-2/3" />
+          <div className="grid grid-cols-2 items-start gap-3 sm:gap-5">
+            {retention.map((f) => (
+              <SettingRow key={f.key} field={f} control={control} compact />
+            ))}
           </div>
-        </div>
-      ))}
-    </div>
-  );
+        </fieldset>
+      );
+    }
+    return (
+      <fieldset key={field.key} className="contents" disabled={disabled}>
+        <SettingRow field={field} control={control} />
+      </fieldset>
+    );
+  });
 }
 
-// --- save bar --------------------------------------------------------------
+const maintenance = [
+  { id: "oidc", title: "Single sign-on", icon: ShieldCheck },
+  { id: "passkeys", title: "Passkeys", icon: Fingerprint, local: true },
+  { id: "mcp", title: "MCP server", icon: Puzzle, local: true },
+  { id: "backup", title: "Backup", icon: Archive },
+];
+
+function summary(id: string, values: Partial<SettingsFormValues>) {
+  const get = (key: string) => values[rhfName(key)] ?? "";
+  switch (id) {
+    case "upstreams": {
+      const n = get("upstreams").split(",").filter(Boolean).length;
+      return n + (n === 1 ? " resolver" : " resolvers");
+    }
+    case "blocking":
+      return get("blocking.mode") === "null-ip" ? "Null IP" : get("blocking.mode").toUpperCase();
+    case "cache":
+      return Number(get("cache.max_entries")).toLocaleString() + " entries";
+    case "query-logging":
+      return ({ anon: "Anonymized", full: "Full IPs", none: "Off" } as Record<string, string>)[
+        get("qlog.privacy")
+      ];
+    case "lists":
+      return "Every " + get("lists.refresh_hours") + " h";
+    case "protocols":
+      return (
+        [
+          get("serve.dot.enabled") === "true" && "TLS",
+          get("serve.doh.enabled") === "true" && "HTTPS",
+        ]
+          .filter(Boolean)
+          .join(" + ") || "Off"
+      );
+    case "sync":
+      return get("sync.peer_url") ? "Replica" : "Main";
+  }
+}
 
 function SaveBar({
-  hotCount,
+  total,
   restartCount,
-  isSubmitting,
-  managed,
-  onDiscard,
+  busy,
+  discard,
 }: {
-  hotCount: number;
+  total: number;
   restartCount: number;
-  isSubmitting: boolean;
-  /** This box follows a main, so some of the bands below are read-only. */
-  managed: boolean;
-  onDiscard: () => void;
+  busy: boolean;
+  discard: () => void;
 }) {
-  const total = hotCount + restartCount;
-  const dirty = total > 0;
-
-  // Says only which of the two it is. The sections are already badged, so
-  // the mixed case does not need to re-explain the split.
-  let detail = "";
-  if (restartCount > 0 && hotCount > 0) {
-    detail = "Some need a restart.";
-  } else if (restartCount > 0) {
-    detail = "Needs a restart.";
-  } else if (hotCount > 0) {
-    detail = "Applies on save.";
-  }
-
+  if (!total) return null;
   return (
-    <div
-      className={cn(
-        "flex shrink-0 items-center gap-3.5 border-b border-border px-5 py-2.5",
-        dirty && WARNING_STRIP_TINT,
-      )}
-    >
-      <output className="flex min-w-0 items-baseline gap-2.5">
-        <span
-          className={cn(
-            "font-mono text-xs font-semibold tracking-widest whitespace-nowrap uppercase",
-            dirty ? "text-warning-foreground" : "text-muted-foreground",
-          )}
-        >
-          {dirty ? `${total} unsaved ${total === 1 ? "change" : "changes"}` : "All changes saved"}
+    <div className="flex shrink-0 flex-col gap-3 border-t bg-card px-4.5 py-3 sm:min-h-20 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-12">
+      <output className="flex flex-wrap items-baseline gap-x-3 text-sm">
+        <span className="font-medium">
+          {total} unsaved {total === 1 ? "change" : "changes"}
         </span>
-        <span className="text-sm text-muted-foreground">{detail}</span>
+        <span className={cn("text-muted-foreground", !restartCount && "max-sm:hidden")}>
+          {restartCount
+            ? restartCount === total
+              ? "Needs a restart"
+              : "Some need a restart"
+            : "Applies on save"}
+        </span>
       </output>
-      <div className="ml-auto flex items-center gap-3">
-        {/* Beside the controls it qualifies, as on every other synced
-            screen — here the disabled thing is whole bands rather than one
-            button, and this bar is what saves the ones that are left. */}
-        {managed && <ManagedNotice />}
-        <Button type="button" size="sm" variant="ghost" disabled={!dirty} onClick={onDiscard}>
+      <div className="flex shrink-0 gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          className="grow sm:border-none! sm:bg-transparent!"
+          onClick={discard}
+        >
           Discard
         </Button>
-        <Button type="submit" size="sm" disabled={!dirty || isSubmitting}>
-          {isSubmitting ? "Saving…" : "Save changes"}
+        <Button type="submit" className="grow-2 px-5" disabled={busy}>
+          {busy ? "Saving…" : "Save changes"}
         </Button>
       </div>
     </div>
   );
 }
 
-// --- form ------------------------------------------------------------------
-
 function SettingsForm({ settings }: { settings: Settings }) {
   const viewer = useReadOnly();
-  const local = useMe().data?.auth_method !== "oidc";
-  const [mcpOpen, setMCPOpen] = useState(false);
-  const [passkeysOpen, setPasskeysOpen] = useState(false);
-  const [oidcOpen, setOIDCOpen] = useState(false);
+  const me = useMe().data;
+  const local = me && me.auth_method !== "oidc";
   const updateSetting = useUpdateSetting();
   const managedBy = useManagedBy();
   // Off the status the shell already holds, so the band's absence costs no
@@ -947,8 +1002,42 @@ function SettingsForm({ settings }: { settings: Settings }) {
     (f) => (values[rhfName(f.key)] ?? "").trim() !== (baseline[rhfName(f.key)] ?? ""),
   );
   const restartCount = changedFields.filter((f) => f.restartRequired).length;
-  const hotCount = changedFields.length - restartCount;
+  const navigate = useNavigate();
+  const phone = useMediaQuery(PHONE);
+  const [notice, setNotice] = useState<{ failed: string[]; restart: boolean } | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const groups = SETTING_GROUPS.filter((g) => !g.needsDHCP || dhcpEnabled);
+  const actions = maintenance.filter((a) => me && !viewer && (!a.local || local));
+  const requested = hash.slice(1);
+  const [dialog, setDialog] = useState<string>();
+  const action = actions.find((a) => a.id === (dialog ?? requested));
+  const active = groups.find((g) => g.id === requested) ?? (phone ? undefined : groups[0]);
+  const showIndex = phone && !active;
+  const select = (id: string, replace = false) =>
+    void navigate({ hash: id }, { replace, preventScrollReset: true });
+  const closeAction = () => {
+    if (dialog) setDialog(undefined);
+    else select("", true);
+  };
+  const submitting = form.formState.isSubmitting;
+  // Keep every control mounted so switching sections preserves uncommitted
+  // resolver rows, the Sync draft and validation state.
+  useEffect(() => {
+    if (panel.current) panel.current.scrollTop = 0;
+  }, [active?.id]);
 
+  function showProblem(names: string[]) {
+    const group = groups.find((g) => g.fields.some((f) => names.includes(rhfName(f.key))));
+    if (!group) return;
+    if (group !== active) select(group.id, true);
+    requestAnimationFrame(() => {
+      const invalid = panel.current?.querySelector<HTMLElement>(
+        "section:not([hidden]) :is([aria-invalid=true], [role=alert])",
+      );
+      invalid?.scrollIntoView({ block: "center" });
+      invalid?.focus();
+    });
+  }
   /** Take what the server now says for every field nobody is editing. */
   useEffect(() => {
     const fromServer = buildDefaults(settings);
@@ -966,21 +1055,10 @@ function SettingsForm({ settings }: { settings: Settings }) {
     if (any) moveBaseline(moved);
   }, [settings, form, moveBaseline]);
 
-  /**
-   * Land on the band a fragment names — the top bar's replica chip links to
-   * `/settings#sync`.
-   */
-  useEffect(() => {
-    if (hash === "") return;
-    document.getElementById(hash.slice(1))?.scrollIntoView();
-  }, [hash]);
-
-  /**
-   * Nothing here is saved until Save is pressed, and every other screen in
-   * this app writes as you go — so leaving is the one action that can lose
-   * work, and it used to do it silently.
-   */
-  const blocker = useBlocker(changedFields.length > 0);
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      changedFields.length > 0 && currentLocation.pathname !== nextLocation.pathname,
+  );
   useEffect(() => {
     // A save (or a Discard) empties the form while the question is on
     // screen; the answer is then no longer anyone's to give.
@@ -1060,6 +1138,12 @@ function SettingsForm({ settings }: { settings: Settings }) {
     });
 
     const savedCount = changed.length - failedKeys.length;
+    const restart = ALL_FIELDS.some(
+      (f) =>
+        f.restartRequired && changed.some((c) => c.apiKey === f.key) && !failedKeys.includes(f.key),
+    );
+    if (savedCount && (failedKeys.length || restart)) setNotice({ failed: failedKeys, restart });
+    if (failedKeys.length) showProblem(failedKeys.map(rhfName));
     if (failedKeys.length === 0) {
       toast.success(`${savedCount} setting${savedCount === 1 ? "" : "s"} updated`);
     } else if (savedCount > 0) {
@@ -1072,142 +1156,194 @@ function SettingsForm({ settings }: { settings: Settings }) {
       );
     }
   }
-
+  const save = (event?: React.FormEvent) =>
+    form.handleSubmit(onSubmit, (errors) => showProblem(Object.keys(errors)))(event);
+  const dirty = (id: string) =>
+    groups.find((g) => g.id === id)?.fields.some((f) => changedFields.includes(f));
   return (
     <Form {...form}>
-      <form
-        className="flex h-full min-h-0 flex-col"
-        onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
-        noValidate
-      >
-        <SaveBar
-          hotCount={hotCount}
-          restartCount={restartCount}
-          isSubmitting={form.formState.isSubmitting}
-          managed={managedBy !== ""}
-          onDiscard={() => form.reset(baselineRef.current)}
-        />
-
-        {/* Keep visually hidden form controls positioned inside this scroll region. */}
-        <div className="relative min-h-0 flex-1 overflow-y-auto">
-          <fieldset disabled={viewer} className="contents">
-            {SETTING_GROUPS.filter((group) => !group.needsDHCP || dhcpEnabled).map((group) => {
-              const restart = groupNeedsRestart(group);
-              // A synced key on a replica belongs to the main, so the row is shown
-              // with its value and none of its controls.
-              const body = group.render
-                ? group.render(form.control)
-                : group.fields.map((field) =>
-                    managedBy !== "" && !isLocalKey(field.key) ? (
-                      <fieldset key={field.key} disabled className="contents">
-                        <SettingRow field={field} control={form.control} />
-                      </fieldset>
-                    ) : (
-                      <SettingRow key={field.key} field={field} control={form.control} />
-                    ),
-                  );
+      {showIndex && <SystemHeader />}
+      {phone && active && (
+        <div className="flex min-h-16 shrink-0 items-center gap-1.5 border-b px-2.5">
+          <button
+            type="button"
+            aria-label="Back to settings"
+            className="grid size-11 place-items-center text-primary"
+            onClick={() => select("", true)}
+          >
+            <ArrowLeft size={19} />
+          </button>
+          <h1 className="text-[22px] font-bold tracking-tight">{active.title}</h1>
+        </div>
+      )}
+      <div className="flex min-h-0 flex-1 max-sm:flex-col">
+        {(!phone || showIndex) && (
+          <nav
+            aria-label="Settings sections"
+            className="min-h-0 flex-1 overflow-y-auto pb-6 sm:w-51 sm:flex-none sm:border-r sm:bg-card sm:px-3 lg:w-64"
+          >
+            {(["DNS", "Network", "Access & maintenance"] as const).map((category) => {
+              const items =
+                category === "Access & maintenance"
+                  ? actions
+                  : groups.filter((g) => g.category === category);
+              if (!items.length) return null;
               return (
-                <section
-                  key={group.title}
-                  // The top bar's replica chip links to /settings#sync; every
-                  // band gets one by the same rule rather than Sync alone
-                  // getting a special case.
-                  id={group.title.toLowerCase().replace(/\s+/g, "-")}
-                  className={cn(
-                    "grid grid-cols-[288px_1fr] border-b border-border",
-                    restart && "bg-warning/4",
-                  )}
-                >
-                  <div
-                    className={cn(
-                      "flex flex-col items-start gap-2 border-r border-border p-5",
-                      restart && "shadow-[inset_3px_0_0_var(--warning)]",
-                    )}
-                  >
-                    <h2 className="font-heading text-base font-semibold">{group.title}</h2>
-                    {restart && <Badge variant="warning-light">Needs a restart</Badge>}
-                    <p className="text-xs text-pretty text-muted-foreground">{group.description}</p>
-                  </div>
-                  <div
-                    className={cn(
-                      group.render
-                        ? "flex flex-col gap-3 px-5 py-4"
-                        : cn(
-                            "grid items-start gap-5 p-5",
-                            group.fields.filter((field) => field.kind !== "exclusions").length >= 4
-                              ? "sm:grid-cols-4"
-                              : group.fields.length > 1
-                                ? "sm:grid-cols-2"
-                                : "max-w-sm",
-                          ),
-                    )}
-                  >
-                    {body}
-                  </div>
-                </section>
+                <div key={category}>
+                  <h2 className="px-4.5 pt-4.5 pb-2 text-[13px] font-bold text-muted-foreground sm:px-3 sm:pt-7">
+                    {category}
+                  </h2>
+                  {items.map(({ id, title, icon: Icon }) => {
+                    const current = active?.id === id && !action;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-current={current ? "page" : undefined}
+                        aria-label={title}
+                        className={cn(
+                          "flex min-h-13 w-full items-center gap-3 px-4.5 text-left text-[15px] font-medium hover:bg-accent max-sm:border-b sm:min-h-10.5 sm:px-3",
+                          current && "bg-foreground/3 font-bold text-primary",
+                        )}
+                        onClick={() =>
+                          category === "Access & maintenance" ? setDialog(id) : select(id, !phone)
+                        }
+                      >
+                        <Icon aria-hidden size={16} className="shrink-0 text-muted-foreground" />
+                        <span className="mr-auto">{title}</span>
+                        {dirty(id) && (
+                          <span className="size-2 shrink-0 bg-warning" title="Unsaved changes" />
+                        )}
+                        {phone && (
+                          <span className="text-right text-sm font-normal wrap-anywhere text-muted-foreground">
+                            {summary(id, values)}
+                          </span>
+                        )}
+                        {(phone || current) && <ChevronRight size={15} className="shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
               );
             })}
-          </fieldset>
-          {!viewer && (
-            <>
-              <section id="oidc" className="grid grid-cols-[288px_1fr] border-b border-border">
-                <div className="flex flex-col gap-2 border-r border-border p-5">
-                  <h2 className="font-heading text-base font-semibold">Single sign-on</h2>
-                  <p className="text-xs text-pretty text-muted-foreground">
-                    Configure OpenID Connect for this instance. Local login remains available.
-                  </p>
-                </div>
-                <div className="flex items-center px-5 py-4">
-                  <Button type="button" variant="outline" onClick={() => setOIDCOpen(true)}>
-                    Configure OIDC
-                  </Button>
-                </div>
-              </section>
-              {local && (
-                <section
-                  id="passkeys"
-                  className="grid grid-cols-[288px_1fr] border-b border-border"
-                >
-                  <div className="flex flex-col gap-2 border-r border-border p-5">
-                    <h2 className="font-heading text-base font-semibold">Passkeys</h2>
-                    <p className="text-xs text-pretty text-muted-foreground">
-                      Allow passwordless sign-in for the local administrator.
-                    </p>
-                  </div>
-                  <div className="flex items-center px-5 py-4">
-                    <Button type="button" variant="outline" onClick={() => setPasskeysOpen(true)}>
-                      Configure passkeys
-                    </Button>
-                  </div>
-                </section>
-              )}
-              {local && (
-                <section id="mcp" className="grid border-b border-border sm:grid-cols-[288px_1fr]">
-                  <div className="flex flex-col gap-2 border-r border-border p-5">
-                    <h2 className="font-heading text-base font-semibold">MCP server</h2>
-                    <p className="text-xs text-pretty text-muted-foreground">
-                      Connect AI agents with OAuth or an MCP token.
-                    </p>
-                  </div>
-                  <div className="flex items-center px-5 py-4">
-                    <Button type="button" variant="outline" onClick={() => setMCPOpen(true)}>
-                      Configure MCP
-                    </Button>
-                  </div>
-                </section>
-              )}
-              <BackupBand />
-            </>
+          </nav>
+        )}
+        <form
+          className={cn(
+            "system-form flex min-h-0 min-w-0 flex-1 flex-col text-[15px]",
+            showIndex && "flex-none",
           )}
-        </div>
-      </form>
-
-      {mcpOpen && local && <MCPSettings close={() => setMCPOpen(false)} />}
-      {passkeysOpen && local && <PasskeySettings close={() => setPasskeysOpen(false)} />}
-      {oidcOpen && <OIDCDialog close={() => setOIDCOpen(false)} />}
-
-      {/* The question, and only the question — what would be lost is on the
-          bar above, and the two buttons are the two answers. */}
+          onSubmit={save}
+          noValidate
+        >
+          <div
+            className={cn(
+              "relative min-h-0 flex-1 overflow-y-auto",
+              showIndex ? "hidden" : "px-4.5 py-6 sm:px-6 sm:py-8 lg:px-12",
+            )}
+            ref={panel}
+          >
+            <fieldset disabled={viewer || submitting} className="contents">
+              {groups.map((group) => (
+                <section
+                  key={group.id}
+                  id={group.id}
+                  hidden={active !== group}
+                  className="mx-auto max-w-6xl"
+                >
+                  {group === active && (
+                    <>
+                      {!phone && (
+                        <div className="mb-6">
+                          <h1 className="text-[26px] font-bold tracking-tight">{group.title}</h1>
+                          <p className="mt-1 text-muted-foreground">{group.description}</p>
+                        </div>
+                      )}
+                      {(viewer || managedBy || groupNeedsRestart(group)) && (
+                        <div className="mb-4 flex flex-wrap items-center gap-3">
+                          {(viewer ||
+                            (managedBy && group.fields.some((f) => !isLocalKey(f.key)))) && (
+                            <ManagedNotice />
+                          )}
+                          {groupNeedsRestart(group) && (
+                            <Badge variant="warning-light">Needs a restart</Badge>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )}
+                  <div className="grid grid-cols-1 gap-7 lg:gap-9">
+                    <SettingsFields group={group} control={form.control} managed={!!managedBy} />
+                  </div>
+                </section>
+              ))}
+            </fieldset>
+          </div>
+          <SaveBar
+            total={changedFields.length}
+            restartCount={restartCount}
+            busy={submitting}
+            discard={() => form.reset(baselineRef.current)}
+          />
+        </form>
+      </div>
+      {action?.id === "mcp" && <MCPSettings close={closeAction} />}
+      {action?.id === "passkeys" && <PasskeySettings close={closeAction} />}
+      {action?.id === "oidc" && <OIDCDialog close={closeAction} />}
+      {action?.id === "backup" && <BackupDialog close={closeAction} />}
+      {notice && (
+        <Dialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setNotice(null);
+          }}
+        >
+          <DialogContent className={systemDialog}>
+            <DialogTitle>
+              {notice.failed.length
+                ? notice.failed.length +
+                  (notice.failed.length === 1
+                    ? " change still needs attention"
+                    : " changes still need attention")
+                : "Settings saved"}
+            </DialogTitle>
+            {notice.failed.length > 0 && (
+              <p>
+                The other changes were saved. Your draft still contains the failed changes to{" "}
+                {notice.failed
+                  .map((k) => ALL_FIELDS.find((f) => f.key === k)?.label ?? k)
+                  .join(", ")}
+                .
+              </p>
+            )}
+            {notice.restart && (
+              <p>
+                Restart dnsaur to apply the saved changes that require a restart. Until then, the
+                current values stay in effect.
+              </p>
+            )}
+            <div className={dialogActions}>
+              {notice.failed.length ? (
+                <>
+                  <Button variant="outline" onClick={() => setNotice(null)}>
+                    Back
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      setNotice(null);
+                      void save();
+                    }}
+                  >
+                    Retry save
+                  </Button>
+                </>
+              ) : (
+                <Button onClick={() => setNotice(null)}>Done</Button>
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
       <AlertDialog
         open={blocker.state === "blocked"}
         onOpenChange={(open) => {
@@ -1232,66 +1368,69 @@ function SettingsForm({ settings }: { settings: Settings }) {
   );
 }
 
-function BackupBand() {
+function BackupDialog({ close }: { close: () => void }) {
   const backup = useBackup();
-
   return (
-    <section className="grid grid-cols-[288px_1fr] border-b border-border">
-      <div className="flex flex-col items-start gap-2 border-r border-border p-5">
-        <h2 className="font-heading text-base font-semibold">Backup</h2>
-        <p className="text-xs text-pretty text-muted-foreground">
-          Creates a manual SQLite backup in the data directory.
-        </p>
-      </div>
-      <div className="flex flex-col items-start gap-3 px-5 py-4">
-        {/* type="button": this sits inside the settings form, and a bare
-            button in a form submits it. */}
-        <Button
-          type="button"
-          variant="outline"
-          disabled={backup.isPending}
-          onClick={() => backup.mutate()}
-        >
-          {backup.isPending ? "Backing up…" : "Back up now"}
-        </Button>
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next && !backup.isPending) close();
+      }}
+    >
+      <DialogContent className={systemDialog}>
+        <DialogTitle>Backup</DialogTitle>
+        <p>Create a manual SQLite backup in the data directory.</p>
         {backup.data && (
-          <p className="text-xs text-muted-foreground">
+          <output className="text-sm text-muted-foreground">
             <span className="font-mono break-all text-foreground">{backup.data.path}</span> ·{" "}
             {formatBytes(backup.data.bytes)}
-          </p>
+          </output>
         )}
         {backup.error && (
-          <p className="text-xs text-destructive">
+          <p role="alert" className="text-sm text-destructive-foreground">
             {backup.error instanceof ApiError
               ? backup.error.message
               : "Couldn't write the backup — try again"}
           </p>
         )}
-      </div>
-    </section>
+        <div className={dialogActions}>
+          <Button type="button" variant="outline" disabled={backup.isPending} onClick={close}>
+            {backup.data ? "Done" : "Cancel"}
+          </Button>
+          {!backup.data && (
+            <Button type="button" disabled={backup.isPending} onClick={() => backup.mutate()}>
+              {backup.isPending ? "Backing up…" : "Back up now"}
+            </Button>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-// --- page ------------------------------------------------------------------
-
-/**
- * Settings — the 27 keys in internal/api/settings_handlers.go's
- * editableSettings, saved together rather than one at a time.
- */
 export function SettingsPage() {
   const settings = useSettings();
 
-  if (settings.isPending) return <SettingsSkeleton />;
+  if (settings.isPending)
+    return (
+      <>
+        <SystemHeader />
+        <Skeleton className="m-5 h-24" />
+      </>
+    );
 
   if (settings.data === undefined) {
     return (
-      <div className="p-5">
-        <Alert variant="destructive">
-          <TriangleAlert />
-          <AlertTitle>Couldn&apos;t load settings</AlertTitle>
-          <AlertDescription>Try refreshing the page.</AlertDescription>
-        </Alert>
-      </div>
+      <>
+        <SystemHeader />
+        <div className="p-5">
+          <Alert variant="destructive">
+            <TriangleAlert />
+            <AlertTitle>Couldn&apos;t load settings</AlertTitle>
+            <AlertDescription>Try refreshing the page.</AlertDescription>
+          </Alert>
+        </div>
+      </>
     );
   }
 
@@ -1306,7 +1445,7 @@ export function SettingsPage() {
           />
         </div>
       )}
-      <div className="min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col">
         <SettingsForm settings={settings.data} />
       </div>
     </div>

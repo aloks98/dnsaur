@@ -7,7 +7,7 @@ import { server } from "../test/msw-server";
 import { replicaHandlers } from "../test/msw-handlers";
 import { renderWithProviders } from "../test/render";
 import type { TSIGKey, Zone } from "../api/types";
-import { MASK, TSIGKeys } from "./tsig-keys";
+import { TSIGKeys } from "./tsig-keys";
 
 // A real 32-byte base64 secret, the shape the generator produces and the
 // only shape the API accepts (it base64-decodes at write time).
@@ -77,7 +77,6 @@ function rows(): HTMLElement[] {
 }
 
 async function openCreateRow(user: ReturnType<typeof userEvent.setup>) {
-  // findAllBy*: an empty list offers "New key" twice (header + empty state).
   const [button] = await screen.findAllByRole("button", { name: /new key/i });
   await user.click(button);
 }
@@ -93,28 +92,28 @@ test("secrets are masked at rest and the eye reveals one row at a time", async (
   renderWithProviders(<TSIGKeys />);
   await waitFor(() => expect(rows()).toHaveLength(2));
 
-  // Masked to begin with — neither secret is anywhere on the page.
-  expect(within(rows()[0]).getByText(MASK)).toBeInTheDocument();
-  expect(within(rows()[1]).getByText(MASK)).toBeInTheDocument();
+  expect(screen.queryByText(SECRET_512)).not.toBeInTheDocument();
+  expect(within(rows()[0]).getByRole("button", { name: /show the secret/i })).toBeInTheDocument();
+  expect(within(rows()[1]).getByRole("button", { name: /show the secret/i })).toBeInTheDocument();
   expect(screen.queryByText(SECRET_256)).not.toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: /show the secret for xfer\.e412\.in\./i }));
   expect(within(rows()[0]).getByText(SECRET_256)).toBeInTheDocument();
-  expect(within(rows()[1]).getByText(MASK)).toBeInTheDocument();
+  expect(within(rows()[1]).getByRole("button", { name: /show the secret/i })).toBeInTheDocument();
 
   // Opening the second closes the first, rather than adding to it.
   await user.click(
     screen.getByRole("button", { name: /show the secret for secondary\.e412\.in\./i }),
   );
   expect(within(rows()[1]).getByText(SECRET_512)).toBeInTheDocument();
-  expect(within(rows()[0]).getByText(MASK)).toBeInTheDocument();
+  expect(within(rows()[0]).getByRole("button", { name: /show the secret/i })).toBeInTheDocument();
   expect(screen.queryByText(SECRET_256)).not.toBeInTheDocument();
 
   // And the open one closes itself.
   await user.click(
     screen.getByRole("button", { name: /hide the secret for secondary\.e412\.in\./i }),
   );
-  expect(within(rows()[1]).getByText(MASK)).toBeInTheDocument();
+  expect(within(rows()[1]).getByRole("button", { name: /show the secret/i })).toBeInTheDocument();
 });
 
 test("Copy puts the real secret on the clipboard while the row stays masked", async () => {
@@ -129,7 +128,7 @@ test("Copy puts the real secret on the clipboard while the row stays masked", as
   await user.click(screen.getByRole("button", { name: /copy the secret for xfer\.e412\.in\./i }));
 
   await waitFor(() => expect(writeText).toHaveBeenCalledWith(SECRET_256));
-  expect(within(rows()[0]).getByText(MASK)).toBeInTheDocument();
+  expect(within(rows()[0]).getByRole("button", { name: /show the secret/i })).toBeInTheDocument();
   expect(screen.queryByText(SECRET_256)).not.toBeInTheDocument();
 });
 
@@ -154,7 +153,7 @@ test("the create row posts the generated secret exactly as displayed", async () 
   expect(generated).toMatch(/^[A-Za-z0-9+/]{43}=$/);
 
   await user.type(screen.getByLabelText(/key name/i), "  XFER.e412.IN  ");
-  await user.click(screen.getByRole("button", { name: /^add$/i }));
+  await user.click(screen.getByRole("button", { name: /^create key$/i }));
 
   await waitFor(() =>
     expect(body).toEqual({
@@ -185,7 +184,8 @@ test("the algorithm select round-trips a fetched value rather than rewriting it"
   // Displayed without the dot, at rest.
   expect(within(rows()[0]).getByText("hmac-sha512")).toBeInTheDocument();
 
-  await user.click(screen.getByRole("button", { name: /edit secondary\.e412\.in\./i }));
+  await user.click(screen.getByRole("button", { name: /actions for secondary\.e412\.in\./i }));
+  await user.click(await screen.findByRole("button", { name: "Edit key" }));
 
   const select = screen.getByLabelText(/algorithm/i) as HTMLSelectElement;
   expect(select.value).toBe("hmac-sha512.");
@@ -197,7 +197,7 @@ test("the algorithm select round-trips a fetched value rather than rewriting it"
   expect(within(select).queryByRole("option", { name: "hmac-sha512." })).not.toBeInTheDocument();
 
   // Saving an untouched row must put back exactly what came out.
-  await user.click(screen.getByRole("button", { name: /^save$/i }));
+  await user.click(screen.getByRole("button", { name: /^save changes$/i }));
   await waitFor(() =>
     expect(body).toEqual({
       name: "secondary.e412.in.",
@@ -207,7 +207,7 @@ test("the algorithm select round-trips a fetched value rather than rewriting it"
   );
 });
 
-test("deleting a key confirms inline, then DELETEs it and drops the row", async () => {
+test("deleting a key confirms in a dialog, then DELETEs it and drops the row", async () => {
   const user = userEvent.setup();
   let deleted = false;
   const keys = [
@@ -227,10 +227,13 @@ test("deleting a key confirms inline, then DELETEs it and drops the row", async 
   renderWithProviders(<TSIGKeys />);
   await waitFor(() => expect(rows()).toHaveLength(2));
 
-  await user.click(screen.getByRole("button", { name: /delete legacy-xfer\.e412\.in\./i }));
-  expect(await screen.findByText("Delete legacy-xfer.e412.in.?")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /actions for legacy-xfer\.e412\.in\./i }));
+  await user.click(await screen.findByRole("button", { name: "Delete key" }));
+  expect(
+    await screen.findByText("Delete legacy-xfer.e412.in.? No zones on this server use this key."),
+  ).toBeInTheDocument();
 
-  await user.click(screen.getByRole("button", { name: /^delete$/i }));
+  await user.click(screen.getByRole("button", { name: /^delete key$/i }));
 
   await waitFor(() => expect(deleted).toBe(true));
   await waitFor(() => expect(rows()).toHaveLength(1));
@@ -251,11 +254,14 @@ test("the delete confirm can be cancelled and nothing is sent", async () => {
   renderWithProviders(<TSIGKeys />);
   await waitFor(() => expect(rows()).toHaveLength(1));
 
-  await user.click(screen.getByRole("button", { name: /delete legacy-xfer\.e412\.in\./i }));
+  await user.click(screen.getByRole("button", { name: /actions for legacy-xfer\.e412\.in\./i }));
+  await user.click(await screen.findByRole("button", { name: "Delete key" }));
   await user.click(await screen.findByRole("button", { name: /^cancel$/i }));
 
   await waitFor(() =>
-    expect(screen.queryByText("Delete legacy-xfer.e412.in.?")).not.toBeInTheDocument(),
+    expect(
+      screen.queryByText("Delete legacy-xfer.e412.in.? No zones on this server use this key."),
+    ).not.toBeInTheDocument(),
   );
   expect(deleted).toBe(false);
 });
@@ -281,13 +287,13 @@ test("switching to paste clears the generated secret, and generating again refil
 
   const secret = screen.getByLabelText(/^secret$/i) as HTMLInputElement;
   expect(secret.value).not.toBe("");
-  expect(screen.getByText("base64, 32 bytes")).toBeInTheDocument();
+  expect(screen.getByText("Generated automatically · 32 bytes")).toBeInTheDocument();
 
-  await user.click(screen.getByRole("button", { name: /paste an existing secret/i }));
+  await user.click(screen.getByRole("button", { name: /paste existing secret/i }));
   expect(secret.value).toBe("");
   expect(screen.getByPlaceholderText(/base64 secret from the other server/i)).toBeInTheDocument();
 
-  await user.click(screen.getByRole("button", { name: /generate one/i }));
+  await user.click(screen.getByRole("button", { name: /^generate$/i }));
   expect(secret.value).toMatch(/^[A-Za-z0-9+/]{43}=$/);
 });
 
@@ -299,7 +305,7 @@ test("regenerate replaces the secret with a different one", async () => {
 
   const secret = screen.getByLabelText(/^secret$/i) as HTMLInputElement;
   const first = secret.value;
-  await user.click(screen.getByRole("button", { name: /generate a new secret/i }));
+  await user.click(screen.getByRole("button", { name: /regenerate/i }));
 
   expect(secret.value).not.toBe(first);
   expect(secret.value).toMatch(/^[A-Za-z0-9+/]{43}=$/);
@@ -319,7 +325,7 @@ test("a name the server would refuse is rejected client-side and never posted", 
   renderWithProviders(<TSIGKeys />);
   await openCreateRow(user);
   await user.type(screen.getByLabelText(/key name/i), "has spaces.e412.in");
-  await user.click(screen.getByRole("button", { name: /^add$/i }));
+  await user.click(screen.getByRole("button", { name: /^create key$/i }));
 
   expect(await screen.findByText(/enter a domain name/i)).toBeInTheDocument();
   await new Promise((resolve) => setTimeout(resolve, 30));
@@ -339,10 +345,10 @@ test("a secret that isn't base64 is rejected client-side and never posted", asyn
 
   renderWithProviders(<TSIGKeys />);
   await openCreateRow(user);
-  await user.click(screen.getByRole("button", { name: /paste an existing secret/i }));
+  await user.click(screen.getByRole("button", { name: /paste existing secret/i }));
   await user.type(screen.getByLabelText(/key name/i), "xfer.e412.in");
   await user.type(screen.getByLabelText(/^secret$/i), "not base64!!");
-  await user.click(screen.getByRole("button", { name: /^add$/i }));
+  await user.click(screen.getByRole("button", { name: /^create key$/i }));
 
   expect(await screen.findByText(/base64/i)).toBeInTheDocument();
   await new Promise((resolve) => setTimeout(resolve, 30));
@@ -389,7 +395,7 @@ test("the USED BY column counts the zones that name each key", async () => {
   expect(within(rows()[1]).getByText("1 zone")).toBeInTheDocument();
   // "—", not "0": the column answers "what depends on this", and nothing is
   // not a quantity.
-  expect(within(rows()[2]).getByText("—")).toBeInTheDocument();
+  expect(within(rows()[2]).getByText("Unused")).toBeInTheDocument();
 });
 
 test("a key named only by a zone's allow_transfer counts as in use too", async () => {
@@ -460,15 +466,9 @@ test("a key an allow_transfer names cannot be deleted, and the confirm says why"
   renderWithProviders(<TSIGKeys />);
   await waitFor(() => expect(rows()).toHaveLength(1));
 
-  await user.click(screen.getByRole("button", { name: /delete solo\.e412\.in\./i }));
-  expect(
-    await screen.findByText("In use by 1 zone. Remove it from them first."),
-  ).toBeInTheDocument();
-  const confirm = screen.getByRole("button", { name: /^delete$/i });
-  expect(confirm).toBeDisabled();
-
-  await user.click(confirm);
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  await user.click(screen.getByRole("button", { name: /actions for solo\.e412\.in\./i }));
+  expect(await screen.findByText(/Used by 1 zone\. Remove this key/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /delete key/i })).toBeNull();
   expect(deleted).toBe(false);
 });
 
@@ -486,15 +486,9 @@ test("a key a notify_to names cannot be deleted, and the confirm says why", asyn
   renderWithProviders(<TSIGKeys />);
   await waitFor(() => expect(rows()).toHaveLength(1));
 
-  await user.click(screen.getByRole("button", { name: /delete solo\.e412\.in\./i }));
-  expect(
-    await screen.findByText("In use by 1 zone. Remove it from them first."),
-  ).toBeInTheDocument();
-  const confirm = screen.getByRole("button", { name: /^delete$/i });
-  expect(confirm).toBeDisabled();
-
-  await user.click(confirm);
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  await user.click(screen.getByRole("button", { name: /actions for solo\.e412\.in\./i }));
+  expect(await screen.findByText(/Used by 1 zone\. Remove this key/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /delete key/i })).toBeNull();
   expect(deleted).toBe(false);
 });
 
@@ -512,25 +506,33 @@ test("a key a zone uses cannot be deleted, and the confirm says why", async () =
   renderWithProviders(<TSIGKeys />);
   await waitFor(() => expect(rows()).toHaveLength(1));
 
-  await user.click(screen.getByRole("button", { name: /delete xfer\.e412\.in\./i }));
-  expect(
-    await screen.findByText("In use by 2 zones. Remove it from them first."),
-  ).toBeInTheDocument();
-  const confirm = screen.getByRole("button", { name: /^delete$/i });
-  expect(confirm).toBeDisabled();
-
-  await user.click(confirm);
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  await user.click(screen.getByRole("button", { name: /actions for xfer\.e412\.in\./i }));
+  expect(await screen.findByText(/Used by 2 zones\. Remove this key/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /delete key/i })).toBeNull();
   expect(deleted).toBe(false);
 });
 
-// The guard reads a list that can be missing: if /zones failed, every key reads "—"
-// and every Delete is enabled.
-test("a 409 on delete explains itself, even when the zones list never loaded", async () => {
+test("unavailable usage blocks deletion and renaming until a successful retry", async () => {
+  const user = userEvent.setup();
+  mockKeys([key()]);
+  server.use(
+    http.get("/api/v1/zones", () => HttpResponse.json({ error: "failed" }, { status: 400 })),
+  );
+  renderWithProviders(<TSIGKeys />);
+  await user.click(await screen.findByRole("button", { name: /actions for xfer/i }));
+  expect(await screen.findByText("Usage unavailable")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Delete key" })).toBeNull();
+  const retry = await screen.findByRole("button", { name: "Check again" }, { timeout: 3000 });
+  mockZones([]);
+  await user.click(retry);
+  expect(await screen.findByRole("button", { name: "Delete key" })).toBeEnabled();
+});
+
+test("a 409 explains a key coming into use after opening the dialog", async () => {
   const user = userEvent.setup();
   mockKeys([key({ id: 5 })]);
   server.use(
-    http.get("/api/v1/zones", () => HttpResponse.json({ error: "boom" }, { status: 500 })),
+    http.get("/api/v1/zones", () => HttpResponse.json([])),
     http.delete("/api/v1/tsig-keys/5", () =>
       HttpResponse.json({ error: "resource in use" }, { status: 409 }),
     ),
@@ -539,8 +541,9 @@ test("a 409 on delete explains itself, even when the zones list never loaded", a
   renderWithProviders(<TSIGKeys />);
   await waitFor(() => expect(rows()).toHaveLength(1));
 
-  await user.click(screen.getByRole("button", { name: /delete xfer\.e412\.in\./i }));
-  const confirm = await screen.findByRole("button", { name: /^delete$/i });
+  await user.click(screen.getByRole("button", { name: /actions for xfer\.e412\.in\./i }));
+  await user.click(await screen.findByRole("button", { name: "Delete key" }));
+  const confirm = await screen.findByRole("button", { name: /^delete key$/i });
   expect(confirm).toBeEnabled();
   await user.click(confirm);
 
@@ -560,8 +563,9 @@ test("a failed delete shows a toast and leaves the key in the list", async () =>
   renderWithProviders(<TSIGKeys />);
   await waitFor(() => expect(rows()).toHaveLength(1));
 
-  await user.click(screen.getByRole("button", { name: /delete legacy-xfer\.e412\.in\./i }));
-  await user.click(await screen.findByRole("button", { name: /^delete$/i }));
+  await user.click(screen.getByRole("button", { name: /actions for legacy-xfer\.e412\.in\./i }));
+  await user.click(await screen.findByRole("button", { name: "Delete key" }));
+  await user.click(await screen.findByRole("button", { name: /^delete key$/i }));
 
   await waitFor(() =>
     expect(errorSpy).toHaveBeenCalledWith(
@@ -584,7 +588,7 @@ test("a rejected create keeps the row open and reports the server's reason", asy
   renderWithProviders(<TSIGKeys />);
   await openCreateRow(user);
   await user.type(screen.getByLabelText(/key name/i), "xfer.e412.in");
-  await user.click(screen.getByRole("button", { name: /^add$/i }));
+  await user.click(screen.getByRole("button", { name: /^create key$/i }));
 
   await waitFor(() =>
     expect(errorSpy).toHaveBeenCalledWith("a TSIG key with that name already exists"),
@@ -615,10 +619,11 @@ test("a key a zone names cannot be renamed, and the row says why", async () => {
   renderWithProviders(<TSIGKeys />);
   await waitFor(() => expect(rows()).toHaveLength(1));
 
-  await user.click(screen.getByRole("button", { name: /edit xfer\.e412\.in\./i }));
+  await user.click(screen.getByRole("button", { name: /actions for xfer\.e412\.in\./i }));
+  await user.click(await screen.findByRole("button", { name: "Edit key" }));
 
   expect(await screen.findByLabelText(/key name/i)).toBeDisabled();
-  expect(screen.getByText("In use by 1 zone. The name can't change.")).toBeInTheDocument();
+  expect(screen.getByText("Used by 1 zone. The name is locked.")).toBeInTheDocument();
   // The secret is the thing anyone edits a used key for, and it stays open.
   expect(screen.getByLabelText(/^secret$/i)).toBeEnabled();
 });
@@ -637,12 +642,13 @@ test("a key nothing names can still be renamed", async () => {
   renderWithProviders(<TSIGKeys />);
   await waitFor(() => expect(rows()).toHaveLength(1));
 
-  await user.click(screen.getByRole("button", { name: /edit solo\.e412\.in\./i }));
+  await user.click(screen.getByRole("button", { name: /actions for solo\.e412\.in\./i }));
+  await user.click(await screen.findByRole("button", { name: "Edit key" }));
   const name = await screen.findByLabelText(/key name/i);
   expect(name).toBeEnabled();
   await user.clear(name);
   await user.type(name, "renamed.e412.in");
-  await user.click(screen.getByRole("button", { name: /^save$/i }));
+  await user.click(screen.getByRole("button", { name: /^save changes$/i }));
 
   await waitFor(() =>
     expect(body).toEqual({
@@ -659,7 +665,7 @@ test("a 409 on save lands on the name field in the server's own words", async ()
   const user = userEvent.setup();
   mockKeys([key({ id: 5, name: "xfer.e412.in." })]);
   server.use(
-    http.get("/api/v1/zones", () => HttpResponse.json({ error: "boom" }, { status: 500 })),
+    http.get("/api/v1/zones", () => HttpResponse.json([])),
     http.put("/api/v1/tsig-keys/5", () =>
       HttpResponse.json({ error: "renaming a key a zone names is refused" }, { status: 409 }),
     ),
@@ -667,11 +673,12 @@ test("a 409 on save lands on the name field in the server's own words", async ()
   renderWithProviders(<TSIGKeys />);
   await waitFor(() => expect(rows()).toHaveLength(1));
 
-  await user.click(screen.getByRole("button", { name: /edit xfer\.e412\.in\./i }));
+  await user.click(screen.getByRole("button", { name: /actions for xfer\.e412\.in\./i }));
+  await user.click(await screen.findByRole("button", { name: "Edit key" }));
   const name = await screen.findByLabelText(/key name/i);
   await user.clear(name);
   await user.type(name, "renamed.e412.in");
-  await user.click(screen.getByRole("button", { name: /^save$/i }));
+  await user.click(screen.getByRole("button", { name: /^save changes$/i }));
 
   expect(await screen.findByText("renaming a key a zone names is refused")).toBeInTheDocument();
   // The row stays open on the attempted value, so it can be corrected.
@@ -680,25 +687,24 @@ test("a 409 on save lands on the name field in the server's own words", async ()
 
 // pointer-events-none only stops the pointer: the buttons kept their place
 // in the tab order, still fired on Enter, and told assistive tech nothing.
-test("a dimmed row's Edit and Delete are disabled, not merely unclickable", async () => {
+test("editing one key disables other rows’ action buttons", async () => {
   const user = userEvent.setup();
   mockKeys([key({ id: 1, name: "xfer.e412.in." }), key({ id: 2, name: "other.e412.in." })]);
   mockZones([]);
   renderWithProviders(<TSIGKeys />);
   await waitFor(() => expect(rows()).toHaveLength(2));
 
-  await user.click(screen.getByRole("button", { name: /edit xfer\.e412\.in\./i }));
+  await user.click(screen.getByRole("button", { name: /actions for xfer\.e412\.in\./i }));
+  await user.click(await screen.findByRole("button", { name: "Edit key" }));
   await screen.findByLabelText(/key name/i);
 
-  const edit = screen.getByRole("button", { name: /edit other\.e412\.in\./i });
-  const del = screen.getByRole("button", { name: /delete other\.e412\.in\./i });
+  const edit = screen.getByRole("button", { name: /actions for other\.e412\.in\./i });
   expect(edit).toBeDisabled();
-  expect(del).toBeDisabled();
 
   // Keyboard activation is what pointer-events could never stop.
   edit.focus();
   await user.keyboard("{Enter}");
-  expect(screen.queryByRole("button", { name: /stop editing other\.e412\.in\./i })).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 // --- replica mode ---------------------------------------------------------
@@ -712,7 +718,8 @@ test("a replica says who manages it, stops key edits and still reveals a secret"
 
   expect(await screen.findByText("Managed by the main")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "New key" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Edit xfer.e412.in." })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Delete xfer.e412.in." })).toBeDisabled();
+  await userEvent.setup().click(screen.getByRole("button", { name: "Actions for xfer.e412.in." }));
+  expect(screen.queryByRole("button", { name: /edit key|delete key/i })).toBeNull();
+  await userEvent.setup().keyboard("{Escape}");
   expect(screen.getByRole("button", { name: "Show the secret for xfer.e412.in." })).toBeEnabled();
 });

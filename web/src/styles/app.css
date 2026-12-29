@@ -36,3 +36,27 @@
 .dnsaur-scroll-x::-webkit-scrollbar {
   display: none;
 }
+
+/* The System editors and their portaled dialogs share the same touch targets. */
+.system-form
+  :is(input:not([type="checkbox"], [type="radio"], [type="hidden"], [data-input-otp]), select) {
+  @apply h-11 border-muted-foreground bg-white text-[15px] focus-visible:border-ring aria-invalid:border-destructive dark:bg-card;
+}
+.system-form [data-slot="native-select-wrapper"] {
+  @apply w-full min-w-0;
+}
+.system-form [data-slot="button"] {
+  @apply min-h-11 text-sm;
+}
+.system-form button.border-border {
+  @apply border-muted-foreground bg-white text-primary hover:bg-accent dark:bg-card;
+}
+.system-dialog [data-slot="dialog-title"] {
+  @apply pr-8 text-xl font-bold tracking-tight wrap-anywhere;
+}
+.system-dialog [data-slot="dialog-close"].absolute {
+  @apply top-3 right-2 size-11;
+}
+[data-slot="dialog-overlay"]:has(~ .system-dialog) {
+  @apply bg-foreground/60 backdrop-blur-none dark:bg-black/70;
+}
