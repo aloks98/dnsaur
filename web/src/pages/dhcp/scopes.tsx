@@ -37,7 +37,7 @@ import {
 } from "../../hooks/use-dhcp";
 import { useManagedBy, useSharedReadOnly } from "../../hooks/use-sync";
 import { StaleDataAlert } from "../../components/stale-data-alert";
-import { ConfirmDeleteDialog } from "../dialogs";
+import { ConfirmDestructiveDialog } from "../dialogs";
 import { requiredText } from "../../lib/schemas";
 import { DHCP_RESERVATIONS_PATH } from "../../lib/nav";
 import { parseIPv4 } from "../../lib/acl";
@@ -956,7 +956,8 @@ export function DHCPScopes() {
     <div className="flex min-h-0 flex-1 flex-col">
       {content}
 
-      <ConfirmDeleteDialog
+      <ConfirmDestructiveDialog
+        confirmLabel="Delete scope"
         open={!!deleteTarget}
         onOpenChange={(open) => !open && setDeletion(null)}
         title="Delete this scope?"

@@ -1,3 +1,4 @@
+import { AuthenticatorCode } from "./authenticator-code";
 import { useState, type FormEvent, type ReactNode } from "react";
 import {
   Button,
@@ -22,6 +23,7 @@ export function LocalAdminDialog({
   confirm = true,
   destructive = false,
   close,
+  back,
   submit,
   children,
 }: {
@@ -31,6 +33,7 @@ export function LocalAdminDialog({
   confirm?: boolean;
   destructive?: boolean;
   close: () => void;
+  back?: () => void;
   submit: (form: FormData, proof: Proof) => Promise<void>;
   children: ReactNode;
 }) {
@@ -41,6 +44,10 @@ export function LocalAdminDialog({
     e.preventDefault();
     if (!action || busy) return;
     const data = new FormData(e.currentTarget);
+    if (me?.totp_enabled && confirm && String(data.get("code") ?? "").length !== 6) {
+      setError("Enter the six-digit authenticator code.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -65,7 +72,7 @@ export function LocalAdminDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !busy) close();
+        if (!open && !busy) (back ?? close)();
       }}
     >
       <DialogContent className={systemDialog}>
@@ -90,14 +97,7 @@ export function LocalAdminDialog({
               {me?.totp_enabled && (
                 <label htmlFor="local-code" className="grid gap-1.5">
                   Authenticator code
-                  <Input
-                    id="local-code"
-                    name="code"
-                    autoComplete="one-time-code"
-                    inputMode="numeric"
-                    pattern="[0-9]{6}"
-                    required
-                  />
+                  <AuthenticatorCode id="local-code" name="code" required minLength={6} />
                 </label>
               )}
             </>
@@ -108,9 +108,15 @@ export function LocalAdminDialog({
             </p>
           )}
           <div className={dialogActions}>
-            <DialogClose render={<Button type="button" variant="outline" disabled={busy} />}>
-              {action ? "Cancel" : "Close"}
-            </DialogClose>
+            {back ? (
+              <Button type="button" variant="outline" disabled={busy} onClick={back}>
+                Back
+              </Button>
+            ) : (
+              <DialogClose render={<Button type="button" variant="outline" disabled={busy} />}>
+                {action ? "Cancel" : "Close"}
+              </DialogClose>
+            )}
             {action && (
               <Button
                 type="submit"

@@ -32,7 +32,7 @@ import {
 } from "../../hooks/use-dhcp";
 import { useSharedReadOnly } from "../../hooks/use-sync";
 
-import { ConfirmDeleteDialog } from "../dialogs";
+import { ConfirmDestructiveDialog } from "../dialogs";
 import { requiredText } from "../../lib/schemas";
 import {
   ClientOptionSections,
@@ -545,7 +545,8 @@ export function DHCPClasses() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {content}
-      <ConfirmDeleteDialog
+      <ConfirmDestructiveDialog
+        confirmLabel="Delete class"
         open={!!deleteTarget}
         onOpenChange={(open) => {
           if (open) return;

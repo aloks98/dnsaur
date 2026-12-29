@@ -6,13 +6,19 @@ import { PHONE, useMediaQuery } from "../hooks/use-media-query";
 import { findActiveGroup } from "../lib/nav";
 import { PhoneMenu } from "./top-nav";
 
-export function SystemHeader({ action }: { action?: ReactNode }) {
+export function SystemHeader({
+  action,
+  onOpenCommandPalette,
+}: {
+  action?: ReactNode;
+  onOpenCommandPalette?: () => void;
+}) {
   const phone = useMediaQuery(PHONE);
   if (!phone) return null;
   return (
     <header className="shrink-0">
       <div className="flex h-16 items-center gap-1 px-2.5">
-        <PhoneMenu />
+        <PhoneMenu onOpenCommandPalette={onOpenCommandPalette} />
         <h1 className="flex-1 text-[22px] font-bold tracking-tight">System</h1>
         {action}
       </div>

@@ -238,7 +238,7 @@ test("statusFacts states each fact once, in the server's own words", () => {
     [
       "encryption",
       'Encryption is off — upstreams could not be parsed, unexpected character ";" at position 14',
-      undefined,
+      'unexpected character ";" at position 14',
     ],
     [
       "dot",

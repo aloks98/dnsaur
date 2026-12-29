@@ -146,12 +146,13 @@ export function RenameDialog({
 }
 
 /** Confirm a destructive action. */
-export function ConfirmDeleteDialog({
+export function ConfirmDestructiveDialog({
   open,
   onOpenChange,
   title,
   description,
-  confirmLabel = "Delete",
+  confirmLabel,
+  cancelLabel = "Cancel",
   pendingLabel = "Deleting…",
   isPending,
   disabled = false,
@@ -161,7 +162,8 @@ export function ConfirmDeleteDialog({
   onOpenChange: (open: boolean) => void;
   title: string;
   description: ReactNode;
-  confirmLabel?: string;
+  confirmLabel: string;
+  cancelLabel?: string;
   pendingLabel?: string;
   isPending: boolean;
   /** Refused before it is asked: the description says why. */
@@ -169,14 +171,21 @@ export function ConfirmDeleteDialog({
   onConfirm: () => void;
 }) {
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!isPending) onOpenChange(next);
+      }}
+    >
+      <AlertDialogContent className="confirm-action max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] gap-6 overflow-y-auto border bg-background p-5 data-[size=default]:max-w-[432px] data-[size=default]:sm:max-w-[432px] sm:p-6">
+        <AlertDialogHeader className="min-w-0 place-items-start gap-3 text-left wrap-anywhere">
+          <AlertDialogTitle className="text-xl font-bold tracking-tight">{title}</AlertDialogTitle>
+          <AlertDialogDescription className="text-sm text-foreground">
+            {description}
+          </AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+        <AlertDialogFooter className="m-0 flex-row flex-wrap justify-end gap-3 border-0 bg-transparent p-0 [&>button]:min-h-11 [&>button]:px-5">
+          <AlertDialogCancel disabled={isPending}>{cancelLabel}</AlertDialogCancel>
           <AlertDialogAction
             className="bg-destructive text-destructive-solid-foreground hover:bg-destructive/90"
             disabled={isPending || disabled}

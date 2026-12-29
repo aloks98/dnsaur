@@ -115,6 +115,6 @@ test("a global blocking pause stays visible and can be resumed outside the phone
   await page.getByRole("button", { name: "Resume blocking" }).click();
   await expect(warning).toBeHidden();
   await page.getByRole("button", { name: "Open navigation" }).click();
-  await page.getByRole("button", { name: "Search pages and actions" }).click();
-  await expect(page.getByPlaceholder("Jump to a page…")).toBeFocused();
+  await page.getByRole("button", { name: "Search pages" }).click();
+  await expect(page.getByPlaceholder("Search pages")).toBeFocused();
 });

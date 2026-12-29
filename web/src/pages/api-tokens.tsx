@@ -42,7 +42,7 @@ import { formatDuration, relativeTime } from "../lib/format";
 import { requiredText } from "../lib/schemas";
 import { StaleDataAlert } from "../components/stale-data-alert";
 import { systemDialog, dialogActions, rowAction } from "../components/system-ui";
-import { ConfirmDeleteDialog } from "./dialogs";
+import { ConfirmDestructiveDialog } from "./dialogs";
 
 const scopes: Record<ApiToken["scope"], string> = {
   read: "REST read-only",
@@ -482,7 +482,7 @@ export function ApiTokens() {
           }}
         />
       )}
-      <ConfirmDeleteDialog
+      <ConfirmDestructiveDialog
         open={!!target}
         onOpenChange={(open) => {
           if (!open) setTarget(null);
@@ -496,7 +496,7 @@ export function ApiTokens() {
             </>
           )
         }
-        confirmLabel="Revoke"
+        confirmLabel="Revoke token"
         pendingLabel="Revoking…"
         isPending={revoke.isPending}
         onConfirm={() =>

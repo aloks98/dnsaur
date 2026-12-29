@@ -313,7 +313,7 @@ test("deleting a rule asks for confirmation, then DELETEs /filters/rules/{id}", 
   await user.click(screen.getByRole("button", { name: "Actions for ads.example.com" }));
   await user.click(screen.getByRole("button", { name: "Delete rule" }));
   const confirmDialog = await screen.findByRole("alertdialog");
-  await user.click(within(confirmDialog).getByRole("button", { name: /^delete$/i }));
+  await user.click(within(confirmDialog).getByRole("button", { name: "Delete rule" }));
 
   await waitFor(() => expect(deleted).toBe(true));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());

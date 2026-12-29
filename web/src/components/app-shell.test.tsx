@@ -186,18 +186,21 @@ test("six facts: the count, the order, and a link to the band that fixes each", 
   renderOnOtherRoute();
 
   const panel = await openPanel("6 issues");
-  expect(panel).toHaveTextContent("6 open · 1 red");
+  expect(panel).toHaveAccessibleName("DNS issues");
 
   // Red first, then the facts that wait on the operator, then the ones that end
   // without anyone doing anything.
-  expect(rows(panel).map((row) => row.textContent)).toEqual([
-    'Encryption is off — upstreams could not be parsed, unexpected character ";" at position 14NEWSettings › Upstreams →',
-    "DNS-over-TLS is enabled but not listeningNEWSettings › Protocols →listen tcp :853: bind: permission denied",
-    "TLS certificate expires in 1 day — 17 Sep 2026NEWSettings › Protocols →",
-    "DHCP config rejected: subnet4[1]: pool 192.168.150.100-192.168.150.199 is not in subnet 192.168.151.0/24NEWDHCP › Scopes →",
-    "Replica 2IB4ABB4 not seen for 3hNEWSettings › Sync →",
-    "DHCP partner unreachableNEWDHCP › Scopes →",
-  ]);
+  const messages = [
+    "Upstream encryption is off",
+    "DNS over TLS is offline",
+    "TLS certificate expires in 1 day — 17 Sep 2026",
+    "DHCP config rejected: subnet4[1]: pool 192.168.150.100-192.168.150.199 is not in subnet 192.168.151.0/24",
+    "Replica 2IB4ABB4 not seen for 3h",
+    "DHCP partner unreachable",
+  ];
+  messages.forEach((label, i) => expect(rows(panel)[i]).toHaveTextContent(label));
+  expect(rows(panel)[0]).toHaveTextContent('unexpected character ";" at position 14');
+  expect(rows(panel)[0]).toHaveTextContent("DNS queries are going out unencrypted.");
 
   expect(rows(panel).map((row) => row.getAttribute("href"))).toEqual([
     "/settings#upstreams",
@@ -217,7 +220,7 @@ test("a listener's error is the row's second line, under the fact it belongs to"
 
   const panel = await openPanel("6 issues");
   const dot = rows(panel)[1];
-  expect(dot).toHaveTextContent("DNS-over-TLS is enabled but not listening");
+  expect(dot).toHaveTextContent("DNS over TLS is offline");
   expect(within(dot).getByText("listen tcp :853: bind: permission denied")).toHaveClass(
     "text-muted-foreground",
   );
@@ -230,7 +233,7 @@ test("NEW marks the rows the panel has not shown yet, and opening it clears them
   renderOnOtherRoute();
 
   const panel = await openPanel("6 issues");
-  expect(within(panel).getAllByText("NEW")).toHaveLength(6);
+  expect(within(panel).getAllByText("New")).toHaveLength(6);
 
   fireEvent.keyDown(panel, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -238,7 +241,7 @@ test("NEW marks the rows the panel has not shown yet, and opening it clears them
   expect(await cell("6 issues")).toHaveFocus();
 
   const reopened = await openPanel("6 issues");
-  expect(within(reopened).queryByText("NEW")).not.toBeInTheDocument();
+  expect(within(reopened).queryByText("New")).not.toBeInTheDocument();
 });
 
 // Facts clear on their own and take their rows with them. At zero the cell
@@ -259,7 +262,7 @@ test("a fact that clears loses its row, and at zero the cell goes back to DNS OK
   });
   await result.queryClient.invalidateQueries({ queryKey: settingsKeys.resolverStatus });
   await waitFor(() => expect(rows(screen.getByRole("dialog"))).toHaveLength(1));
-  expect(screen.getByRole("dialog")).toHaveTextContent("1 open");
+  expect(screen.getByRole("button", { name: "1 issue" })).toBeInTheDocument();
   expect(screen.getByRole("dialog")).not.toHaveTextContent("red");
 
   mockResolverStatus({});
@@ -300,7 +303,7 @@ test("the cell is the same on the Settings route, via the shell rather than the 
   );
 
   const panel = await openPanel("1 issue");
-  expect(rows(panel)[0]).toHaveTextContent(/Encryption is off/);
+  expect(rows(panel)[0]).toHaveTextContent(/Upstream encryption is off/);
 });
 
 test("the Scopes route lists the DHCP facts like every other route", async () => {
@@ -372,10 +375,10 @@ test("a fact that clears and comes back is NEW again", async () => {
 
   const result = renderOnOtherRoute();
   const panel = await openPanel("1 issue");
-  expect(within(panel).getAllByText("NEW")).toHaveLength(1);
+  expect(within(panel).getAllByText("New")).toHaveLength(1);
   fireEvent.keyDown(panel, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  expect(within(await openPanel("1 issue")).queryByText("NEW")).not.toBeInTheDocument();
+  expect(within(await openPanel("1 issue")).queryByText("New")).not.toBeInTheDocument();
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
@@ -384,7 +387,7 @@ test("a fact that clears and comes back is NEW again", async () => {
   await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/dns ok/i));
   await reportInstead(result, { certificate: EXPIRING });
 
-  expect(within(await openPanel("1 issue")).getAllByText("NEW")).toHaveLength(1);
+  expect(within(await openPanel("1 issue")).getAllByText("New")).toHaveLength(1);
 });
 
 // A live region only announces what actually changes in the DOM.
@@ -417,12 +420,12 @@ test("leaving the panel by a row still clears NEW", async () => {
 
   renderOnOtherRoute();
   const panel = await openPanel("2 issues");
-  expect(within(panel).getAllByText("NEW")).toHaveLength(2);
+  expect(within(panel).getAllByText("New")).toHaveLength(2);
 
   fireEvent.click(rows(panel)[0]);
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
-  expect(within(await openPanel("2 issues")).queryByText("NEW")).not.toBeInTheDocument();
+  expect(within(await openPanel("2 issues")).queryByText("New")).not.toBeInTheDocument();
 });
 
 // Below the boards' 640px the panel is a bottom sheet rather than a popover anchored
@@ -444,10 +447,11 @@ test("on a phone the same rows arrive in a bottom sheet", async () => {
   mockResolverStatus({ certificate: EXPIRING, dhcp: dhcpStatus({ engine: "unreachable" }) });
 
   renderOnOtherRoute();
-  const panel = await openPanel("2 issues");
+  const panel = await openPanel("2 DNS issues");
 
   expect(panel).toHaveAttribute("data-slot", "sheet-content");
   expect(panel).toHaveAttribute("data-side", "bottom");
+  expect(within(panel).getByRole("button", { name: "Close DNS issues" })).toBeInTheDocument();
   expect(rows(panel).map((row) => row.getAttribute("href"))).toEqual([
     "/settings#protocols",
     "/dhcp",

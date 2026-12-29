@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useBlocker, useLocation, useNavigate } from "react-router";
 import {
   Archive,
+  CircleCheck,
+  CircleAlert,
   ArrowLeft,
   ChevronRight,
   Fingerprint,
@@ -25,14 +27,6 @@ import { z } from "zod";
 import {
   Alert,
   AlertDescription,
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
   AlertTitle,
   Badge,
   Dialog,
@@ -60,6 +54,8 @@ import { MCPSettings } from "../components/mcp-settings";
 import { PasskeySettings } from "../components/passkeys";
 import { useMe, useReadOnly } from "../hooks/use-auth";
 import { useManagedBy } from "../hooks/use-sync";
+import { ConfirmDestructiveDialog } from "./dialogs";
+import { CopyValue } from "../components/settings-editor";
 import { OIDCDialog } from "../components/oidc-settings";
 import { ManagedNotice } from "../components/managed-notice";
 import { ProtocolsField } from "../components/protocols-field";
@@ -1344,26 +1340,25 @@ function SettingsForm({ settings }: { settings: Settings }) {
           </DialogContent>
         </Dialog>
       )}
-      <AlertDialog
+      <ConfirmDestructiveDialog
         open={blocker.state === "blocked"}
         onOpenChange={(open) => {
           if (!open) blocker.reset?.();
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {changedFields.length} {changedFields.length === 1 ? "change" : "changes"} will be
-              discarded.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => blocker.reset?.()}>Stay</AlertDialogCancel>
-            <AlertDialogAction onClick={() => blocker.proceed?.()}>Leave</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title="Discard unsaved changes?"
+        description={
+          <>
+            Leaving Settings will discard{" "}
+            {changedFields.length === 1 ? "your change to" : "your changes to"}{" "}
+            {changedFields.map((f) => f.label).join(", ")}.
+          </>
+        }
+        confirmLabel="Discard and leave"
+        cancelLabel="Keep editing"
+        isPending={submitting}
+        pendingLabel="Saving…"
+        onConfirm={() => blocker.proceed?.()}
+      />
     </Form>
   );
 }
@@ -1378,29 +1373,57 @@ function BackupDialog({ close }: { close: () => void }) {
       }}
     >
       <DialogContent className={systemDialog}>
-        <DialogTitle>Backup</DialogTitle>
-        <p>Create a manual SQLite backup in the data directory.</p>
-        {backup.data && (
-          <output className="text-sm text-muted-foreground">
-            <span className="font-mono break-all text-foreground">{backup.data.path}</span> ·{" "}
-            {formatBytes(backup.data.bytes)}
-          </output>
-        )}
-        {backup.error && (
-          <p role="alert" className="text-sm text-destructive-foreground">
+        <DialogTitle className="flex items-center gap-2">
+          {backup.data ? (
+            <>
+              <CircleCheck className="text-success" size={20} />
+              Backup created
+            </>
+          ) : backup.error ? (
+            <>
+              <CircleAlert className="text-destructive" size={20} />
+              Backup failed
+            </>
+          ) : (
+            "Create backup?"
+          )}
+        </DialogTitle>
+        {backup.data ? (
+          <div className="grid min-w-0 gap-1 text-sm">
+            <output className="text-muted-foreground">Saved on this server</output>
+            <div className="flex min-w-0 items-center justify-between gap-2">
+              <code className="min-w-0 text-[13px] wrap-anywhere select-all">
+                {backup.data.path}
+              </code>
+              <CopyValue value={backup.data.path} label="Copy backup path" />
+            </div>
+            <span className="text-muted-foreground">{formatBytes(backup.data.bytes)}</span>
+          </div>
+        ) : backup.error ? (
+          <p role="alert" className="text-sm wrap-anywhere">
             {backup.error instanceof ApiError
               ? backup.error.message
-              : "Couldn't write the backup — try again"}
+              : "Couldn’t write the backup. Check the server’s data directory and try again."}
+          </p>
+        ) : (
+          <p className="text-sm">
+            Save a copy of the SQLite database in the server’s data directory.
           </p>
         )}
         <div className={dialogActions}>
-          <Button type="button" variant="outline" disabled={backup.isPending} onClick={close}>
-            {backup.data ? "Done" : "Cancel"}
-          </Button>
-          {!backup.data && (
-            <Button type="button" disabled={backup.isPending} onClick={() => backup.mutate()}>
-              {backup.isPending ? "Backing up…" : "Back up now"}
+          {backup.data ? (
+            <Button onClick={close} className="min-w-24">
+              Done
             </Button>
+          ) : (
+            <>
+              <Button type="button" variant="outline" disabled={backup.isPending} onClick={close}>
+                Cancel
+              </Button>
+              <Button type="button" disabled={backup.isPending} onClick={() => backup.mutate()}>
+                {backup.isPending ? "Backing up…" : backup.error ? "Try again" : "Back up now"}
+              </Button>
+            </>
           )}
         </div>
       </DialogContent>

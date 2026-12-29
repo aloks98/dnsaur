@@ -5,25 +5,41 @@ import { useResolverStatus } from "../hooks/use-settings";
 import { statusFacts } from "../lib/serving";
 import { CommandPalette } from "./command-palette";
 import { ErrorBoundary } from "./error-boundary";
-import { TopNav } from "./top-nav";
+import { findActiveGroup, isNavItemActive } from "../lib/nav";
+import { SystemHeader } from "./system-ui";
+import { PhoneBrandHeader, TopNav } from "./top-nav";
 
 // Toaster lives at the App level (not here) — unauthenticated screens like
 // Setup and Login need toasts too, and mounting it here as well as there
 // would double every toast.
 export function AppShell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const openSearch = () => setPaletteOpen(true);
   const { pathname } = useLocation();
+  const group = findActiveGroup(pathname);
+  const item = group?.items.find((item) => isNavItemActive(pathname, item));
+  const pageName = pathname === "/account" ? "your account" : (item?.label ?? "this page");
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background">
-      <TopNav onOpenCommandPalette={() => setPaletteOpen(true)} />
+      <TopNav onOpenCommandPalette={openSearch} />
       {/* Present server-wide status in the shell. */}
       <StatusAnnouncer />
       {/* Each screen owns its scrolling region. */}
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {/* Keyed on the path: this shell is the persistent layout element, so one
             instance of the boundary outlives every sibling route change. */}
-        <ErrorBoundary key={pathname}>
+        <ErrorBoundary
+          key={pathname}
+          pageName={pageName}
+          header={
+            group?.id === "system" ? (
+              <SystemHeader onOpenCommandPalette={openSearch} />
+            ) : group?.id === "monitor" ? null : (
+              <PhoneBrandHeader onOpenCommandPalette={openSearch} />
+            )
+          }
+        >
           <Suspense
             fallback={
               <output aria-label="Loading page" className="flex flex-1 items-center justify-center">
@@ -31,7 +47,7 @@ export function AppShell() {
               </output>
             }
           >
-            <Outlet context={() => setPaletteOpen(true)} />
+            <Outlet context={openSearch} />
           </Suspense>
         </ErrorBoundary>
       </main>

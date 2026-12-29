@@ -52,7 +52,7 @@ import { formatDuration, relativeTime } from "../../lib/format";
 import { deriveListName } from "../../lib/list-name";
 import { ManagedNotice } from "../../components/managed-notice";
 import { StaleDataAlert } from "../../components/stale-data-alert";
-import { ConfirmDeleteDialog } from "../dialogs";
+import { ConfirmDestructiveDialog } from "../dialogs";
 
 function schedule(list: List): string {
   const checked = list.last_attempt
@@ -503,7 +503,8 @@ export function ListsTab() {
         <span className="text-center">Enabled</span>
       </div>
       {body}
-      <ConfirmDeleteDialog
+      <ConfirmDestructiveDialog
+        confirmLabel="Delete list"
         open={deleteTarget !== null}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
         title="Delete this list?"

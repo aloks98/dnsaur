@@ -24,7 +24,7 @@ import {
 } from "@e412/rnui-react";
 import { PHONE, useMediaQuery } from "../../hooks/use-media-query";
 import { ManagedNotice } from "../../components/managed-notice";
-import { ConfirmDeleteDialog } from "../dialogs";
+import { ConfirmDestructiveDialog } from "../dialogs";
 
 export function useEditorRoute() {
   const [params, setParams] = useSearchParams();
@@ -76,7 +76,7 @@ export function useEditorExit(dirty: boolean, close: () => void) {
       close();
     },
     prompt: blocker.state === "blocked" && (
-      <ConfirmDeleteDialog
+      <ConfirmDestructiveDialog
         open
         onOpenChange={(open) => {
           if (!open) blocker.reset();

@@ -53,7 +53,7 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   const search = topNav.getByRole("button", { name: /search/i });
   await expect(search.locator("kbd")).toHaveText(process.platform === "darwin" ? "⌘K" : "Ctrl+K");
   await search.click();
-  await expect(page.getByPlaceholder("Jump to a page…")).toBeVisible();
+  await expect(page.getByPlaceholder("Search pages")).toBeVisible();
   await page.keyboard.press("Escape");
 
   await topNav.getByRole("navigation", { name: "Monitor" }).getByText("Query Log").click();

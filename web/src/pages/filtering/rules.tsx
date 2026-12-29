@@ -43,7 +43,7 @@ import { useSharedReadOnly } from "../../hooks/use-sync";
 import { ManagedNotice } from "../../components/managed-notice";
 import { StaleDataAlert } from "../../components/stale-data-alert";
 import { DEFAULT_GROUP_ID } from "../../lib/query-rows";
-import { ConfirmDeleteDialog } from "../dialogs";
+import { ConfirmDestructiveDialog } from "../dialogs";
 
 // The browser catches common typos. The server enforces Go regexp syntax and the 512 limit.
 const MAX_REGEX_PATTERN_LENGTH = 512;
@@ -508,16 +508,17 @@ export function RulesTab() {
       </div>
       {body}
 
-      <ConfirmDeleteDialog
+      <ConfirmDestructiveDialog
+        confirmLabel="Delete rule"
         open={deleteTarget !== null}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
-        title="Delete this rule?"
+        title={`Delete ${deleteTarget?.action ?? "filtering"} rule?`}
         description={
           deleteTarget && (
             <>
-              The {deleteTarget.action} rule for{" "}
-              <code className="font-mono break-all text-foreground">{deleteTarget.pattern}</code>{" "}
-              stops applying to {groupName}.
+              This rule will stop {deleteTarget.action === "block" ? "blocking" : "allowing"} the
+              domain for the {groupName} group.
+              <code className="mt-3 block font-mono break-all">{deleteTarget.pattern}</code>
             </>
           )
         }

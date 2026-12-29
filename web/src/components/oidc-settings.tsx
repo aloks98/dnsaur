@@ -1,18 +1,10 @@
-import { systemDialog } from "./system-ui";
-import { Fragment, useState, type FormEvent } from "react";
+import { CopyValue, SettingsEditor, SettingSwitch } from "./settings-editor";
+import { LockKeyhole } from "lucide-react";
+import { dialogActions, systemDialog } from "./system-ui";
+import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import {
-  Button,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  Input,
-} from "@e412/rnui-react";
+import { Button, Dialog, DialogContent, DialogTitle, Input } from "@e412/rnui-react";
 import { api, ApiError } from "../api/client";
 import { authKeys, useMe } from "../hooks/use-auth";
 
@@ -23,7 +15,7 @@ interface OIDCSettings {
   has_local_admin: boolean;
 }
 
-const fields = [
+const providerFields = [
   ["issuer", "Issuer URL", "https://id.example.com"],
   ["dashboard_url", "Dashboard URL", window.location.origin],
   ["client_id", "Client ID", "dnsaur"],
@@ -31,6 +23,8 @@ const fields = [
   ["groups_claim", "Groups claim", "groups"],
   ["scopes", "Extra scopes", "profile, groups"],
   ["session_hours", "Session hours", "8"],
+] as const;
+const accessFields = [
   ["allowed_groups", "Allowed groups", "operators, viewers"],
   ["admin_groups", "Admin groups", "operators"],
   ["allowed_emails", "Allowed emails", "Verified addresses"],
@@ -48,6 +42,7 @@ export function OIDCDialog({ close }: { close: () => void }) {
     queryFn: () => api.get<OIDCSettings>(endpoint),
     gcTime: 0,
   });
+  if (settings.data) return <OIDCForm data={settings.data} close={close} />;
   return (
     <Dialog
       open
@@ -55,19 +50,12 @@ export function OIDCDialog({ close }: { close: () => void }) {
         if (!open) close();
       }}
     >
-      <DialogContent className={systemDialog + " sm:max-w-[640px]"}>
-        <DialogHeader>
-          <DialogTitle>OpenID Connect</DialogTitle>
-          <DialogDescription>
-            Manage sign-in for this node. Enforce MFA at the identity provider.
-          </DialogDescription>
-        </DialogHeader>
-        {settings.isPending ? (
-          <p>Loading settings…</p>
-        ) : settings.isError ? (
-          <p role="alert">Couldn’t load OIDC settings.</p>
+      <DialogContent className={systemDialog}>
+        <DialogTitle>Single sign-on</DialogTitle>
+        {settings.isError ? (
+          <p role="alert">Couldn’t load sign-in settings.</p>
         ) : (
-          <OIDCForm data={settings.data} close={close} />
+          <output>Loading settings…</output>
         )}
       </DialogContent>
     </Dialog>
@@ -76,25 +64,31 @@ export function OIDCDialog({ close }: { close: () => void }) {
 
 function RecentAuth() {
   return (
-    <p className="text-xs text-muted-foreground">
-      These changes require provider authentication within the last ten minutes.{" "}
-      <a className="underline" href="/api/v1/auth/oidc/start?reauth=1">
+    <p className="text-sm text-muted-foreground">
+      Your provider sign-in must be under 10 minutes old.{" "}
+      <a
+        className="font-medium text-primary hover:underline"
+        href="/api/v1/auth/oidc/start?reauth=1"
+      >
         Sign in again
       </a>
     </p>
   );
 }
 
+const fields = [...providerFields, ...accessFields];
+
 function OIDCForm({ data, close }: { data: OIDCSettings; close: () => void }) {
   const qc = useQueryClient();
   const sso = useMe().data?.auth_method === "oidc";
-  const [fallback, setFallback] = useState(false);
+  const [tab, setTab] = useState("Provider");
+  const [step, setStep] = useState<"edit" | "review" | "fallback">("edit");
+  const [problem, setProblem] = useState<{ key: string; message: string }>();
   const [draft, setDraft] = useState<Record<string, string>>({});
   const values: Record<string, string> = { auto_provision: "true", ...data.values, ...draft };
   const enabled = values.enabled === "true";
   const locked = (key: string) => data.locked.includes(key);
-  const readOnly =
-    locked("enabled") && locked("auto_provision") && fields.every(([key]) => locked(key));
+  const savedSecret = data.has_secret && !("issuer" in draft);
   const update = useMutation({
     gcTime: 0,
     mutationFn: (password: string) =>
@@ -108,131 +102,244 @@ function OIDCForm({ data, close }: { data: OIDCSettings; close: () => void }) {
   });
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (update.isPending) return;
     const form = new FormData(event.currentTarget);
     update.mutate(String(form.get("current_password") ?? ""));
   }
   function change(key: string, value: string) {
     const next = { ...draft, [key]: value };
     if (value === (data.values[key] ?? (key === "auto_provision" ? "true" : ""))) delete next[key];
+    setProblem(undefined);
     setDraft(next);
   }
   const origin = (values.dashboard_url || window.location.origin).replace(/\/$/, "");
-  if (fallback) return <LocalFallback close={close} back={() => setFallback(false)} />;
-  return (
-    <form onSubmit={save} className="flex flex-col gap-4">
-      <label className="flex items-center gap-2 text-sm font-medium">
-        <input
-          type="checkbox"
-          disabled={locked("enabled")}
-          checked={enabled}
-          onChange={(e) => change("enabled", String(e.target.checked))}
-        />
-        Enable single sign-on{" "}
-        {locked("enabled") && (
-          <span className="text-xs text-muted-foreground">Environment override</span>
-        )}
-      </label>
-      <label className="flex items-center gap-2 text-sm font-medium">
-        <input
-          type="checkbox"
-          disabled={locked("auto_provision")}
-          checked={values.auto_provision === "true"}
-          onChange={(e) => change("auto_provision", String(e.target.checked))}
-        />
-        Create accounts on first sign-in{" "}
-        {locked("auto_provision") && (
-          <span className="text-xs text-muted-foreground">Environment override</span>
-        )}
-      </label>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {fields.map(([key, label, placeholder]) => {
-          const secret = key === "client_secret";
-          return (
-            <Fragment key={key}>
-              {key === "allowed_groups" && (
-                <p className="text-xs leading-relaxed text-muted-foreground sm:col-span-2">
-                  Separate entries with commas. Users must match an allowed group, verified email or
-                  subject. Admin rules grant write access. Leave all allowed lists blank for admins
-                  only.
+  const callback = origin + "/api/v1/auth/oidc/callback";
+  const required = (key: string) =>
+    (key === "client_secret" && "issuer" in draft && data.has_secret) ||
+    (enabled &&
+      ["issuer", "dashboard_url", "client_id", "client_secret"].includes(key) &&
+      !(key === "client_secret" && savedSecret));
+  const allowed = accessFields.filter(([key]) => key.startsWith("allowed_") && values[key]?.trim());
+  const admins = accessFields.filter(([key]) => key.startsWith("admin_") && values[key]?.trim());
+
+  function review() {
+    const missing = providerFields.find(([key]) => required(key) && !values[key]?.trim());
+    const hours = Number(values.session_hours || 8);
+    let issue;
+    if (missing) issue = { key: missing[0], message: "Enter a value for " + missing[1] + "." };
+    else if (enabled && (!Number.isInteger(hours) || hours < 1 || hours > 720))
+      issue = { key: "session_hours", message: "Use 1 to 720 hours." };
+    else if (enabled && !allowed.length && !admins.length)
+      issue = { key: "allowed_groups", message: "Add at least one access rule." };
+    if (issue) {
+      setTab(issue.key === "allowed_groups" ? "Access rules" : "Provider");
+      setProblem(issue);
+      return;
+    }
+    setStep("review");
+  }
+
+  if (step === "fallback") return <LocalFallback close={close} back={() => setStep("edit")} />;
+  if (step === "review")
+    return (
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open && !update.isPending) {
+            update.reset();
+            setStep("edit");
+          }
+        }}
+      >
+        <DialogContent className={systemDialog}>
+          <DialogTitle>Confirm single sign-on changes</DialogTitle>
+          <form onSubmit={save} className="grid min-w-0 gap-4 text-sm">
+            {enabled ? (
+              <div className="grid gap-2 wrap-anywhere">
+                <p>
+                  {allowed.length
+                    ? "People matching an allowed rule can sign in."
+                    : "Only administrators can sign in."}{" "}
+                  {admins.length > 0 && "Admin rules grant administrator access."}
                 </p>
-              )}
-              <div className="flex min-w-0 flex-col gap-1.5">
-                <div className="flex items-baseline justify-between gap-1">
-                  <label htmlFor={"oidc-" + key} className="text-sm font-medium">
-                    {label}
-                  </label>
-                  {locked(key) && (
-                    <span
-                      className="text-xs text-muted-foreground"
-                      title={"DNSAUR_OIDC_" + key.toUpperCase()}
-                    >
-                      Environment override
-                    </span>
+                <dl className="grid gap-1">
+                  {fields.map(
+                    ([key, label]) =>
+                      (((key.startsWith("admin_") || key.startsWith("allowed_")) &&
+                        !!values[key]) ||
+                        key in draft) && (
+                        <div key={key} className="grid grid-cols-[40%_1fr] gap-3">
+                          <dt className="font-medium">{label}</dt>
+                          <dd>{key === "client_secret" ? "Updated" : values[key] || "Cleared"}</dd>
+                        </div>
+                      ),
                   )}
-                </div>
-                <Input
-                  id={"oidc-" + key}
-                  type={secret ? "password" : "text"}
-                  autoComplete={secret ? "new-password" : "off"}
-                  value={values[key] ?? ""}
-                  disabled={locked(key)}
-                  required={
-                    enabled &&
-                    ["issuer", "dashboard_url", "client_id", "client_secret"].includes(key) &&
-                    !(secret && data.has_secret)
-                  }
-                  placeholder={
-                    secret && data.has_secret
-                      ? locked(key)
-                        ? "Configured"
-                        : "Blank keeps current secret"
-                      : placeholder
-                  }
-                  onChange={(e) => change(key, e.target.value)}
-                />
+                </dl>
+                {"auto_provision" in draft && (
+                  <p>
+                    Account creation on first sign-in is{" "}
+                    {values.auto_provision === "true" ? "on" : "off"}.
+                  </p>
+                )}
               </div>
-            </Fragment>
-          );
-        })}
+            ) : (
+              <p>Single sign-on will be off. Users will need another way to sign in.</p>
+            )}
+            {sso ? (
+              <RecentAuth />
+            ) : (
+              <label className="grid gap-1.5 font-medium" htmlFor="oidc-password">
+                Current local password
+                <Input
+                  id="oidc-password"
+                  type="password"
+                  name="current_password"
+                  autoComplete="current-password"
+                  required
+                />
+              </label>
+            )}
+            {update.error && (
+              <p role="alert" className="text-destructive-foreground">
+                {update.error instanceof ApiError
+                  ? update.error.message
+                  : "Couldn’t save sign-in settings."}
+              </p>
+            )}
+            <div className={dialogActions}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={update.isPending}
+                onClick={() => {
+                  update.reset();
+                  setStep("edit");
+                }}
+              >
+                Back
+              </Button>
+              <Button type="submit" disabled={update.isPending}>
+                {update.isPending ? "Saving…" : "Save changes"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+    );
+
+  function field([key, label, placeholder]: (typeof fields)[number]) {
+    const secret = key === "client_secret";
+    const error = problem?.key === key ? problem.message : undefined;
+    return (
+      <div key={key} className="flex min-w-0 flex-col gap-1.5 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <label htmlFor={"oidc-" + key} className="font-medium">
+            {label}
+          </label>
+          {locked(key) && (
+            <span
+              className="flex items-center gap-1 text-xs text-muted-foreground"
+              title={"DNSAUR_OIDC_" + key.toUpperCase()}
+            >
+              <LockKeyhole size={12} />
+              Set by environment
+            </span>
+          )}
+        </div>
+        <Input
+          id={"oidc-" + key}
+          type={secret ? "password" : "text"}
+          autoComplete={secret ? "new-password" : "off"}
+          value={values[key] ?? ""}
+          disabled={locked(key)}
+          required={required(key)}
+          aria-invalid={!!error}
+          aria-describedby={error ? "oidc-problem" : undefined}
+          ref={(node) => {
+            if (node && error) {
+              node.focus();
+              node.scrollIntoView?.({ block: "center" });
+            }
+          }}
+          placeholder={
+            secret && savedSecret
+              ? locked(key)
+                ? "Configured"
+                : "Leave blank to keep saved secret"
+              : placeholder
+          }
+          onChange={(event) => change(key, event.target.value)}
+        />
+        {error && (
+          <p role="alert" id="oidc-problem" className="text-destructive-foreground">
+            {error}
+          </p>
+        )}
       </div>
-      <div className="flex flex-col gap-1 border border-border bg-muted/30 p-3 text-xs">
-        Register this redirect URI at the provider
-        <code className="break-all select-all">{origin}/api/v1/auth/oidc/callback</code>
+    );
+  }
+  const provider = (
+    <div className="grid gap-3.5">
+      <SettingSwitch
+        title="Enable OpenID Connect"
+        description="Manage multi-factor authentication at your provider."
+        locked={locked("enabled")}
+        checked={enabled}
+        change={(on) => change("enabled", String(on))}
+      />
+      {providerFields.slice(0, 2).map(field)}
+      <div className="grid gap-3.5 sm:grid-cols-2">{providerFields.slice(2, 4).map(field)}</div>
+      <div className="grid gap-3.5 sm:grid-cols-3">{providerFields.slice(4).map(field)}</div>
+      <div className="flex min-w-0 items-center justify-between gap-2 bg-card py-2 pr-1 pl-3">
+        <div className="grid min-w-0 gap-1 text-sm font-medium">
+          Register this redirect URI at your provider
+          <code className="text-[13px] font-normal wrap-anywhere select-all">{callback}</code>
+        </div>
+        <CopyValue value={callback} label="Copy redirect URI" />
       </div>
       {sso && !data.has_local_admin && (
-        <Button type="button" variant="outline" onClick={() => setFallback(true)}>
-          Create local administrator
-        </Button>
+        <div className="flex flex-wrap items-center justify-between text-sm">
+          <span className="text-muted-foreground">No local administrator</span>
+          <button
+            type="button"
+            className="min-h-11 font-medium text-primary hover:underline"
+            onClick={() => setStep("fallback")}
+          >
+            Create local administrator
+          </button>
+        </div>
       )}
-      {sso && !readOnly && <RecentAuth />}
-      {!readOnly && !sso && (
-        <label htmlFor="oidc-password" className="flex flex-col gap-1.5 text-sm font-medium">
-          Current local password
-          <Input
-            id="oidc-password"
-            type="password"
-            name="current_password"
-            autoComplete="current-password"
-            required
-          />
-        </label>
-      )}
-      {update.error && (
-        <p role="alert" className="text-sm text-destructive-foreground">
-          {update.error instanceof ApiError ? update.error.message : "Couldn’t save OIDC settings."}
-        </p>
-      )}
-      <DialogFooter>
-        <DialogClose render={<Button type="button" variant="outline" />}>
-          {readOnly ? "Close" : "Cancel"}
-        </DialogClose>
-        {!readOnly && (
-          <Button type="submit" disabled={update.isPending || Object.keys(draft).length === 0}>
-            {update.isPending ? "Saving…" : "Save OIDC"}
-          </Button>
-        )}
-      </DialogFooter>
-    </form>
+    </div>
+  );
+  const access = (
+    <div className="grid gap-3.5">
+      <SettingSwitch
+        title="Create accounts on first sign-in"
+        locked={locked("auto_provision")}
+        checked={values.auto_provision === "true"}
+        change={(on) => change("auto_provision", String(on))}
+      />
+      <p className="text-sm text-muted-foreground">
+        Separate entries with commas. A match on any allowed list grants access. Leave all three
+        blank for admins only.
+      </p>
+      <div className="grid gap-3.5 sm:grid-cols-2">{accessFields.map(field)}</div>
+    </div>
+  );
+  return (
+    <SettingsEditor
+      title="Single sign-on"
+      wide
+      tab={tab}
+      select={setTab}
+      dirty={Object.keys(draft).length > 0}
+      close={close}
+      review={review}
+      panels={[
+        ["Provider", provider],
+        ["Access rules", access],
+      ]}
+    />
   );
 }
 
@@ -247,43 +354,57 @@ function LocalFallback({ close, back }: { close: () => void; back: () => void })
     },
   });
   return (
-    <form
-      className="flex flex-col gap-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const data = new FormData(e.currentTarget);
-        create.mutate({
-          username: String(data.get("username")),
-          password: String(data.get("password")),
-        });
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !create.isPending) back();
       }}
     >
-      <p className="text-sm">Create a separate administrator for provider outages.</p>
-      <RecentAuth />
-      <label htmlFor="fallback-user">Local username</label>
-      <Input id="fallback-user" name="username" autoComplete="username" required />
-      <label htmlFor="fallback-password">Local password</label>
-      <Input
-        id="fallback-password"
-        type="password"
-        name="password"
-        required
-        minLength={8}
-        autoComplete="new-password"
-      />
-      {create.error && (
-        <p role="alert">
-          {create.error instanceof ApiError ? create.error.message : "Couldn’t create local admin."}
-        </p>
-      )}
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={back}>
-          Back
-        </Button>
-        <Button type="submit" disabled={create.isPending}>
-          Create local administrator
-        </Button>
-      </DialogFooter>
-    </form>
+      <DialogContent className={systemDialog}>
+        <DialogTitle>Create local administrator</DialogTitle>
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (create.isPending) return;
+            const data = new FormData(e.currentTarget);
+            create.mutate({
+              username: String(data.get("username")),
+              password: String(data.get("password")),
+            });
+          }}
+        >
+          <p className="text-sm">Use this account if the sign-in provider is unavailable.</p>
+          <label htmlFor="fallback-user">Local username</label>
+          <Input id="fallback-user" name="username" autoComplete="username" required />
+          <label htmlFor="fallback-password">Local password</label>
+          <Input
+            id="fallback-password"
+            type="password"
+            name="password"
+            required
+            placeholder="At least 8 characters"
+            minLength={8}
+            autoComplete="new-password"
+          />
+          <RecentAuth />
+          {create.error && (
+            <p role="alert">
+              {create.error instanceof ApiError
+                ? create.error.message
+                : "Couldn’t create local admin."}
+            </p>
+          )}
+          <div className={dialogActions}>
+            <Button type="button" variant="outline" disabled={create.isPending} onClick={back}>
+              Back
+            </Button>
+            <Button type="submit" disabled={create.isPending}>
+              {create.isPending ? "Creating…" : "Create administrator"}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -288,7 +288,7 @@ test("deleting a list asks for confirmation, then DELETEs /filters/lists/{id}", 
   await openActions();
   await user.click(screen.getByRole("button", { name: "Delete" }));
   const confirmDialog = await screen.findByRole("alertdialog");
-  await user.click(within(confirmDialog).getByRole("button", { name: /^delete$/i }));
+  await user.click(within(confirmDialog).getByRole("button", { name: "Delete list" }));
 
   await waitFor(() => expect(deleted).toBe(true));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());

@@ -310,7 +310,7 @@ test("deleting a non-default group asks for confirmation, then DELETEs it", asyn
   await openActions("Kids");
   await user.click(screen.getByRole("button", { name: "Delete" }));
   const confirm = await screen.findByRole("alertdialog");
-  await user.click(within(confirm).getByRole("button", { name: /^delete$/i }));
+  await user.click(within(confirm).getByRole("button", { name: "Delete group" }));
 
   await waitFor(() => expect(deleted).toBe(true));
 });
@@ -331,7 +331,7 @@ test("a 409 on group delete shows a friendly toast, not the raw error", async ()
   await openActions("Kids");
   await user.click(screen.getByRole("button", { name: "Delete" }));
   const confirm = await screen.findByRole("alertdialog");
-  await user.click(within(confirm).getByRole("button", { name: /^delete$/i }));
+  await user.click(within(confirm).getByRole("button", { name: "Delete group" }));
 
   await waitFor(() =>
     expect(errorSpy).toHaveBeenCalledWith(expect.stringMatching(/still in use/i)),
@@ -641,7 +641,7 @@ test("deleting a client asks for confirmation, then DELETEs /clients/{id}", asyn
   await openActions("Laptop");
   await user.click(screen.getByRole("button", { name: "Delete" }));
   const confirm = await screen.findByRole("alertdialog");
-  await user.click(within(confirm).getByRole("button", { name: /^delete$/i }));
+  await user.click(within(confirm).getByRole("button", { name: "Delete client" }));
 
   await waitFor(() => expect(deleted).toBe(true));
 });
@@ -694,7 +694,7 @@ test("pausing from a client row pauses that device, not its group", async () => 
   await waitFor(() => expect(clientRows()).toHaveLength(1));
 
   const menu = openPauseMenu(clientRows()[0]);
-  fireEvent.click(within(menu).getByText(/pause 30 minutes/i));
+  fireEvent.click(within(menu).getByText(/^30 minutes$/i));
 
   await waitFor(() => expect(body).toEqual({ group_id: 0, client_id: 7, minutes: 30 }));
 });
@@ -727,8 +727,8 @@ test("a client row showing its group's pause says so and can't resume it", async
   const menu = openPauseMenu(clientRows()[0]);
   expect(within(menu).getByText(/paused for this group/i)).toBeInTheDocument();
 
-  fireEvent.click(within(menu).getByText(/^resume blocking$/i));
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(within(menu).queryByText("Resume blocking")).not.toBeInTheDocument();
+  expect(within(menu).getByText(/resume blocking from the group menu/i)).toBeInTheDocument();
   expect(deleted).toBe(false);
 });
 

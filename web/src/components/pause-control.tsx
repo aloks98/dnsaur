@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { LucideIcon } from "lucide-react";
-import { ChevronDown, CircleAlert, Pause, Play, ShieldCheck, Timer } from "lucide-react";
+import { ChevronDown, CircleAlert, Pause, Play, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import {
   Button,
@@ -10,23 +10,17 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@e412/rnui-react";
-import {
-  useBlockingStatus,
-  usePauseBlocking,
-  useResumeBlocking,
-  type BlockingStatus,
-} from "../hooks/use-blocking";
+import { useBlockingStatus, usePauseBlocking, useResumeBlocking } from "../hooks/use-blocking";
 import { useSharedReadOnly } from "../hooks/use-sync";
 import { formatCountdown } from "../lib/format";
 
-const PAUSE_OPTIONS = [
-  { minutes: 5, label: "Pause 5 minutes" },
-  { minutes: 30, label: "Pause 30 minutes" },
-  { minutes: 60, label: "Pause 60 minutes" },
-] as const;
+const pauseTime = new Intl.DateTimeFormat(undefined, {
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
 
 interface PauseControlProps {
   /** 0 = global (every group) — the shell top bar's instance. The Filtering
@@ -35,15 +29,17 @@ interface PauseControlProps {
   /** A client row's alternative to `groupId`: this one device, not its
    * group. Never both — the server refuses a pause that names two scopes. */
   clientId?: number;
-  /**
-   * `"chrome"` is the top bar's row-1 cell: a square-edged, hairline-divided strip
-   * of uppercase mono, not a button with a border and a radius.
-   */
-  variant?: "button" | "chrome" | "monitor" | "warning" | "inline" | "paused";
+  scopeName?: string;
+  variant?: "button" | "monitor" | "warning" | "inline" | "paused";
 }
 
 /** Show the current blocking state and pause or resume action in one control. */
-export function PauseControl({ groupId = 0, clientId = 0, variant = "button" }: PauseControlProps) {
+export function PauseControl({
+  groupId = 0,
+  clientId = 0,
+  scopeName,
+  variant = "button",
+}: PauseControlProps) {
   const status = useBlockingStatus({ groupId, clientId });
   const pauseBlocking = usePauseBlocking();
   const resumeBlocking = useResumeBlocking();
@@ -54,16 +50,17 @@ export function PauseControl({ groupId = 0, clientId = 0, variant = "button" }: 
   // The clock is state, never a Date.now() read while rendering: render has
   // to be pure, and one that reads the clock can print two different seconds
   // for the same frame.
+  const [menuOpen, setMenuOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   // …floored at the moment this answer arrived.
   const asOf = Math.max(now, status.dataUpdatedAt);
   const isPaused = pausedUntil > asOf;
 
   useEffect(() => {
-    if (!isPaused) return;
+    if (!isPaused && !menuOpen) return;
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [isPaused]);
+  }, [isPaused, menuOpen]);
 
   const remainingMs = Math.max(0, pausedUntil - asOf);
   const busy = pauseBlocking.isPending || resumeBlocking.isPending;
@@ -86,6 +83,9 @@ export function PauseControl({ groupId = 0, clientId = 0, variant = "button" }: 
   // Resume only ever clears this control's own scope.
   const ownScope = clientId ? "client" : groupId ? "group" : "global";
   const inherited = isPaused && status.data?.scope !== undefined && status.data.scope !== ownScope;
+
+  const target = scopeName || (clientId ? "this device" : groupId ? "this group" : "everyone");
+  const source = inherited ? (status.data?.scope === "global" ? "everyone" : "this group") : target;
 
   function onPause(minutes: number) {
     pauseBlocking.mutate(
@@ -110,11 +110,7 @@ export function PauseControl({ groupId = 0, clientId = 0, variant = "button" }: 
 
   if (variant === "warning" && !isPaused && (!status.isError || stateKnown)) return null;
   if (variant === "warning" && isPaused) {
-    const until = new Date(pausedUntil).toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    });
+    const until = pauseTime.format(pausedUntil);
     return (
       <div className="flex min-h-13 w-full items-center gap-2 border-b bg-card px-4 text-sm font-medium">
         <CircleAlert size={16} className="text-destructive" />
@@ -137,7 +133,12 @@ export function PauseControl({ groupId = 0, clientId = 0, variant = "button" }: 
   if (variant === "paused" && !isPaused) return null;
   const compact = variant === "inline" || variant === "paused";
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(open) => {
+        setMenuOpen(open);
+        if (open) setNow(Date.now());
+      }}
+    >
       <DropdownMenuTrigger
         disabled={busy || sharedReadOnly}
         className={
@@ -146,14 +147,12 @@ export function PauseControl({ groupId = 0, clientId = 0, variant = "button" }: 
                 "flex min-h-10 max-w-full items-center gap-1 text-left text-sm font-medium text-primary hover:underline",
                 !healthy && "text-foreground",
               )
-            : variant === "chrome"
-              ? cn(CHROME_CELL, chromeTone)
-              : variant === "button"
-                ? undefined
-                : cn(
-                    "flex shrink-0 items-center gap-2 px-3 text-sm font-medium hover:bg-accent max-sm:min-h-11 max-sm:text-base",
-                    !healthy && chromeTone,
-                  )
+            : variant === "button"
+              ? undefined
+              : cn(
+                  "flex shrink-0 items-center gap-2 px-3 text-sm font-medium hover:bg-accent max-sm:min-h-11 max-sm:text-base",
+                  !healthy && chromeTone,
+                )
         }
         render={
           variant !== "button" ? undefined : (
@@ -164,7 +163,7 @@ export function PauseControl({ groupId = 0, clientId = 0, variant = "button" }: 
         {compact ? null : variant === "monitor" && healthy ? (
           <ShieldCheck className="size-4 text-success" />
         ) : (
-          <StateIcon className={variant === "chrome" ? "size-3" : "size-4"} />
+          <StateIcon className="size-4" />
         )}
         <span className="tabular-nums">{compact && healthy ? "Active" : label}</span>
         {/* The visible text is the state; the accessible name still has to
@@ -172,49 +171,68 @@ export function PauseControl({ groupId = 0, clientId = 0, variant = "button" }: 
         <span className="sr-only">, open blocking controls</span>
         <ChevronDown className={variant === "button" ? "opacity-60" : "size-3 opacity-60"} />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        {/* Menu.GroupLabel (rnui's DropdownMenuLabel) requires a
-            Menu.Group ancestor even for a single ungrouped label. */}
+      <DropdownMenuContent
+        align="end"
+        className="w-[390px] max-w-[calc(100vw-1.5rem)] border bg-background p-0 text-[15px] shadow-lg ring-0"
+      >
         <DropdownMenuGroup>
-          <DropdownMenuLabel>
-            {menuLabel(isPaused, inherited, status.data?.scope)}
+          <DropdownMenuLabel className="flex min-h-16 items-center gap-3 px-4 py-3 text-base text-foreground">
+            {isPaused ? (
+              <CircleAlert className="shrink-0 text-warning-foreground" size={18} />
+            ) : (
+              <ShieldCheck className="shrink-0 text-primary" size={18} />
+            )}
+            <span className="min-w-0 flex-1 wrap-anywhere">
+              <span className="block font-bold">
+                {isPaused ? `Paused for ${source}` : "Pause blocking"}
+              </span>
+              {!isPaused && (
+                <span className="block text-sm font-normal text-muted-foreground">
+                  For {target}
+                </span>
+              )}
+            </span>
+            {isPaused && <span className="font-mono text-sm">{formatCountdown(remainingMs)}</span>}
           </DropdownMenuLabel>
+          {inherited && (
+            <p className="px-4 pb-3 text-sm text-muted-foreground">
+              Resume blocking from the {status.data?.scope === "global" ? "server" : "group"} menu.
+              You can still set a pause for {target}.
+            </p>
+          )}
+          {!inherited && (isPaused || !stateKnown) && (
+            <DropdownMenuItem
+              className="mx-4 mb-3 min-h-11 justify-center bg-primary text-primary-foreground focus:bg-primary/90 focus:text-primary-foreground"
+              disabled={busy}
+              onClick={onResume}
+            >
+              <Play />
+              Resume blocking
+            </DropdownMenuItem>
+          )}
+          {isPaused && !inherited && (
+            <DropdownMenuLabel className="px-4 pb-2 text-sm font-normal">
+              Set a new duration
+            </DropdownMenuLabel>
+          )}
+          {[5, 30, 60].map((minutes) => (
+            <DropdownMenuItem
+              key={minutes}
+              className="min-h-12 justify-between border-t px-4 text-[15px] font-medium"
+              disabled={busy}
+              onClick={() => onPause(minutes)}
+            >
+              <span>{minutes} minutes</span>
+              <span className="text-sm font-normal text-muted-foreground">
+                Until {pauseTime.format(asOf + minutes * 60000)}
+              </span>
+            </DropdownMenuItem>
+          ))}
         </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        {PAUSE_OPTIONS.map((opt) => (
-          <DropdownMenuItem key={opt.minutes} disabled={busy} onClick={() => onPause(opt.minutes)}>
-            <Timer />
-            {opt.label}
-          </DropdownMenuItem>
-        ))}
-        <DropdownMenuSeparator />
-        {/* Only greyed out when we *know* there is nothing to resume. */}
-        <DropdownMenuItem
-          disabled={busy || (stateKnown && (!isPaused || inherited))}
-          onClick={onResume}
-        >
-          <Play />
-          Resume blocking
-        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
-
-/** The menu's heading: what is going on, and — when the pause came from a
- * wider scope than this control covers — where it came from, which is the
- * only place that fact has to be said. */
-function menuLabel(isPaused: boolean, inherited: boolean, scope: BlockingStatus["scope"]) {
-  if (!isPaused) return "Pause blocking";
-  if (!inherited) return "Blocking is paused";
-  return scope === "global" ? "Paused for everyone" : "Paused for this group";
-}
-
-const CHROME_CELL =
-  "flex h-full shrink-0 items-center gap-1.5 whitespace-nowrap border-l border-border " +
-  "px-4 font-mono text-xs font-medium tracking-wider uppercase transition-colors " +
-  "disabled:opacity-60 " +
-  "outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
 interface TriggerView {
   icon: LucideIcon;

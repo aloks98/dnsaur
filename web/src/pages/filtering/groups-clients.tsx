@@ -32,7 +32,7 @@ import { DEFAULT_GROUP_ID } from "../../lib/query-rows";
 import { ManagedNotice } from "../../components/managed-notice";
 import { PauseControl } from "../../components/pause-control";
 import { StaleDataAlert } from "../../components/stale-data-alert";
-import { ConfirmDeleteDialog } from "../dialogs";
+import { ConfirmDestructiveDialog } from "../dialogs";
 import { AddButton, heading, RowActions, selectStyle, toggleStyle } from "./controls";
 import { RenameEditor } from "./editor";
 import { AddClientRow, AddGroupRow } from "./group-editors";
@@ -158,7 +158,9 @@ function GroupRow({
             {fallback && " · Fallback"}
           </span>
         </button>
-        {group.enabled && <PauseControl groupId={group.id} variant="paused" />}
+        {group.enabled && (
+          <PauseControl scopeName={group.name} groupId={group.id} variant="paused" />
+        )}
       </div>
       {lists.isError ? (
         <Button
@@ -215,7 +217,7 @@ function GroupRow({
           />
         </div>
         {group.enabled ? (
-          <PauseControl groupId={group.id} />
+          <PauseControl scopeName={group.name} groupId={group.id} />
         ) : (
           <p>
             {fallback
@@ -225,7 +227,8 @@ function GroupRow({
         )}
         {deleteReason && <p>{deleteReason}</p>}
       </RowActions>
-      <ConfirmDeleteDialog
+      <ConfirmDestructiveDialog
+        confirmLabel="Delete group"
         open={confirm}
         onOpenChange={setConfirm}
         title={`Delete ${group.name}?`}
@@ -496,6 +499,7 @@ export function GroupsClientsTab() {
                       <div className="min-w-0 max-lg:col-span-2 max-lg:row-start-3 max-lg:text-[13px]">
                         {status ?? (
                           <PauseControl
+                            scopeName={client.name || client.matcher}
                             clientId={client.id}
                             variant={phone ? "paused" : "inline"}
                           />
@@ -516,7 +520,12 @@ export function GroupsClientsTab() {
                         >
                           <span className="font-mono">{client.matcher}</span>
                           <span>{group?.name}</span>
-                          {phone && !status && <PauseControl clientId={client.id} />}
+                          {phone && !status && (
+                            <PauseControl
+                              scopeName={client.name || client.matcher}
+                              clientId={client.id}
+                            />
+                          )}
                         </RowActions>
                       </div>
                     </div>
@@ -527,7 +536,8 @@ export function GroupsClientsTab() {
           )}
         </section>
       </div>
-      <ConfirmDeleteDialog
+      <ConfirmDestructiveDialog
+        confirmLabel="Delete client"
         open={deleteTarget !== null}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
         title="Delete this client?"

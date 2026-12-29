@@ -1,6 +1,14 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CopyButton } from "@e412/rnui-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  NativeSelect,
+  NativeSelectOption,
+} from "@e412/rnui-react";
+import { CopyValue, SettingsEditor, SettingSwitch } from "./settings-editor";
+import { systemDialog } from "./system-ui";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { api } from "../api/client";
@@ -62,70 +70,104 @@ url = "${endpoint}"` + (oauth ? "" : '\nbearer_token_env_var = "DNSAUR_API_TOKEN
   );
 }
 
-function Connection({ allowOAuth }: { allowOAuth: boolean }) {
-  const [client, setClient] = useState<Client>("Codex");
-  const [method, setMethod] = useState("token");
+function Connection({
+  allowOAuth,
+  client,
+  setClient,
+  method,
+  setMethod,
+}: {
+  allowOAuth: boolean;
+  client: Client;
+  setClient: (client: Client) => void;
+  method: string;
+  setMethod: (method: string) => void;
+}) {
   const oauth = allowOAuth && method === "oauth";
   const config = configFor(client, oauth);
   return (
-    <details className="group min-w-0 border border-border">
-      <summary className="cursor-pointer px-3 py-2 font-medium">Connect an agent</summary>
-      <div className="grid min-w-0 gap-3 border-t border-border p-3 text-xs">
-        {allowOAuth && (
-          <label className="flex items-center gap-2">
-            MCP authentication
-            <select
-              value={method}
-              onChange={(e) => setMethod(e.target.value)}
-              className="border border-border bg-background p-1.5"
-              aria-label="MCP authentication"
-            >
-              <option value="token">MCP token</option>
-              <option value="oauth">OAuth with SSO</option>
-            </select>
-          </label>
-        )}
-        {oauth ? (
-          <p>
-            Save the settings and use your desktop client’s sign-in command. Review the permissions
-            in your browser and continue with SSO. Access lasts one hour. Only OIDC admins can
-            approve <code>mcp:write</code> when changes are enabled.
-          </p>
-        ) : (
-          <>
-            <p>
-              Create an expiring <strong>MCP read-only</strong> token in{" "}
-              <Link className="underline" to="/account">
-                Account → API tokens
-              </Link>
-              . Set <code>DNSAUR_API_TOKEN</code> in the client environment. Use HTTPS outside
-              localhost.
-            </p>
-            <p className="text-muted-foreground">
-              Choose <strong>MCP read &amp; write</strong> only for agents that need to make
-              changes. MCP tokens cannot access the REST API.
-            </p>
-          </>
-        )}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <select
+    <div className="grid min-w-0 gap-4">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label htmlFor="mcp-client" className="grid min-w-0 gap-1.5 text-sm font-medium">
+          Client
+          <NativeSelect
+            id="mcp-client"
             aria-label="MCP client"
             value={client}
             onChange={(e) => setClient(e.target.value as Client)}
-            className="border border-border bg-background p-1.5"
           >
-            {Object.keys(clients).map((c) => (
-              <option key={c}>{c}</option>
+            {Object.keys(clients).map((name) => (
+              <NativeSelectOption key={name}>{name}</NativeSelectOption>
             ))}
-          </select>
-          <div className="flex items-center gap-1">
-            <code>{clients[client]}</code>
-            <CopyButton value={config} label="Copy configuration" copiedLabel="Copied!" />
-          </div>
-        </div>
-        <pre className="overflow-x-auto bg-muted p-2">{config}</pre>
+          </NativeSelect>
+        </label>
+        {allowOAuth && (
+          <label htmlFor="mcp-method" className="grid min-w-0 gap-1.5 text-sm font-medium">
+            Authentication
+            <NativeSelect
+              id="mcp-method"
+              aria-label="MCP authentication"
+              value={method}
+              onChange={(e) => setMethod(e.target.value)}
+            >
+              <NativeSelectOption value="token">MCP token</NativeSelectOption>
+              <NativeSelectOption value="oauth">OAuth with SSO</NativeSelectOption>
+            </NativeSelect>
+          </label>
+        )}
       </div>
-    </details>
+      {!oauth && (
+        <div className="grid gap-2 text-sm">
+          <Link
+            className="font-medium text-primary hover:underline"
+            to="/account"
+            target="_blank"
+            rel="noopener"
+          >
+            Create an expiring read-only MCP token in Account.
+          </Link>
+          <p>
+            Set <code className="wrap-anywhere">DNSAUR_API_TOKEN</code> in your client environment.
+            Use HTTPS outside localhost. MCP tokens cannot access the REST API.
+          </p>
+          <p className="text-muted-foreground">
+            Choose MCP read &amp; write only for agents that need to make changes.
+          </p>
+        </div>
+      )}
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 text-sm font-medium">
+          {clients[client]}
+          <CopyValue key={config} value={config} label="Copy configuration" showLabel />
+        </div>
+        <pre className="max-w-full bg-card p-3 text-[13px] wrap-anywhere whitespace-pre-wrap select-all">
+          {config}
+        </pre>
+      </div>
+      {oauth && (
+        <div className="grid min-w-0 gap-2">
+          <h3 className="font-bold">Connect with SSO</h3>
+          <p>
+            Save the configuration, then{" "}
+            {client === "Codex"
+              ? "run the sign-in command in your terminal."
+              : `use the sign-in option in ${client}.`}
+          </p>
+          {client === "Codex" && (
+            <div className="flex items-center justify-between bg-card pl-3">
+              <code className="text-[13px] wrap-anywhere">codex mcp login dnsaur</code>
+              <CopyValue value="codex mcp login dnsaur" label="Copy sign-in command" />
+            </div>
+          )}
+          <p className="text-sm text-muted-foreground">
+            Review the permissions in your browser. Access lasts one hour.
+          </p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Only OIDC administrators can approve write access when changes are enabled.
+          </p>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -135,6 +177,10 @@ export function MCPSettings({ close }: { close: () => void }) {
     queryFn: () => api.get<Config>(settings),
     gcTime: 0,
   });
+  const [tab, setTab] = useState("Permissions");
+  const [review, setReview] = useState(false);
+  const [client, setClient] = useState<Client>("Codex");
+  const [method, setMethod] = useState("token");
   const [changes, setChanges] = useState<Partial<Options>>({});
   const values = { ...data?.values, ...changes };
   const tools =
@@ -149,84 +195,131 @@ export function MCPSettings({ close }: { close: () => void }) {
     await api.put(settings, { values: changes, ...proof });
     toast.success("MCP settings saved");
   }
-  return (
-    <LocalAdminDialog
-      title="MCP server"
-      description="Control which tools agents can use on this node."
-      action={data && Object.keys(changes).length ? "Save MCP settings" : undefined}
-      close={close}
-      submit={save}
-    >
-      {data ? (
-        <>
-          <div className="flex items-center justify-between gap-2 border border-border bg-muted px-3 py-1">
-            <code className="text-xs wrap-anywhere">{endpoint}</code>
-            <CopyButton value={endpoint} label="Copy endpoint" copiedLabel="Copied!" />
+  if (!data)
+    return (
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) close();
+        }}
+      >
+        <DialogContent className={systemDialog}>
+          <DialogTitle>MCP server</DialogTitle>
+          {isError ? (
+            <p role="alert">Couldn’t load MCP settings.</p>
+          ) : (
+            <output>Loading settings…</output>
+          )}
+        </DialogContent>
+      </Dialog>
+    );
+  const dirty = Object.keys(changes).length > 0;
+  if (review && dirty)
+    return (
+      <LocalAdminDialog
+        title="Confirm MCP changes"
+        description="Review the changes to agent access on this server."
+        close={close}
+        back={() => setReview(false)}
+        action="Save MCP settings"
+        submit={save}
+      >
+        <ul className="grid gap-2">
+          {fields
+            .filter(([key]) => key in changes)
+            .map(([key, label, hint]) => (
+              <li key={key}>
+                <span className="font-medium">
+                  {label} · {changes[key] ? "On" : "Off"}
+                </span>
+                {changes[key] && <p className="mt-1 text-muted-foreground">{hint}</p>}
+              </li>
+            ))}
+        </ul>
+      </LocalAdminDialog>
+    );
+  const permissions = (
+    <div className="grid min-w-0">
+      <div className="mb-1 flex items-center justify-between gap-2 bg-card py-2 pr-1 pl-3">
+        <div className="grid min-w-0 gap-1 text-sm font-medium">
+          Server endpoint
+          <code className="text-[13px] font-normal wrap-anywhere select-all">{endpoint}</code>
+        </div>
+        <CopyValue value={endpoint} label="Copy endpoint" />
+      </div>
+      <div className="divide-y">
+        {fields.map(([key, label, hint]) => (
+          <div className="py-2" key={key}>
+            <SettingSwitch
+              title={label}
+              description={hint}
+              checked={!!values[key]}
+              locked={data.locked.includes(key)}
+              change={(checked) =>
+                setChanges((previous) => {
+                  const next = { ...previous, [key]: checked };
+                  if (checked === data.values[key]) delete next[key];
+                  return next;
+                })
+              }
+            />
+            {key === "allow_writes" && data.replica && (
+              <p className="text-sm">Replicas always expose read-only tools.</p>
+            )}
+            {key === "allow_logs" && !data.logging && values.allow_logs && (
+              <p className="text-sm">Log tools are unavailable while query logging is off.</p>
+            )}
+            {key === "allow_oauth" && values.allow_oauth && !data.oidc_ready && (
+              <p className="text-sm">
+                To use OAuth, configure OIDC and open its configured dashboard URL.
+              </p>
+            )}
           </div>
-          <div className="divide-y divide-border border border-border">
-            {fields.map(([key, label, hint]) => {
-              const locked = data.locked.includes(key);
-              return (
-                <label key={key} className="flex items-start gap-2.5 p-3">
-                  <input
-                    type="checkbox"
-                    className="mt-1 accent-primary"
-                    checked={values[key]}
-                    disabled={locked}
-                    aria-label={label}
-                    onChange={(e) => {
-                      const next = { ...changes, [key]: e.target.checked };
-                      if (next[key] === data.values[key]) delete next[key];
-                      setChanges(next);
-                    }}
-                  />
-                  <span className="grid gap-1">
-                    <span className="font-medium">
-                      {label}
-                      {locked && (
-                        <span className="ml-2 text-xs text-muted-foreground">
-                          Deployment managed
-                        </span>
-                      )}
-                    </span>
-                    <span className="text-xs text-muted-foreground">{hint}</span>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-          {data.replica && (
-            <p className="text-xs text-muted-foreground">Replicas always expose read-only tools.</p>
-          )}
-          {!data.logging && values.allow_logs && (
-            <p className="text-xs text-muted-foreground">
-              Log tools are unavailable while query logging is off.
-            </p>
-          )}
-          <details className="border border-border">
-            <summary className="cursor-pointer px-3 py-2 font-medium">
-              Available tools ({tools.length})
-            </summary>
-            <ul className="grid gap-1 border-t border-border p-3 font-mono text-xs sm:grid-cols-2">
-              {tools.map((name) => (
-                <li className="wrap-anywhere" key={name}>
-                  {name}
-                </li>
-              ))}
-            </ul>
-          </details>
-          {values.allow_oauth && !data.oidc_ready && (
-            <p className="text-xs text-muted-foreground">
-              To use OAuth, configure OIDC and open its configured dashboard URL.
-            </p>
-          )}
-          <Connection allowOAuth={!!values.enabled && !!values.allow_oauth && data.oidc_ready} />
-        </>
-      ) : isError ? (
-        <p role="alert">Couldn’t load MCP settings.</p>
-      ) : (
-        <p>Loading…</p>
+        ))}
+      </div>
+      <details className="min-w-0 border-t">
+        <summary className="cursor-pointer py-3 font-medium text-primary">
+          Available tools ({tools.length})
+        </summary>
+        <ul className="grid gap-2 font-mono text-[13px] sm:grid-cols-2">
+          {tools.map((name) => (
+            <li className="wrap-anywhere" key={name}>
+              {name}
+            </li>
+          ))}
+        </ul>
+      </details>
+    </div>
+  );
+  const setup = (
+    <>
+      {!values.enabled && (
+        <p className="mb-4 text-sm">Enable MCP in Permissions before connecting a client.</p>
       )}
-    </LocalAdminDialog>
+      {dirty && (
+        <p className="mb-4 text-sm">Save permission changes before connecting your client.</p>
+      )}
+      <Connection
+        allowOAuth={!!values.enabled && !!values.allow_oauth && data.oidc_ready}
+        client={client}
+        setClient={setClient}
+        method={method}
+        setMethod={setMethod}
+      />
+    </>
+  );
+  return (
+    <SettingsEditor
+      title="MCP server"
+      tab={tab}
+      select={setTab}
+      close={close}
+      dirty={dirty}
+      review={() => setReview(true)}
+      panels={[
+        ["Permissions", permissions],
+        ["Client setup", setup],
+      ]}
+    />
   );
 }

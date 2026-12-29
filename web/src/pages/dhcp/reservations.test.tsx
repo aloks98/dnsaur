@@ -136,7 +136,9 @@ test("Delete asks first, then deletes", async () => {
   await userEvent.click(within(reservationRows()[0]).getByRole("button", { name: /Actions for/ }));
   await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
   await userEvent.click(
-    within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete" }),
+    within(await screen.findByRole("alertdialog")).getByRole("button", {
+      name: "Delete reservation",
+    }),
   );
 
   await waitFor(() => expect(deleted).toEqual(["1"]));

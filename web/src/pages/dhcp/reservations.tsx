@@ -30,7 +30,7 @@ import {
 import { useSharedReadOnly } from "../../hooks/use-sync";
 import { ManagedNotice } from "../../components/managed-notice";
 
-import { ConfirmDeleteDialog } from "../dialogs";
+import { ConfirmDestructiveDialog } from "../dialogs";
 import { canonicalMAC, macSchema } from "../../lib/mac";
 import { requiredText } from "../../lib/schemas";
 
@@ -344,7 +344,8 @@ export function DHCPReservations() {
           }}
         />
       )}
-      <ConfirmDeleteDialog
+      <ConfirmDestructiveDialog
+        confirmLabel="Delete reservation"
         open={deleteTarget !== null}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
         title="Delete this reservation?"

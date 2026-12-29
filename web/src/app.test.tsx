@@ -176,13 +176,13 @@ test("a page that throws is contained by the shell's boundary, and navigating aw
     </Routes>,
   );
 
-  expect(await screen.findByText(/something went wrong/i)).toBeInTheDocument();
+  expect(await screen.findByText(/couldn’t display dashboard/i)).toBeInTheDocument();
   // The chrome outside the boundary is still mounted and still usable...
   await user.click(screen.getByRole("link", { name: "Query Log" }));
 
   // ...and the boundary doesn't pin its fallback over the next route.
   expect(await screen.findByText("Recovered page")).toBeInTheDocument();
-  expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument();
+  expect(screen.queryByText(/couldn’t display dashboard/i)).not.toBeInTheDocument();
 });
 
 test("a crash on an unauthenticated screen is caught, not left as a blank page", async () => {

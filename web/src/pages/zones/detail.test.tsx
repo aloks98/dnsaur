@@ -2667,7 +2667,7 @@ test("a non-numeric id is the not-found screen, and asks the API for nothing", a
 
   renderDetail("/zones/wat");
 
-  expect(await screen.findByText("NXDOMAIN")).toBeInTheDocument();
+  expect(await screen.findByText("Page not found")).toBeInTheDocument();
   await new Promise((resolve) => setTimeout(resolve, 30));
   expect(paths.filter((p) => p.startsWith("/api/v1/zones"))).toHaveLength(0);
 });

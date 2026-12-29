@@ -158,6 +158,6 @@ test("phone navigation keeps Filtering actions local and opens the shared search
   await header.getByRole("link", { name: "Rules" }).click();
   await expect(header.getByRole("button", { name: /Add rule/i })).toBeVisible();
   await header.getByRole("button", { name: "Open navigation" }).click();
-  await page.getByRole("button", { name: "Search pages and actions" }).click();
-  await expect(page.getByPlaceholder("Jump to a page…")).toBeFocused();
+  await page.getByRole("button", { name: "Search pages" }).click();
+  await expect(page.getByPlaceholder("Search pages")).toBeFocused();
 });

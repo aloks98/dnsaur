@@ -47,7 +47,7 @@ test("Pause 5 minutes posts the global scope and the trigger becomes a live coun
     await screen.findByText("Blocking active");
 
     const menu = openMenu();
-    fireEvent.click(within(menu).getByText(/pause 5 minutes/i));
+    fireEvent.click(within(menu).getByText(/^5 minutes$/i));
 
     await waitFor(() => expect(requestBody).toEqual({ group_id: 0, client_id: 0, minutes: 5 }));
     // The status readout is the button: "Blocking active" is replaced in
@@ -92,23 +92,13 @@ test("Resume deletes the pause and the trigger returns to active", async () => {
   expect(successSpy).toHaveBeenCalledWith("Blocking resumed");
 });
 
-test("Resume does nothing while blocking is already active", async () => {
-  let deleteCalled = false;
-  server.use(
-    http.delete("/api/v1/blocking/pause", () => {
-      deleteCalled = true;
-      return new HttpResponse(null, { status: 204 });
-    }),
-  );
-
+test("active blocking shows the scope and three end times without a Resume action", async () => {
   renderWithProviders(<PauseControl />);
   await screen.findByText("Blocking active");
-
-  const menu = openMenu();
-  fireEvent.click(within(menu).getByText(/^resume blocking$/i));
-
-  await new Promise((resolve) => setTimeout(resolve, 30));
-  expect(deleteCalled).toBe(false);
+  const menu = within(openMenu());
+  expect(menu.queryByText("Resume blocking")).not.toBeInTheDocument();
+  expect(menu.getByText("For everyone")).toBeInTheDocument();
+  expect(menu.getAllByText(/^Until /)).toHaveLength(3);
 });
 
 test("a failed pause shows an error toast and doesn't get stuck", async () => {
@@ -123,7 +113,7 @@ test("a failed pause shows an error toast and doesn't get stuck", async () => {
   await screen.findByText("Blocking active");
 
   const menu = openMenu();
-  fireEvent.click(within(menu).getByText(/pause 30 minutes/i));
+  fireEvent.click(within(menu).getByText(/^30 minutes$/i));
 
   await waitFor(() => expect(errorSpy).toHaveBeenCalledWith("Couldn't pause blocking — try again"));
   expect(screen.getByText("Blocking active")).toBeInTheDocument();
@@ -167,7 +157,7 @@ test("a failed poll keeps the last known state instead of claiming it's unavaila
   expect(screen.queryByText("Status unavailable")).not.toBeInTheDocument();
 });
 
-test("a failed poll leaves Resume greyed out while the state it read says there's nothing to resume", async () => {
+test("a failed poll keeps Resume hidden while the state it read says there's nothing to resume", async () => {
   let failing = false;
   server.use(
     http.get("/api/v1/blocking", () =>
@@ -184,10 +174,8 @@ test("a failed poll leaves Resume greyed out while the state it read says there'
   await failPollAndSettle(view.queryClient);
 
   const menu = openMenu();
-  const resume = within(menu)
-    .getByText(/^resume blocking$/i)
-    .closest('[role="menuitem"]');
-  expect(resume).toHaveAttribute("aria-disabled", "true");
+  expect(within(menu).queryByText("Resume blocking")).not.toBeInTheDocument();
+  expect(within(menu).getByText("For everyone")).toBeInTheDocument();
 });
 
 test("a failed GET /blocking says so instead of claiming blocking is active", async () => {

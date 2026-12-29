@@ -251,8 +251,8 @@ test("TOTP enable: start then confirm with a code refetches me and flips the car
   );
   expect(screen.getByText(/setting up/i)).toBeInTheDocument();
 
-  await user.type(screen.getByLabelText("Confirm current password"), "password123");
-  await user.type(screen.getByLabelText(/verification code/i), "123456");
+  await user.type(screen.getByLabelText("Current password"), "password123");
+  await user.type(screen.getByLabelText(/authenticator code/i), "123456");
   await user.click(screen.getByRole("button", { name: /^turn on 2fa$/i }));
 
   await waitFor(() =>
@@ -328,8 +328,8 @@ test("TOTP enable: the shared secret is gone from mutation state once enrollment
   // mutation state, so the assertion below is testing something.
   expect(mutationStateJson(client)).toContain(TOTP_SECRET);
 
-  await user.type(screen.getByLabelText("Confirm current password"), "password123");
-  await user.type(screen.getByLabelText(/verification code/i), "123456");
+  await user.type(screen.getByLabelText("Current password"), "password123");
+  await user.type(screen.getByLabelText(/authenticator code/i), "123456");
   await user.click(screen.getByRole("button", { name: /^turn on 2fa$/i }));
 
   await waitFor(() => expect(mutationStateJson(client)).not.toContain(TOTP_SECRET));
@@ -357,8 +357,8 @@ test("TOTP disable: a valid code disables 2FA, me refetches, and the code doesn'
   await user.click(screen.getByRole("button", { name: /^disable 2fa$/i }));
 
   const dialog = await screen.findByRole("dialog");
-  await user.type(within(dialog).getByLabelText("Confirm current password"), "password123");
-  await user.type(within(dialog).getByLabelText(/verification code/i), "654321");
+  await user.type(within(dialog).getByLabelText("Current password"), "password123");
+  await user.type(within(dialog).getByLabelText(/authenticator code/i), "654321");
   await user.click(within(dialog).getByRole("button", { name: /^disable 2fa$/i }));
 
   await waitFor(() =>
@@ -387,8 +387,8 @@ test("TOTP disable: an invalid code shows an inline error and keeps the dialog o
   await user.click(screen.getByRole("button", { name: /^disable 2fa$/i }));
 
   const dialog = await screen.findByRole("dialog");
-  await user.type(within(dialog).getByLabelText("Confirm current password"), "password123");
-  await user.type(within(dialog).getByLabelText(/verification code/i), "000000");
+  await user.type(within(dialog).getByLabelText("Current password"), "password123");
+  await user.type(within(dialog).getByLabelText(/authenticator code/i), "000000");
   await user.click(within(dialog).getByRole("button", { name: /^disable 2fa$/i }));
 
   expect(await within(dialog).findByText(/invalid code/i)).toBeInTheDocument();
@@ -727,7 +727,7 @@ test("revoking a token DELETEs it and the row disappears", async () => {
   // plain Dialog — distinct from the create/enable/disable dialogs below.
   const dialog = await screen.findByRole("alertdialog");
   expect(within(dialog).getByText(/revoke this token/i)).toBeInTheDocument();
-  await user.click(within(dialog).getByRole("button", { name: /^revoke$/i }));
+  await user.click(within(dialog).getByRole("button", { name: "Revoke token" }));
 
   await waitFor(() => expect(deletedId).toBe(3));
   await waitFor(() => expect(screen.queryByText("CI script")).not.toBeInTheDocument());

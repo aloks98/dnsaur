@@ -15,7 +15,10 @@ export interface StatusFact {
   tone: "amber" | "red";
   /** The whole fact, in the server's own words wherever they are its own. */
   text: string;
-  /** A muted second line — the listener's error under a failed bind. */
+  /** Short visible title and impact for facts with a longer spoken message. */
+  title?: string;
+  explanation?: string;
+  /** The original diagnostic, if the server returned one. */
   sub?: string;
   /** Where it is fixed: a Settings band anchor, or the DHCP section. */
   target: string;
@@ -46,6 +49,11 @@ export function statusFacts(status: ResolverStatus | undefined, now = Date.now()
     // `upstreams` value — which asked for DoT or DoH — would not parse.
     facts.push({
       id: "encryption",
+      title: "Upstream encryption is off",
+      explanation: status.reason
+        ? "DNS queries are going out unencrypted."
+        : "The upstream address is invalid. DNS queries are going out unencrypted.",
+      sub: status.reason,
       tone: "red",
       text: `Encryption is off — upstreams could not be parsed, ${status.reason || "falling back to plaintext resolvers"}`,
       target: SETTINGS_UPSTREAMS,
@@ -57,6 +65,8 @@ export function statusFacts(status: ResolverStatus | undefined, now = Date.now()
   if (servingState(status.serving.dot) === "failed") {
     facts.push({
       id: "dot",
+      title: "DNS over TLS is offline",
+      explanation: "The listener could not start.",
       tone: "amber",
       text: "DNS-over-TLS is enabled but not listening",
       sub: status.serving.dot.error,
@@ -67,6 +77,8 @@ export function statusFacts(status: ResolverStatus | undefined, now = Date.now()
   if (servingState(status.serving.doh) === "failed") {
     facts.push({
       id: "doh",
+      title: "DNS over HTTPS is offline",
+      explanation: "The listener could not start.",
       tone: "amber",
       text: "DNS-over-HTTPS is enabled but not listening",
       sub: status.serving.doh.error,

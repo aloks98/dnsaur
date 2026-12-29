@@ -6,9 +6,9 @@ import { NotFound } from "./not-found";
 test("names the failure in a heading, not with the decorative numeral", () => {
   renderWithProviders(<NotFound />);
 
-  // The big "404" is texture.
+  // The number is secondary to the message.
   expect(screen.getByText("404")).toHaveAttribute("aria-hidden", "true");
-  expect(screen.getByRole("heading", { name: "NXDOMAIN" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Page not found" })).toBeInTheDocument();
 });
 
 test("offers a way back rather than stranding the user", () => {

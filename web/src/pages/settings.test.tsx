@@ -673,10 +673,12 @@ test("leaving with unsaved changes asks first, and Stay keeps them", async () =>
 
   await user.click(screen.getByRole("link", { name: "Zones" }));
 
-  expect(await screen.findByText("Leave without saving?")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: /^stay$/i }));
+  expect(await screen.findByText("Discard unsaved changes?")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Keep editing" }));
 
-  await waitFor(() => expect(screen.queryByText("Leave without saving?")).not.toBeInTheDocument());
+  await waitFor(() =>
+    expect(screen.queryByText("Discard unsaved changes?")).not.toBeInTheDocument(),
+  );
   expect(screen.queryByText("the zones page")).not.toBeInTheDocument();
   expect(screen.getByLabelText(/^blocked response ttl/i)).toHaveValue("45");
 });
@@ -694,8 +696,8 @@ test("Leave goes on to the page that was asked for", async () => {
   await user.type(ttl, "45");
 
   await user.click(screen.getByRole("link", { name: "Zones" }));
-  await screen.findByText("Leave without saving?");
-  await user.click(screen.getByRole("button", { name: /^leave$/i }));
+  await screen.findByText("Discard unsaved changes?");
+  await user.click(screen.getByRole("button", { name: "Discard and leave" }));
 
   expect(await screen.findByText("the zones page")).toBeInTheDocument();
 });
@@ -710,7 +712,7 @@ test("a form with nothing unsaved navigates without asking", async () => {
   await user.click(screen.getByRole("link", { name: "Zones" }));
 
   expect(await screen.findByText("the zones page")).toBeInTheDocument();
-  expect(screen.queryByText("Leave without saving?")).not.toBeInTheDocument();
+  expect(screen.queryByText("Discard unsaved changes?")).not.toBeInTheDocument();
 });
 
 test("a cert path that saves and a key path that is rejected keeps only the key dirty", async () => {
@@ -806,6 +808,7 @@ test("Back up now writes a backup and says where it went", async () => {
   expect(
     await screen.findByText("/var/lib/dnsaur/backups/dnsaur-20260911T140822Z.db"),
   ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Copy backup path" })).toBeVisible();
   expect(screen.getByText(/2\.3 MB/)).toBeInTheDocument();
   expect(posted).toBe(1);
   // It is an action, not a field: nothing about it belongs to the form's
@@ -1079,18 +1082,59 @@ test("OIDC settings lock env values and preserve the stored secret on save", asy
   renderWithProviders(<SettingsPage />);
   await user.click(await screen.findByRole("button", { name: "Single sign-on" }));
   expect(await screen.findByDisplayValue("https://id.example")).toBeDisabled();
-  expect(screen.getByText("Environment override")).toBeVisible();
+  expect(screen.getByText("Set by environment")).toBeVisible();
   expect(screen.getByText("https://dns.example/api/v1/auth/oidc/callback")).toBeInTheDocument();
   expect(screen.getByLabelText("Client secret")).toHaveValue("");
+  await user.click(screen.getByRole("tab", { name: "Access rules" }));
   await user.type(screen.getByLabelText("Allowed subjects"), "-two");
+  await user.click(screen.getByRole("button", { name: "Review changes" }));
+  expect(screen.getByText("one-two")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Back" }));
+  expect(screen.getByLabelText("Allowed subjects")).toHaveValue("one-two");
+  await user.click(screen.getByRole("button", { name: "Review changes" }));
   await user.type(screen.getByLabelText("Current local password"), "example");
-  await user.click(screen.getByRole("button", { name: "Save OIDC" }));
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() =>
     expect(saved).toHaveBeenCalledWith({
       current_password: "example",
       values: { allowed_subjects: "one-two" },
     }),
   );
+});
+
+test("sign-in review returns to the missing provider field and keeps a new secret out of the summary", async () => {
+  const user = userEvent.setup();
+  mockSettings(fullSettings());
+  server.use(
+    http.get("/api/v1/settings/oidc", () =>
+      HttpResponse.json({
+        values: {
+          enabled: "true",
+          issuer: "https://id.example",
+          dashboard_url: "https://dns.example",
+          client_id: "web",
+          admin_groups: "operators",
+        },
+        locked: [],
+        has_secret: true,
+        has_local_admin: true,
+      }),
+    ),
+  );
+  renderWithProviders(<SettingsPage />);
+  await user.click(await screen.findByRole("button", { name: "Single sign-on" }));
+  await user.type(await screen.findByLabelText("Issuer URL"), ".org");
+  await user.click(screen.getByRole("tab", { name: "Access rules" }));
+  await user.click(screen.getByRole("button", { name: "Review changes" }));
+  expect(await screen.findByLabelText("Client secret")).toHaveFocus();
+  await user.type(screen.getByLabelText("Client secret"), "new-example-value");
+  await user.click(screen.getByRole("button", { name: "Review changes" }));
+  const confirmation = await screen.findByRole("dialog", {
+    name: "Confirm single sign-on changes",
+  });
+  expect(confirmation).toHaveTextContent("Only administrators can sign in");
+  expect(confirmation).not.toHaveTextContent("new-example-value");
+  expect(confirmation).toHaveTextContent("Updated");
 });
 
 test("an OIDC admin can create a local fallback and configure role rules without a local password", async () => {
@@ -1129,14 +1173,12 @@ test("an OIDC admin can create a local fallback and configure role rules without
   );
   renderWithProviders(<SettingsPage />);
   await user.click(await screen.findByRole("button", { name: "Single sign-on" }));
+  await user.click(await screen.findByRole("tab", { name: "Access rules" }));
   expect(await screen.findByLabelText("Allowed groups")).toBeDisabled();
   expect(screen.getByLabelText("Admin groups")).toHaveValue("operators");
-  expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute(
-    "href",
-    "/api/v1/auth/oidc/start?reauth=1",
-  );
   expect(screen.getByLabelText("Admin emails")).toBeEnabled();
   expect(screen.queryByLabelText("Current local password")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("tab", { name: "Provider" }));
   await user.click(screen.getByRole("button", { name: "Create local administrator" }));
   expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute(
     "href",
@@ -1144,7 +1186,7 @@ test("an OIDC admin can create a local fallback and configure role rules without
   );
   await user.type(screen.getByLabelText("Local username"), "rescue");
   await user.type(screen.getByLabelText("Local password"), "password123");
-  await user.click(screen.getByRole("button", { name: "Create local administrator" }));
+  await user.click(screen.getByRole("button", { name: "Create administrator" }));
   await waitFor(() =>
     expect(saved).toHaveBeenCalledWith({ username: "rescue", password: "password123" }),
   );
@@ -1230,20 +1272,23 @@ test("MCP settings respect deployment overrides and confirm local changes with b
   renderWithProviders(<SettingsPage />);
   await user.click(await screen.findByRole("button", { name: "MCP server" }));
   const dialog = within(await screen.findByRole("dialog"));
-  expect(await dialog.findByLabelText("Enable MCP")).toBeDisabled();
+  expect(await dialog.findByLabelText("Enable MCP")).toHaveAttribute("aria-disabled", "true");
   expect(dialog.getByText("Available tools (1)")).toBeInTheDocument();
   await user.click(dialog.getByLabelText("Allow query logs and analytics"));
   await user.click(dialog.getByText("Available tools (2)"));
   expect(dialog.getByText("get_recent_queries")).toBeVisible();
   expect(dialog.queryByText("create_record")).not.toBeInTheDocument();
-  await user.click(dialog.getByText("Connect an agent"));
+  await user.click(dialog.getByRole("tab", { name: "Client setup" }));
   expect(dialog.getByRole("link", { name: /account/i })).toHaveAttribute("href", "/account");
   expect(dialog.getByText(/bearer_token_env_var/)).toBeVisible();
   await user.selectOptions(dialog.getByLabelText("MCP client"), "Claude Code");
   expect(dialog.getByText(/Bearer \$\{DNSAUR_API_TOKEN\}/)).toBeVisible();
   await user.selectOptions(dialog.getByLabelText("MCP client"), "Cursor");
   expect(dialog.getByText(/Bearer \$\{env:DNSAUR_API_TOKEN\}/)).toBeVisible();
+  await user.click(dialog.getByRole("tab", { name: "Permissions" }));
   await user.click(dialog.getByLabelText("Allow OAuth sign-in"));
+  await user.click(dialog.getByRole("tab", { name: "Client setup" }));
+  expect(dialog.getByLabelText("MCP client")).toHaveValue("Cursor");
   await user.selectOptions(dialog.getByLabelText("MCP authentication"), "OAuth with SSO");
   expect(dialog.getByText(/one hour/i)).toBeVisible();
   for (const client of ["Cursor", "Claude Code", "Codex"]) {
@@ -1254,9 +1299,11 @@ test("MCP settings respect deployment overrides and confirm local changes with b
   }
   await user.selectOptions(dialog.getByLabelText("MCP authentication"), "MCP token");
   expect(dialog.getByText(/bearer_token_env_var/)).toBeVisible();
-  await user.type(dialog.getByLabelText("Current password"), "password123");
-  await user.type(dialog.getByLabelText("Authenticator code"), "123456");
-  await user.click(dialog.getByRole("button", { name: "Save MCP settings" }));
+  await user.click(dialog.getByRole("button", { name: "Review changes" }));
+  const proof = within(await screen.findByRole("dialog", { name: "Confirm MCP changes" }));
+  await user.type(proof.getByLabelText("Current password"), "password123");
+  await user.type(proof.getByLabelText("Authenticator code"), "123456");
+  await user.click(proof.getByRole("button", { name: "Save MCP settings" }));
   await waitFor(() =>
     expect(save).toHaveBeenCalledWith({
       values: { allow_logs: true, allow_oauth: true },

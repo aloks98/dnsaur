@@ -270,7 +270,7 @@ test("Delete of a class pools name says where, and refuses", async () => {
       "In use by 3 pools in Office and IoT. Remove it from those pools first.",
     ),
   ).toBeInTheDocument();
-  expect(within(dialog).getByRole("button", { name: "Delete" })).toBeDisabled();
+  expect(within(dialog).getByRole("button", { name: "Delete class" })).toBeDisabled();
 });
 
 test("Delete of an unused class confirms, and the server's 409 is the backstop", async () => {
@@ -292,13 +292,13 @@ test("Delete of an unused class confirms, and the server's 409 is the backstop",
   await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
   const dialog = await screen.findByRole("alertdialog");
   expect(within(dialog).getByText("Delete this class?")).toBeInTheDocument();
-  await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Delete class" }));
 
   await waitFor(() => expect(calls).toBe(1));
   expect(
     await within(dialog).findByText('class "iot" is in use by 2 pools (Office, IoT)'),
   ).toBeInTheDocument();
-  expect(within(dialog).getByRole("button", { name: "Delete" })).toBeDisabled();
+  expect(within(dialog).getByRole("button", { name: "Delete class" })).toBeDisabled();
 });
 
 test("a replica states whose configuration this is and offers no write", async () => {

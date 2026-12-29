@@ -20,7 +20,7 @@ function Harness({ open }: { open: boolean }) {
 test("opening the palette lists every page, grouped by nav section", async () => {
   renderWithProviders(<Harness open />);
 
-  expect(await screen.findByPlaceholderText(/jump to a page/i)).toBeInTheDocument();
+  expect(await screen.findByPlaceholderText(/search pages/i)).toBeInTheDocument();
   // Every *leaf* page, including the three Filtering panels that are now
   // routes of their own rather than one "Filtering" entry with local tabs.
   for (const label of [
@@ -49,7 +49,7 @@ test("opening the palette lists every page, grouped by nav section", async () =>
 test("filtering narrows the list and falls back to the empty state", async () => {
   renderWithProviders(<Harness open />);
 
-  const input = await screen.findByPlaceholderText(/jump to a page/i);
+  const input = await screen.findByPlaceholderText(/search pages/i);
   await userEvent.type(input, "quer");
   await waitFor(() =>
     expect(screen.getByRole("option", { name: "Query Log" })).toBeInTheDocument(),
@@ -59,6 +59,10 @@ test("filtering narrows the list and falls back to the empty state", async () =>
   await userEvent.clear(input);
   await userEvent.type(input, "zzzz");
   expect(await screen.findByText(/no matching pages/i)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(input).toHaveValue("");
+  expect(input).toHaveFocus();
+  expect(await screen.findByRole("option", { name: "Settings" })).toBeInTheDocument();
 });
 
 test("selecting a page navigates to it", async () => {

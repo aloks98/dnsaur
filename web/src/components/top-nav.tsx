@@ -12,6 +12,9 @@ import {
   Pause,
   Play,
   RefreshCw,
+  TriangleAlert,
+  CircleAlert,
+  ArrowRight,
   LogOut,
 } from "lucide-react";
 import { useOutletContext, Link, NavLink, useLocation, useSearchParams } from "react-router";
@@ -27,7 +30,6 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  Kbd,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -94,18 +96,16 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
   const editor =
     (pathname === DHCP_BASE || pathname === DHCP_CLASSES_PATH) &&
     new URLSearchParams(search).has("edit");
-  const pageHeader = zones || system || dhcp || filtering;
-  const compact = monitor || pageHeader;
   const phone = useMediaQuery(PHONE);
-  if (compact && phone) {
+  if (phone) {
     // Outside Monitor, each page supplies its own phone title and actions.
     const warnings = (
       <div className="flex shrink-0 flex-wrap justify-center empty:hidden [&>*]:min-h-11">
         <PauseControl variant="warning" />
-        <StatusCell compact warningsOnly />
+        <StatusCell warningsOnly />
       </div>
     );
-    if (pageHeader) return warnings;
+    if (!monitor) return warnings;
     return (
       <header data-slot="top-nav" className="shrink-0 bg-background">
         <div className="flex h-16 items-center gap-1 px-1">
@@ -125,33 +125,10 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
       className="sticky top-0 z-20 shrink-0 bg-background text-foreground"
     >
       {/* ---- Row 1: identity, groups, global readouts ------------------- */}
-      <div
-        className={
-          compact
-            ? "flex h-14 items-stretch border-b px-3 lg:px-6"
-            : "grid grid-cols-[auto_minmax(0,1fr)] items-stretch border-b border-border sm:flex sm:h-11"
-        }
-      >
-        <div
-          className={
-            compact
-              ? "mr-3 flex items-center gap-2 lg:mr-6"
-              : cn(CELL, "gap-2 border-r border-r-border")
-          }
-        >
-          <DnsaurLogo size={compact ? 28 : 22} />
-          {/* Below `sm` the tile carries the identity on its own and the
-              wordmark's ~55px go to the nav strip instead — `sr-only`, not
-              `hidden`, so it stays in the accessible name and the DOM. */}
-          <span
-            className={
-              compact
-                ? "text-xl font-bold tracking-tight max-md:hidden"
-                : "font-heading text-sm font-bold tracking-tight normal-case max-sm:sr-only"
-            }
-          >
-            dnsaur
-          </span>
+      <div className="flex h-14 items-stretch border-b px-3 lg:px-6">
+        <div className="mr-3 flex items-center gap-2 lg:mr-6">
+          <DnsaurLogo size={28} />
+          <span className="text-xl font-bold tracking-tight max-md:hidden">dnsaur</span>
         </div>
 
         <nav
@@ -159,43 +136,26 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
           className="dnsaur-scroll-x flex min-w-0 flex-1 items-stretch max-sm:order-last max-sm:col-span-2 max-sm:h-10 max-sm:border-t max-sm:border-border"
         >
           {groups.map((group) => (
-            <NavGroupMenu
-              compact={compact}
-              key={group.id}
-              group={group}
-              active={group.id === activeGroup?.id}
-            />
+            <NavGroupMenu key={group.id} group={group} active={group.id === activeGroup?.id} />
           ))}
         </nav>
 
-        <div className="dnsaur-scroll-x ml-auto flex min-w-0 items-stretch max-sm:h-11 max-sm:[&>*]:px-2 sm:max-w-[calc(100%-15rem)]">
+        <div className="dnsaur-scroll-x ml-auto flex min-w-0 max-w-[calc(100%-15rem)] items-stretch">
           <button
             type="button"
             onClick={onOpenCommandPalette}
-            aria-label={compact ? "Search " + paletteShortcut() : undefined}
-            className={
-              compact
-                ? "my-auto flex h-[34px] shrink-0 items-center gap-2 px-3 text-sm text-muted-foreground hover:text-foreground lg:w-[194px] lg:border lg:bg-white dark:lg:bg-card"
-                : cn(CELL, "gap-2 border-l border-l-border", CELL_QUIET)
-            }
+            aria-label={"Search " + paletteShortcut()}
+            className="my-auto flex h-[34px] shrink-0 items-center gap-2 px-3 text-sm text-muted-foreground hover:text-foreground lg:w-[194px] lg:border lg:bg-white dark:lg:bg-card"
           >
-            {compact ? (
-              <>
-                <Search size={16} />
-                <span className="max-lg:sr-only">Search</span>
-                <kbd className="ml-auto text-xs max-lg:hidden">{paletteShortcut()}</kbd>
-              </>
-            ) : (
-              <>
-                <span className="max-lg:sr-only">search</span> <Kbd>{paletteShortcut()}</Kbd>
-              </>
-            )}
+            <Search size={16} />
+            <span className="max-lg:sr-only">Search</span>
+            <kbd className="ml-auto text-xs max-lg:hidden">{paletteShortcut()}</kbd>
           </button>
           {/* Global blocking (group 0). */}
-          <PauseControl variant={compact ? "monitor" : "chrome"} />
+          <PauseControl variant="monitor" />
           {/* Resolver liveness sits next to blocking rather than in row 2: they are
               the shell's two "is this thing working" readouts and read as a pair. */}
-          <StatusCell compact={compact} />
+          <StatusCell />
           <RoleChip />
         </div>
       </div>
@@ -388,8 +348,24 @@ function WindowCells({ phone = false }: { phone?: boolean }) {
   );
 }
 
+/** Basic navigation when the route has no usable page header. */
+export function PhoneBrandHeader({ onOpenCommandPalette }: Partial<TopNavProps>) {
+  const phone = useMediaQuery(PHONE);
+  if (!phone) return null;
+  return (
+    <header className="flex h-16 shrink-0 items-center gap-2.5 border-b px-4.5">
+      <DnsaurLogo size={28} />
+      <span className="text-xl font-bold tracking-tight">dnsaur</span>
+      <PhoneMenu labelled onOpenCommandPalette={onOpenCommandPalette} />
+    </header>
+  );
+}
+
 /** The phone page owns the title and its primary action. */
-export function PhoneMenu({ onOpenCommandPalette }: Partial<TopNavProps>) {
+export function PhoneMenu({
+  onOpenCommandPalette,
+  labelled,
+}: Partial<TopNavProps> & { labelled?: boolean }) {
   const groups = navGroups(useDHCPEnabled());
   const openFromOutlet = useOutletContext<() => void>();
   const [open, setOpen] = useState(false);
@@ -401,9 +377,13 @@ export function PhoneMenu({ onOpenCommandPalette }: Partial<TopNavProps>) {
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger
         aria-label="Open navigation"
-        className="grid size-11 place-items-center text-primary"
+        className={cn(
+          "flex h-11 items-center justify-center gap-2 text-primary",
+          labelled ? "ml-auto px-2" : "w-11",
+        )}
       >
         <Menu size={21} />
+        {labelled && "Menu"}
       </SheetTrigger>
       <SheetContent
         side="left"
@@ -429,7 +409,7 @@ export function PhoneMenu({ onOpenCommandPalette }: Partial<TopNavProps>) {
             }}
           >
             <Search size={16} />
-            Search pages and actions
+            Search pages
           </button>
           {groups.map((group) => {
             const links = group.items.map(({ to, label, end, icon: Icon }) => (
@@ -482,7 +462,7 @@ export function PhoneMenu({ onOpenCommandPalette }: Partial<TopNavProps>) {
         <div className="flex flex-col items-start border-y p-4">
           <p className="mb-2 text-sm text-muted-foreground">Server</p>
           <PauseControl variant="monitor" />
-          <StatusCell compact />
+          <StatusCell />
           <RoleChip />
         </div>
         <div className="p-4">
@@ -519,15 +499,7 @@ export function PhoneMenu({ onOpenCommandPalette }: Partial<TopNavProps>) {
 }
 const COMPACT_TAB =
   "flex shrink-0 items-center border-b-2 border-b-transparent px-1.5 text-[15px] md:px-2 font-medium lg:px-4";
-function NavGroupMenu({
-  group,
-  active,
-  compact,
-}: {
-  group: NavGroup;
-  active: boolean;
-  compact: boolean;
-}) {
+function NavGroupMenu({ group, active }: { group: NavGroup; active: boolean }) {
   const { pathname } = useLocation();
   const isSystem = group.id === "system";
 
@@ -540,13 +512,7 @@ function NavGroupMenu({
           where the menu is the only way to reach the actions. */}
       <DropdownMenuTrigger
         data-active={active}
-        className={cn(
-          compact
-            ? COMPACT_TAB
-            : cn(CELL, "border-r border-r-border max-sm:flex-1 max-sm:justify-center max-sm:px-2"),
-          CELL_QUIET,
-          active && CELL_ACTIVE,
-        )}
+        className={cn(COMPACT_TAB, CELL_QUIET, active && CELL_ACTIVE)}
       >
         {group.label}
       </DropdownMenuTrigger>
@@ -635,13 +601,7 @@ function LogOutItem() {
 }
 
 /** Group active server warnings behind a single status indicator. */
-function StatusCell({
-  compact = false,
-  warningsOnly = false,
-}: {
-  compact?: boolean;
-  warningsOnly?: boolean;
-}) {
+function StatusCell({ warningsOnly = false }: { warningsOnly?: boolean }) {
   const health = useHealth();
   const { facts, markSeen } = useStatusFacts();
   const [open, setOpen] = useState(false);
@@ -656,27 +616,23 @@ function StatusCell({
   if (facts.length === 0) {
     // Close the panel when its last warning clears.
     if (open) onOpenChange(false);
-    return warningsOnly && !health.isError ? null : <ResolverReadout compact={compact} />;
+    return warningsOnly && !health.isError ? null : <ResolverReadout />;
   }
 
-  const issues = `${facts.length} ${facts.length === 1 ? "issue" : "issues"}`;
+  const issues = `${facts.length} ${phone ? "DNS " : ""}${facts.length === 1 ? "issue" : "issues"}`;
   const down = health.isError;
-  const tone = down || facts.some((fact) => fact.tone === "red") ? TONE.red : TONE.amber;
-
-  // Same button either way — only what it opens changes with the width.
-  // `children` as a prop because both triggers render the element for us.
+  const critical = down || facts.some((fact) => fact.tone === "red");
   const cell = {
-    // Uppercased by CSS like every other cell, so the accessible name stays
-    // "3 issues" rather than being spelled out letter by letter.
     "aria-label": down ? `DNS down, ${issues}` : issues,
-    className: cn(CELL, "gap-2 border-l border-l-border font-medium tracking-wider", tone.cell),
+    className: cn(
+      "flex shrink-0 items-center justify-center gap-2 px-3 text-sm font-medium hover:bg-accent max-sm:min-h-11",
+      critical ? "text-destructive-foreground" : "text-warning-foreground",
+    ),
     children: (
       <>
-        <span aria-hidden className={cn("size-[7px] shrink-0", tone.dot)} />
+        <TriangleAlert size={17} aria-hidden />
         {down ? "DNS down" : issues}
-        <span aria-hidden className="opacity-70">
-          ▾
-        </span>
+        {phone && <ChevronDown size={15} aria-hidden />}
       </>
     ),
   };
@@ -687,11 +643,9 @@ function StatusCell({
         <SheetTrigger {...cell} />
         <SheetContent
           side="bottom"
-          // The panel's own header carries the ESC hint at the right, which
-          // is exactly where rnui floats its close button.
           showCloseButton={false}
           aria-labelledby={PANEL_TITLE_ID}
-          className="max-h-[80svh] gap-0 overflow-y-auto rounded-none p-0"
+          className="dns-issues max-h-[85dvh] gap-0 overflow-y-auto rounded-none bg-background p-0"
         >
           <StatusPanel facts={facts} onNavigate={() => onOpenChange(false)} />
         </SheetContent>
@@ -710,7 +664,7 @@ function StatusCell({
         sideOffset={0}
         aria-labelledby={PANEL_TITLE_ID}
         className={cn(
-          "w-[460px] max-w-[calc(100vw-0.5rem)] gap-0 rounded-none border border-border p-0",
+          "w-[448px] max-w-[calc(100vw-0.5rem)] gap-0 rounded-none border border-border p-0",
           "max-h-[70vh] overflow-y-auto shadow-[0_14px_40px_rgba(0,0,0,0.18)] ring-0",
         )}
       >
@@ -722,87 +676,61 @@ function StatusCell({
 
 const PANEL_TITLE_ID = "status-panel-title";
 
-/** The panel: a header that counts what is open, then one row per fact. */
 function StatusPanel({ facts, onNavigate }: { facts: PanelFact[]; onNavigate: () => void }) {
-  const red = facts.filter((fact) => fact.tone === "red").length;
-
   return (
     <>
-      <div className="flex items-center gap-2.5 border-b border-border px-3.5 py-2.5">
-        <span
-          id={PANEL_TITLE_ID}
-          className="font-mono text-[9.5px] leading-none font-semibold tracking-[0.14em] text-muted-foreground uppercase"
+      <div className="sticky top-0 z-10 flex min-h-16 items-center justify-between border-b bg-background pl-4.5 pr-2 sm:pl-5">
+        <h2 id={PANEL_TITLE_ID} className="text-xl font-bold tracking-tight">
+          DNS issues
+        </h2>
+        <button
+          aria-label="Close DNS issues"
+          className="grid size-11 place-items-center text-primary hover:bg-accent"
+          onClick={onNavigate}
         >
-          Status
-        </span>
-        <span className="font-mono text-[11px] leading-none text-muted-foreground">
-          {facts.length} open{red > 0 && ` · ${red} red`}
-        </span>
-        <span className="ml-auto font-mono text-[9.5px] leading-none tracking-[0.1em] text-muted-foreground">
-          ESC
-        </span>
+          <X size={18} />
+        </button>
       </div>
-      {facts.map((fact) => {
-        const tone = TONE[fact.tone];
-        return (
-          <Link
-            key={fact.id}
-            to={fact.target}
-            onClick={onNavigate}
-            className={cn(
-              "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1",
-              "border-b border-border-muted py-2.5 pr-3.5 pl-[17px] no-underline",
-              tone.row,
+      {facts.map((fact) => (
+        <Link
+          key={fact.id}
+          to={fact.target}
+          onClick={onNavigate}
+          className="block min-w-0 border-b px-4.5 pt-4 pb-1 text-sm wrap-anywhere last:border-0 hover:bg-accent/50 focus-visible:-outline-offset-2 sm:px-5"
+        >
+          <span className="flex items-start gap-2 text-base font-bold">
+            {fact.tone === "red" ? (
+              <CircleAlert
+                size={18}
+                aria-label="Critical"
+                className="mt-0.5 shrink-0 text-destructive"
+              />
+            ) : (
+              <TriangleAlert
+                size={18}
+                aria-label="Warning"
+                className="mt-0.5 shrink-0 text-warning-foreground"
+              />
             )}
-          >
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="font-mono text-[12.5px] leading-[1.35] break-words">
-                {fact.text}
-              </span>
-              {fact.isNew && (
-                <span
-                  className={cn(
-                    "shrink-0 border px-1 py-0.5 font-mono text-[9px] leading-none font-semibold",
-                    "tracking-[0.12em]",
-                    tone.tag,
-                  )}
-                >
-                  NEW
-                </span>
-              )}
-            </span>
-            <span className="pt-0.5 font-mono text-[9.5px] leading-[1.35] tracking-[0.1em] whitespace-nowrap text-muted-foreground uppercase">
-              {FACT_TARGETS[fact.target]} <span aria-hidden>→</span>
-            </span>
-            {/* The listener's error, under the fact it belongs to rather
-                than appended to it: the fact is one sentence an operator
-                recognises, and the bind error is three lines of Go. */}
-            {fact.sub !== undefined && fact.sub !== "" && (
-              <span className="col-span-full font-mono text-[11.5px] leading-[1.35] break-words text-muted-foreground">
-                {fact.sub}
-              </span>
+            {fact.title ?? fact.text}
+            {fact.isNew && (
+              <span className="ml-auto text-xs leading-6 font-medium text-primary">New</span>
             )}
-          </Link>
-        );
-      })}
+          </span>
+          {fact.explanation && <span className="mt-1.5 block">{fact.explanation}</span>}
+          {fact.sub && (
+            <code className="mt-1.5 block text-[13px] text-muted-foreground select-text">
+              {fact.sub}
+            </code>
+          )}
+          <span className="flex min-h-11 items-center gap-2 font-medium text-primary">
+            {FACT_TARGETS[fact.target]} <ArrowRight size={15} aria-hidden />
+          </span>
+        </Link>
+      ))}
     </>
   );
 }
-
-const TONE = {
-  amber: {
-    cell: "border-b-warning bg-warning/7 text-warning-foreground dark:bg-warning/9",
-    row: "bg-warning/7 text-warning-foreground shadow-[inset_3px_0_0_var(--warning)] dark:bg-warning/9",
-    dot: "bg-warning",
-    tag: "border-warning",
-  },
-  red: {
-    cell: "border-b-destructive bg-destructive/5 text-destructive-foreground dark:bg-destructive/7",
-    row: "bg-destructive/5 text-destructive-foreground shadow-[inset_3px_0_0_var(--destructive)] dark:bg-destructive/7",
-    dot: "bg-destructive",
-    tag: "border-destructive",
-  },
-} as const;
 
 type PanelFact = StatusFact & { isNew: boolean };
 
@@ -858,7 +786,7 @@ function reorder(
 }
 
 /** Is the *resolver* answering (GET /health)? */
-function ResolverReadout({ compact = false }: { compact?: boolean }) {
+function ResolverReadout() {
   const health = useHealth();
   const label = health.isPending ? "Checking DNS…" : health.isError ? "DNS down" : "DNS OK";
 
@@ -870,9 +798,7 @@ function ResolverReadout({ compact = false }: { compact?: boolean }) {
       // and no second fact in a label the eye skims for one word.
       title={health.data ? `dnsaur ${health.data.version}` : undefined}
       className={cn(
-        compact
-          ? "flex shrink-0 items-center gap-2 px-3 text-sm font-medium max-sm:min-h-11 max-sm:text-base"
-          : cn(CELL, "gap-2 border-l border-l-border text-xs font-medium tracking-wider"),
+        "flex shrink-0 items-center gap-2 px-3 text-sm font-medium max-sm:min-h-11 max-sm:text-base",
         health.isError
           ? "text-destructive"
           : health.isPending
@@ -885,7 +811,7 @@ function ResolverReadout({ compact = false }: { compact?: boolean }) {
         aria-hidden
         className={cn(
           "size-[7px] shrink-0",
-          compact && health.data && !health.isError ? "bg-success" : "bg-current",
+          health.data && !health.isError ? "bg-success" : "bg-current",
         )}
       />
       <span className="sr-only">Resolver: </span>

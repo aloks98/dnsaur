@@ -57,6 +57,8 @@
 .system-dialog [data-slot="dialog-close"].absolute {
   @apply top-3 right-2 size-11;
 }
+[data-slot="alert-dialog-overlay"]:has(~ .confirm-action),
+[data-slot="sheet-overlay"]:has(~ .dns-issues),
 [data-slot="dialog-overlay"]:has(~ .system-dialog) {
   @apply bg-foreground/60 backdrop-blur-none dark:bg-black/70;
 }
@@ -65,4 +67,25 @@
 .dhcp-form [data-slot="switch"][data-unchecked],
 .dhcp-scope [data-slot="switch"][data-unchecked] {
   @apply bg-muted-foreground;
+}
+
+.page-search [cmdk-group-heading] {
+  @apply sr-only;
+}
+.page-search [data-slot="command-input-wrapper"] {
+  @apply min-w-0 flex-1 p-0;
+}
+.page-search [data-slot="input-group"] {
+  min-height: 44px;
+  @apply border-none bg-transparent shadow-none ring-0! sm:min-h-14;
+}
+.page-search [data-slot="input-group-addon"] {
+  @apply pl-0! text-primary;
+}
+
+.page-search [cmdk-group]:not([hidden]) ~ [cmdk-group] {
+  @apply border-t;
+}
+.system-dialog [data-slot="dialog-close"]:not(.absolute) {
+  @apply min-h-11;
 }

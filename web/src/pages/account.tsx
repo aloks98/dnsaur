@@ -1,3 +1,4 @@
+import { AuthenticatorCode } from "../components/authenticator-code";
 import { useEffect, useState } from "react";
 import { ShieldCheck, TriangleAlert, Lock, LogOut } from "lucide-react";
 import {
@@ -33,10 +34,6 @@ import {
   FormLabel,
   FormMessage,
   Input,
-  InputOTP,
-  InputOTPGroup,
-  InputOTPSeparator,
-  InputOTPSlot,
   Skeleton,
 } from "@e412/rnui-react";
 import { PasskeyList } from "../components/passkeys";
@@ -85,7 +82,7 @@ function FactorPassword({ control }: { control: Control<CodeFormValues> }) {
       name="current_password"
       render={({ field }) => (
         <FormItem>
-          <FormLabel>Confirm current password</FormLabel>
+          <FormLabel>Current password</FormLabel>
           <FormControl>
             <Input {...field} type="password" autoComplete="current-password" />
           </FormControl>
@@ -109,21 +106,9 @@ function CodeField({
       name="code"
       render={({ field }) => (
         <FormItem>
-          <FormLabel>Verification code</FormLabel>
+          <FormLabel>Authenticator code</FormLabel>
           <FormControl>
-            <InputOTP maxLength={6} {...field}>
-              <InputOTPGroup>
-                <InputOTPSlot index={0} />
-                <InputOTPSlot index={1} />
-                <InputOTPSlot index={2} />
-              </InputOTPGroup>
-              <InputOTPSeparator />
-              <InputOTPGroup>
-                <InputOTPSlot index={3} />
-                <InputOTPSlot index={4} />
-                <InputOTPSlot index={5} />
-              </InputOTPGroup>
-            </InputOTP>
+            <AuthenticatorCode {...field} />
           </FormControl>
           {description && <FormDescription>{description}</FormDescription>}
           <FormMessage />
@@ -274,10 +259,10 @@ function TotpDisableDialog({
     >
       <DialogContent className={systemDialog}>
         <DialogHeader>
-          <DialogTitle>Disable two-factor authentication</DialogTitle>
+          <DialogTitle>Disable two-factor authentication?</DialogTitle>
           <DialogDescription>
-            Enter your password and an unused authenticator code. To switch authenticators, set up
-            2FA again afterward.
+            Password sign-ins will no longer require a code. To switch authenticators, set up 2FA
+            again afterward.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>

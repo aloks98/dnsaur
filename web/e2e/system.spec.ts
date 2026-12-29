@@ -122,3 +122,90 @@ for (const [width, theme] of [
     await expect(page.getByRole("alertdialog")).toContainText("Home Assistant");
   });
 }
+
+test("phone sign-in and agent settings keep their drafts through review", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 660 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.route("**/api/v1/settings/oidc", (route) =>
+    route.fulfill({
+      json: {
+        values: {
+          enabled: "true",
+          issuer: "https://id.example.org",
+          dashboard_url: "https://dns.example.org",
+          client_id: "dnsaur",
+          admin_groups: "operators",
+        },
+        locked: ["issuer"],
+        has_secret: true,
+        has_local_admin: true,
+      },
+    }),
+  );
+  await page.route("**/api/v1/settings/mcp", (route) =>
+    route.fulfill({
+      json: {
+        values: { enabled: true, allow_oauth: true, allow_writes: false, allow_logs: false },
+        locked: [],
+        logging: true,
+        oidc_ready: true,
+        replica: false,
+        tools: { read: ["get_status"], write: ["create_rule"], logs: [] },
+      },
+    }),
+  );
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const tab = (name: string) => page.getByRole("tab", { name, exact: true });
+  await page.goto("/settings");
+  await button("Single sign-on").click();
+  await page.getByLabel("Client ID").fill("test-client");
+  await button("Copy redirect URI").scrollIntoViewIfNeeded();
+  await expect(button("Copy redirect URI")).toBeInViewport();
+  await expect(tab("Provider")).toBeInViewport();
+  await tab("Access rules").click();
+  await page.getByLabel("Admin subjects").fill("example-id");
+  await expect(button("Review changes")).toBeInViewport();
+  await checkWidth(page);
+  await button("Review changes").click();
+  await expect(page.getByText("test-client")).toBeVisible();
+  await expect(page.getByText("example-id")).toBeVisible();
+  await button("Back").click();
+  await expect(page.getByLabel("Admin subjects")).toHaveValue("example-id");
+  await button("Cancel").click();
+
+  await button("MCP server").click();
+  await page.getByRole("switch", { name: "Allow changes", exact: true }).click();
+  await tab("Client setup").click();
+  await page.getByLabel("MCP authentication").selectOption("oauth");
+  await expect(page.getByText("codex mcp login dnsaur")).toBeVisible();
+  await expect(page.locator("pre")).not.toContainText("DNSAUR_API_TOKEN");
+  await checkWidth(page);
+  await button("Review changes").click();
+  await expect(page.getByLabel("Current password")).toBeVisible();
+  await expect(page.getByLabel("Authenticator code")).toHaveCount(0);
+  await button("Back").click();
+  await expect(page.getByLabel("MCP authentication")).toHaveValue("oauth");
+  await tab("Permissions").click();
+  await expect(page.getByRole("switch", { name: "Allow changes", exact: true })).toBeChecked();
+  await checkWidth(page);
+});
+
+test("the missing page keeps phone navigation and search recovery", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/missing");
+  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to dashboard" })).toHaveAttribute("href", "/");
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.getByRole("button", { name: "Search pages" }).click();
+  const input = page.getByPlaceholder("Search pages");
+  await expect(input).toBeFocused();
+  const position = await input.boundingBox();
+  await input.fill("Billing");
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(input).toHaveValue("");
+  await expect(input).toBeFocused();
+  expect((await input.boundingBox())?.y).toBe(position?.y);
+  await input.fill("TSIG");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/tsig-keys$/);
+});
