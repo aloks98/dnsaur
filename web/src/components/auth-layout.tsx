@@ -58,7 +58,7 @@ export function AuthLayout({
 export const primaryAction = "h-[46px] w-full text-base font-medium tracking-[-0.15px]";
 export const secondaryAction = "h-11 w-full text-[15px] font-medium text-primary";
 export const alternativeAction =
-  "h-[46px] w-full gap-2.5 border-muted-foreground bg-white text-[15px] font-medium text-primary dark:border-muted-foreground dark:bg-card [&_svg]:size-[19px]";
+  "h-[46px] w-full gap-2.5 border-input bg-white text-[15px] font-medium text-primary dark:bg-card [&_svg]:size-[19px]";
 export const authLink = "text-sm font-medium text-primary underline underline-offset-4";
 
 export function AuthError({ id, children }: { id?: string; children: ReactNode }) {
@@ -112,7 +112,7 @@ export function AuthField({ label, hint, error, type, className, ...props }: Aut
             [hint && id + "-hint", error && id + "-error"].filter(Boolean).join(" ") || undefined
           }
           className={cn(
-            "h-[46px] border-muted-foreground bg-white px-3 text-base shadow-none md:text-base dark:bg-card",
+            "h-[46px] border-input bg-white px-3 text-base shadow-none md:text-base dark:bg-card",
             "focus-visible:border-primary focus-visible:ring-ring/25 aria-invalid:ring-0 dark:aria-invalid:border-destructive aria-invalid:focus-visible:ring-3",
             password && "pr-12",
             className,

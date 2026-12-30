@@ -178,7 +178,7 @@ function NewTokenDialog({ onClose }: { onClose: (id?: number) => void }) {
             </div>
             <div>
               <p>Save this token now. You won’t be able to view it again.</p>
-              <code className="mt-3 block border border-muted-foreground bg-white p-3 text-sm break-all select-all dark:bg-card">
+              <code className="mt-3 block border border-input bg-white p-3 text-sm break-all select-all dark:bg-card">
                 {result.token}
               </code>
               {copy === "failed" && (

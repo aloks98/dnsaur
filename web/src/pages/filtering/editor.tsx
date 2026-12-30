@@ -7,7 +7,7 @@ import { useSharedReadOnly } from "../../hooks/use-sync";
 import { selectStyle } from "./controls";
 
 export const inputStyle =
-  "w-full min-w-0 h-12 sm:h-[42px] focus-visible:ring-1 focus-visible:ring-ring border-muted-foreground bg-white text-base sm:text-sm shadow-none dark:bg-card";
+  "w-full min-w-0 h-12 sm:h-[42px] focus-visible:ring-1 focus-visible:ring-ring border-input bg-white text-base sm:text-sm shadow-none dark:bg-card";
 export const editorSelect = cn(selectStyle, "h-12 sm:h-[42px] max-sm:[&>select]:text-base");
 
 export function Hint({ children }: { children: ReactNode }) {

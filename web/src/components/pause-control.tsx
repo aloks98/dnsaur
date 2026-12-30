@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { LucideIcon } from "lucide-react";
-import { ChevronDown, CircleAlert, Pause, Play, ShieldCheck } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleAlert, Pause, Play, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import {
   Button,
@@ -30,7 +30,7 @@ interface PauseControlProps {
    * group. Never both — the server refuses a pause that names two scopes. */
   clientId?: number;
   scopeName?: string;
-  variant?: "button" | "monitor" | "warning" | "inline" | "paused";
+  variant?: "button" | "monitor" | "menu" | "warning" | "inline" | "paused";
 }
 
 /** Show the current blocking state and pause or resume action in one control. */
@@ -131,6 +131,8 @@ export function PauseControl({
   }
   const healthy = stateKnown && !isPaused;
   if (variant === "paused" && !isPaused) return null;
+  const menu = variant === "menu";
+  const Icon = (menu || variant === "monitor") && healthy ? ShieldCheck : StateIcon;
   const compact = variant === "inline" || variant === "paused";
   return (
     <DropdownMenu
@@ -150,8 +152,13 @@ export function PauseControl({
             : variant === "button"
               ? undefined
               : cn(
-                  "flex shrink-0 items-center gap-2 px-3 text-sm font-medium hover:bg-accent max-sm:min-h-11 max-sm:text-base",
-                  !healthy && chromeTone,
+                  "flex shrink-0 items-center text-sm font-medium",
+                  menu
+                    ? "h-14 w-full gap-2.5 px-3.5 text-base"
+                    : "h-9 justify-center gap-2 px-2 max-sm:min-h-11",
+                  variant === "monitor" &&
+                    "min-w-[174px] whitespace-nowrap max-lg:min-w-[136px] max-lg:gap-1 max-lg:px-1 max-lg:text-xs",
+                  chromeTone,
                 )
         }
         render={
@@ -160,16 +167,30 @@ export function PauseControl({
           )
         }
       >
-        {compact ? null : variant === "monitor" && healthy ? (
-          <ShieldCheck className="size-4 text-success" />
-        ) : (
-          <StateIcon className="size-4" />
+        {!compact && (
+          <Icon
+            className={cn(
+              menu ? "size-[19px]" : "size-4",
+              healthy && variant !== "button" && "text-success",
+            )}
+          />
         )}
-        <span className="tabular-nums">{compact && healthy ? "Active" : label}</span>
+        {menu && isPaused ? (
+          <>
+            Blocking paused
+            <span className="ml-auto font-mono text-[15px]">{formatCountdown(remainingMs)}</span>
+          </>
+        ) : (
+          <span className="tabular-nums">{compact && healthy ? "Active" : label}</span>
+        )}
         {/* The visible text is the state; the accessible name still has to
             say what activating the control does. */}
         <span className="sr-only">, open blocking controls</span>
-        <ChevronDown className={variant === "button" ? "opacity-60" : "size-3 opacity-60"} />
+        {menu ? (
+          <ChevronRight className={cn("size-4", !isPaused && "ml-auto")} />
+        ) : (
+          <ChevronDown className={cn("opacity-60", compact ? "size-3" : "size-3.5")} />
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
@@ -244,9 +265,6 @@ interface TriggerView {
   chromeTone: string;
 }
 
-/** The paused fill's ink. */
-const ON_WARNING = "text-warning-solid-foreground";
-
 function triggerView(
   status: ReturnType<typeof useBlockingStatus>,
   isPaused: boolean,
@@ -277,11 +295,11 @@ function triggerView(
       label: `Paused · ${formatCountdown(remainingMs)}`,
       buttonTone:
         "border-warning/40 bg-warning/10 text-warning-foreground hover:bg-warning/20 dark:bg-warning/20",
-      chromeTone: `bg-warning ${ON_WARNING} hover:bg-warning/90`,
+      chromeTone: "bg-paused text-paused-foreground hover:bg-paused/80",
     };
   return {
     icon: Pause,
     label: "Blocking active",
-    chromeTone: "bg-primary text-primary-foreground hover:bg-primary/90",
+    chromeTone: "bg-soft text-primary hover:bg-accent",
   };
 }

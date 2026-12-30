@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
-import { NavLink } from "react-router";
 import { cn } from "@e412/rnui-react";
 import type { LucideIcon } from "lucide-react";
 import { PHONE, useMediaQuery } from "../hooks/use-media-query";
 import { findActiveGroup } from "../lib/nav";
-import { PhoneMenu } from "./top-nav";
+import { PhoneMenu, SectionTabs } from "./top-nav";
 
 export function SystemHeader({
   action,
@@ -22,24 +21,7 @@ export function SystemHeader({
         <h1 className="flex-1 text-[22px] font-bold tracking-tight">System</h1>
         {action}
       </div>
-      <nav aria-label="System" className="grid h-11.5 grid-cols-3 border-b bg-card">
-        {findActiveGroup("/settings")?.items.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            className={({ isActive }) =>
-              cn(
-                "flex items-center justify-center border-b-2 text-sm font-medium",
-                isActive
-                  ? "border-b-primary font-bold text-primary"
-                  : "border-b-transparent text-muted-foreground",
-              )
-            }
-          >
-            {item.label}
-          </NavLink>
-        ))}
-      </nav>
+      <SectionTabs group={findActiveGroup("/settings")} />
     </header>
   );
 }

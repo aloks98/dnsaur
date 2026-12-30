@@ -7,11 +7,6 @@ import { useResolverStatus } from "../hooks/use-settings";
 import { rhfName } from "../lib/rhf-name";
 import { expiringSoonDetail, servingState } from "../lib/serving";
 
-/**
- * Show the live listener state beside each protocol toggle and a single verification
- * result for the certificate and key.
- */
-
 const DOT_ENABLED = "serve.dot.enabled";
 const DOT_LISTEN = "serve.dot.listen";
 const DOH_ENABLED = "serve.doh.enabled";
@@ -19,21 +14,28 @@ const DOH_LISTEN = "serve.doh.listen";
 const TLS_CERT = "serve.tls.cert";
 const TLS_KEY = "serve.tls.key";
 
-function realityLine(reality: ProtocolStatus | undefined): {
-  text: string;
-  colorClass: string;
-} {
+// Go expands a port-only address like :853 to the socket's wildcard host.
+// Keep explicit hosts and port changes visible when they differ from the live socket.
+function sameListener(address: string, bound: string) {
+  return (
+    address === bound ||
+    (address.startsWith(":") && (bound === "0.0.0.0" + address || bound === "[::]" + address))
+  );
+}
+
+function realityLine(reality: ProtocolStatus | undefined, enabled: boolean, address: string) {
   if (!reality) {
     return { text: "status unavailable", colorClass: "text-muted-foreground" };
   }
   const state = servingState(reality);
   if (state === "off") {
-    return { text: "off", colorClass: "text-muted-foreground" };
+    return enabled ? { text: "Currently off", colorClass: "text-muted-foreground" } : null;
   }
   if (state === "listening") {
+    if (enabled && sameListener(address.trim(), reality.addr)) return null;
     return {
-      text: `listening on ${reality.addr}`,
-      colorClass: "text-success-foreground",
+      text: `Currently listening on ${reality.addr}`,
+      colorClass: "text-muted-foreground",
     };
   }
   return {
@@ -60,18 +62,13 @@ function ProtocolRow({
   // Destructured, then spread, rather than picked apart prop by prop.
   const { value: enabledValue, onChange: onEnabledChange, ...enabledRest } = enabledField;
   const enabled = enabledValue === "true";
-  const line = realityLine(reality);
+  const line = realityLine(reality, enabled, listenField.value ?? "");
 
   return (
-    <fieldset aria-label={name} className={settingsRow}>
-      <div className="hidden pt-2 lg:block">
+    <fieldset aria-label={name} className={cn(settingsRow, "border-b py-4 first:pt-0 lg:py-7")}>
+      <div>
         <h3 className="text-base font-bold">{name}</h3>
-        <p className="mt-1 text-sm text-muted-foreground">Default port {port}</p>
-      </div>
-      <div className="grid min-w-0 gap-2">
-        <label className="relative flex min-h-11 cursor-pointer items-center justify-between">
-          <span className="text-base font-bold lg:hidden">{name}</span>
-          <span className="hidden lg:block">Enable listener</span>
+        <label className="relative flex min-h-11 w-fit cursor-pointer items-center gap-2.5 text-sm font-medium lg:mt-2">
           <input
             {...enabledRest}
             type="checkbox"
@@ -86,30 +83,31 @@ function ProtocolRow({
           >
             <span className="size-4 rounded-full! bg-background" />
           </span>
+          Enable listener
         </label>
-        <label
-          htmlFor={listenField.name}
-          className="grid grid-cols-[minmax(0,32%)_1fr] items-center gap-3 lg:grid-cols-[146px_1fr]"
-        >
-          Listen address
-          <Input
-            id={listenField.name}
-            aria-label={name + " listen address"}
-            {...listenField}
-            autoComplete="off"
-            spellCheck={false}
-            className="font-mono"
-            aria-invalid={!!listenError}
-          />
-        </label>
+      </div>
+      <div className="grid min-w-0 gap-2">
+        <div className="flex items-center justify-between gap-2 text-sm">
+          <label htmlFor={listenField.name} className="font-medium">
+            Listen address
+          </label>
+          <span className="text-muted-foreground">Default port {port}</span>
+        </div>
+        <Input
+          id={listenField.name}
+          aria-label={name + " listen address"}
+          {...listenField}
+          autoComplete="off"
+          spellCheck={false}
+          className="font-mono"
+          aria-invalid={!!listenError}
+        />
         {listenError && (
           <p role="alert" className="text-sm text-destructive-foreground">
             {listenError}
           </p>
         )}
-        <p className={cn("text-sm wrap-anywhere", line.colorClass)}>
-          Listener <span className={line.colorClass}>{line.text}</span>
-        </p>
+        {line && <p className={cn("text-sm wrap-anywhere", line.colorClass)}>{line.text}</p>}
       </div>
     </fieldset>
   );
@@ -165,8 +163,8 @@ export function ProtocolsField({ control }: { control: Control<Record<string, st
   const line = certLine(status.data?.certificate, certErrorMessage, status.data !== undefined);
 
   return (
-    <div className="flex flex-col gap-9 lg:gap-11">
-      <div className="grid gap-6 lg:gap-10">
+    <div className="grid min-w-0 gap-5 lg:gap-6">
+      <div className="grid min-w-0">
         <ProtocolRow
           name="DNS-over-TLS"
           port={853}
@@ -185,7 +183,7 @@ export function ProtocolsField({ control }: { control: Control<Record<string, st
         />
       </div>
 
-      <div className="grid gap-5 border-t pt-5">
+      <div className="grid min-w-0 gap-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-lg font-bold">TLS certificate</h3>
           <span className={cn("text-sm wrap-anywhere", line.colorClass)}>{line.text}</span>
@@ -218,7 +216,9 @@ export function ProtocolsField({ control }: { control: Control<Record<string, st
         </div>
         <p className="text-sm text-muted-foreground">
           Use absolute paths on the DNS server.{" "}
-          <span>Set the certificate before enabling a protocol.</span>
+          {!status.data?.certificate && (
+            <span>Set the certificate before enabling a protocol.</span>
+          )}
         </p>
       </div>
     </div>

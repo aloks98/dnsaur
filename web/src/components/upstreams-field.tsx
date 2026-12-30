@@ -125,7 +125,7 @@ function isAddressIP(address: string): boolean {
 function hintFor(transport: Transport): string {
   return transport === "plain"
     ? "Plain UDP, with TCP fallback on truncation."
-    : "Addresses only — a name here is rejected.";
+    : "Use an IP address and port for each resolver.";
 }
 
 const ROW_ERROR_MESSAGES: Partial<Record<UpstreamErrorCode, string>> = {
@@ -349,7 +349,7 @@ export function UpstreamsField({
             Transport
           </label>
           <p className="mt-1 hidden text-sm text-muted-foreground lg:block">
-            Use TLS or HTTPS to encrypt traffic to your resolvers.
+            Encrypt queries between DNSaur and your upstream resolvers.
           </p>
         </div>
         <div className="grid min-w-0 gap-2">
@@ -364,7 +364,7 @@ export function UpstreamsField({
           </NativeSelect>
           <p className="text-sm text-muted-foreground">{hintFor(transport)}</p>
           {transport !== "plain" && (
-            <div className="flex flex-wrap gap-1">
+            <div className="mt-1 flex w-full max-w-[354px] border-b">
               {(["cloudflare", "quad9", "google", "custom"] as const).map((name) => (
                 <button
                   key={name}
@@ -372,8 +372,10 @@ export function UpstreamsField({
                   onClick={() => choosePreset(name)}
                   aria-pressed={preset === name}
                   className={cn(
-                    "min-h-11 px-2 text-sm font-medium",
-                    preset === name ? "bg-primary text-primary-foreground" : "hover:bg-accent",
+                    "min-h-11 flex-auto border-b-2 text-sm font-medium max-[360px]:text-[13px]",
+                    preset === name
+                      ? "border-primary bg-soft font-bold text-primary"
+                      : "border-transparent text-muted-foreground hover:bg-soft hover:text-foreground",
                   )}
                 >
                   {PRESET_LABELS[name]}
@@ -387,7 +389,9 @@ export function UpstreamsField({
         <div className="lg:pt-2">
           <h3 className="font-medium lg:text-base lg:font-bold">Resolver addresses</h3>
           <p className="mt-1 hidden text-sm text-muted-foreground lg:block">
-            Include the port after each IP address.
+            {transport === "plain"
+              ? "Include the port after each IP address."
+              : "The server name must match the resolver’s TLS certificate."}
           </p>
         </div>
         <div className="grid min-w-0 gap-2">
@@ -400,50 +404,72 @@ export function UpstreamsField({
             <div
               key={row.id}
               className={cn(
-                "grid min-w-0 grid-cols-[minmax(0,1fr)_44px] gap-1.5",
-                transport !== "plain" && "mb-2 border-b pb-4",
+                "grid min-w-0 grid-cols-[minmax(0,1fr)_44px] items-end gap-2 sm:gap-3",
+                transport !== "plain" && "sm:grid-cols-[minmax(0,0.63fr)_minmax(0,1fr)_44px]",
+                (transport === "https" || (transport === "tls" && index < rows.length - 1)) &&
+                  "mb-1 border-b pb-3",
+                transport === "tls" && "sm:mb-0 sm:border-0 sm:pb-0",
               )}
             >
-              <Input
-                aria-label="Address"
-                aria-invalid={rowError?.index === index && rowError.target === "address"}
-                value={row.address}
-                onChange={(e) => updateRow(index, { address: e.target.value })}
-                autoComplete="off"
-                spellCheck={false}
-                className="font-mono"
-              />
+              <div className="grid min-w-0 gap-2">
+                {transport !== "plain" && (index === 0 || transport === "https") && (
+                  <label
+                    htmlFor={row.id + "-address"}
+                    className="hidden text-sm font-medium sm:block"
+                  >
+                    IP address and port
+                  </label>
+                )}
+                <Input
+                  id={row.id + "-address"}
+                  aria-label="Address"
+                  aria-invalid={rowError?.index === index && rowError.target === "address"}
+                  value={row.address}
+                  onChange={(e) => updateRow(index, { address: e.target.value })}
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="font-mono"
+                />
+              </div>
+              {transport !== "plain" && (
+                <label
+                  htmlFor={row.id + "-server"}
+                  className="col-start-1 grid min-w-0 gap-1 text-sm sm:col-start-2 sm:row-start-1 sm:gap-2"
+                >
+                  <span className={index > 0 && transport === "tls" ? "sm:sr-only" : "font-medium"}>
+                    Server name
+                  </span>
+                  <Input
+                    id={row.id + "-server"}
+                    aria-invalid={rowError?.index === index && rowError.target === "serverName"}
+                    value={row.serverName}
+                    onChange={(e) => updateRow(index, { serverName: e.target.value })}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
+              )}
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="w-11"
+                className="col-start-[-2] row-start-1 size-11 text-primary"
                 aria-label="Remove"
                 onClick={() => removeRow(index)}
               >
                 <X />
               </Button>
               {transport === "https" && (
-                <label htmlFor={row.id + "-path"} className="grid gap-1 text-sm">
+                <label
+                  htmlFor={row.id + "-path"}
+                  className="col-start-1 grid min-w-0 gap-1 text-sm sm:col-span-2"
+                >
                   Path
                   <Input
                     id={row.id + "-path"}
                     value={row.path}
                     onChange={(e) => updateRow(index, { path: e.target.value })}
                     placeholder={DEFAULT_DOH_PATH}
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
-                </label>
-              )}
-              {transport !== "plain" && (
-                <label htmlFor={row.id + "-server"} className="col-start-1 grid gap-1 text-sm">
-                  Server name
-                  <Input
-                    id={row.id + "-server"}
-                    aria-invalid={rowError?.index === index && rowError.target === "serverName"}
-                    value={row.serverName}
-                    onChange={(e) => updateRow(index, { serverName: e.target.value })}
                     autoComplete="off"
                     spellCheck={false}
                   />

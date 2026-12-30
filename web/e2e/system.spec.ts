@@ -79,10 +79,22 @@ for (const [width, theme] of [
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     await page.goto("/settings");
     await button("Upstreams").click();
-    await page.getByLabel("Address", { exact: true }).first().fill("1.1.1.2:53");
+    const address = page.getByLabel("Address", { exact: true }).first();
+    const border = theme === "dark" ? "rgb(41, 48, 44)" : "rgb(201, 216, 207)";
+    await expect(address).toHaveCSS("border-top-color", border);
+    await expect(page.getByLabel("Transport", { exact: true })).toHaveCSS(
+      "border-top-color",
+      border,
+    );
+    await address.fill("1.1.1.2:53");
     if (phone) await button("Back to settings").click();
     await button("Protocols").click();
     await expect(page.getByText("1 unsaved change")).toBeVisible();
+    const tls = page.getByRole("group", { name: "DNS-over-TLS" });
+    const heading = (await tls.getByRole("heading").boundingBox())!;
+    const toggle = (await tls.getByText("Enable listener").boundingBox())!;
+    expect(toggle.x).toBe(heading.x);
+    expect(toggle.y).toBeGreaterThanOrEqual(heading.y + heading.height);
     await checkWidth(page);
     if (phone) await button("Back to settings").click();
     await button("Upstreams").click();
@@ -122,6 +134,27 @@ for (const [width, theme] of [
     await expect(page.getByRole("alertdialog")).toContainText("Home Assistant");
   });
 }
+
+test("encrypted resolver fields line up on desktop and stack at phone width", async ({ page }) => {
+  await page.goto("/settings#upstreams");
+  await page.getByLabel("Transport", { exact: true }).selectOption("https");
+  await page.getByRole("button", { name: "Cloudflare" }).click();
+  const address = page.getByLabel("Address", { exact: true }).first();
+  const server = page.getByLabel("Server name", { exact: true }).first();
+  const path = page.getByLabel("Path", { exact: true }).first();
+  await expect(path).toHaveValue("/dns-query");
+  expect((await address.boundingBox())!.y).toBe((await server.boundingBox())!.y);
+
+  await page.setViewportSize({ width: 320, height: 710 });
+  await expect(page.getByRole("button", { name: "Back to settings" })).toBeVisible();
+  const field = (await address.boundingBox())!;
+  const name = (await server.boundingBox())!;
+  const endpoint = (await path.boundingBox())!;
+  expect(name.y).toBeGreaterThan(field.y);
+  expect(endpoint.y).toBeGreaterThan(name.y);
+  expect(endpoint.width).toBe(field.width);
+  await checkWidth(page);
+});
 
 test("phone sign-in and agent settings keep their drafts through review", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 660 });

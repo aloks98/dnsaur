@@ -7,6 +7,6 @@ function isApplePlatform(): boolean {
 }
 
 /** The command palette's shortcut, spelled for this platform. */
-export function paletteShortcut(): string {
-  return isApplePlatform() ? "⌘K" : "Ctrl+K";
+export function paletteShortcut() {
+  return isApplePlatform() ? { modifier: "⌘", label: "⌘K" } : { modifier: "Ctrl", label: "Ctrl+K" };
 }

@@ -53,7 +53,7 @@ function dotGroup(): HTMLElement {
   return screen.getByRole("group", { name: "DNS-over-TLS" });
 }
 
-test("a disabled protocol shows off", async () => {
+test("a disabled protocol needs no extra off label", async () => {
   mockResolverStatus({
     encryption_downgraded: false,
     reason: "",
@@ -62,27 +62,32 @@ test("a disabled protocol shows off", async () => {
 
   renderWithProviders(<Harness values={defaultValues()} />);
 
-  const line = await within(dotGroup()).findByText("off");
-  expect(line).toHaveClass("text-muted-foreground");
+  await screen.findByText("No certificate loaded.");
+  expect(within(dotGroup()).getByRole("checkbox")).not.toBeChecked();
+  expect(within(dotGroup()).queryByText(/off/i)).not.toBeInTheDocument();
 });
 
-test("an enabled and listening protocol shows its address", async () => {
-  mockResolverStatus({
-    encryption_downgraded: false,
-    reason: "",
-    serving: {
-      ...baseServing(),
-      dot: { enabled: true, listening: true, addr: ":853" },
-    },
-  });
+test.each([":853", "0.0.0.0:853", "[::]:853"])(
+  "a healthy wildcard listener at %s only shows the address in its input",
+  async (addr) => {
+    mockResolverStatus({
+      encryption_downgraded: false,
+      reason: "",
+      serving: {
+        ...baseServing(),
+        dot: { enabled: true, listening: true, addr },
+      },
+    });
 
-  renderWithProviders(
-    <Harness values={defaultValues({ [rhfName("serve.dot.enabled")]: "true" })} />,
-  );
+    renderWithProviders(
+      <Harness values={defaultValues({ [rhfName("serve.dot.enabled")]: "true" })} />,
+    );
 
-  const line = await within(dotGroup()).findByText("listening on :853");
-  expect(line).toHaveClass("text-success-foreground");
-});
+    await screen.findByText("No certificate loaded.");
+    expect(within(dotGroup()).getByRole("textbox")).toHaveValue(":853");
+    expect(within(dotGroup()).queryByText(/listening on/i)).not.toBeInTheDocument();
+  },
+);
 
 test("an enabled but failed protocol shows the real bind error, visually distinct from listening", async () => {
   mockResolverStatus({
@@ -136,12 +141,9 @@ test("both protocol rows show their independent listener states", async () => {
   );
 
   expect(await within(dotGroup()).findByText(/not listening/)).toBeInTheDocument();
-  const dohLine = await within(screen.getByRole("group", { name: "DNS-over-HTTPS" })).findByText(
-    "listening on :443",
-  );
-  expect(dohLine).toHaveClass("text-success-foreground");
-
-  expect(dotGroup()).not.toContainElement(dohLine);
+  const https = within(screen.getByRole("group", { name: "DNS-over-HTTPS" }));
+  expect(https.getByRole("textbox")).toHaveValue(":443");
+  expect(https.queryByText(/listening/i)).not.toBeInTheDocument();
 });
 
 test("clicking a protocol's checkbox flips its enabled setting", async () => {
@@ -150,13 +152,14 @@ test("clicking a protocol's checkbox flips its enabled setting", async () => {
   let latestForm: UseFormReturn<Record<string, string>> | undefined;
 
   renderWithProviders(<Harness values={defaultValues()} onForm={(form) => (latestForm = form)} />);
-  await within(dotGroup()).findByText("off");
+  await screen.findByText("No certificate loaded.");
 
   const checkbox = within(dotGroup()).getByRole("checkbox", { name: /DNS-over-TLS/ });
   expect(checkbox).not.toBeChecked();
   await user.click(checkbox);
 
   expect(checkbox).toBeChecked();
+  expect(within(dotGroup()).getByText("Currently off")).toBeInTheDocument();
   await waitFor(() => expect(latestForm?.getValues(rhfName("serve.dot.enabled"))).toBe("true"));
 });
 

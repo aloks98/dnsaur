@@ -556,7 +556,7 @@ test("saving a serve.* setting keeps the status polling until the reconcile land
   await waitFor(() => expect(statusReads).toBeGreaterThan(afterSave + 1), { timeout: 4000 });
   expect(
     await within(screen.getByRole("group", { name: "DNS-over-TLS" })).findByText(
-      "listening on :853",
+      "Currently listening on :853",
     ),
   ).toBeInTheDocument();
 });

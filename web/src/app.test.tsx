@@ -27,7 +27,8 @@ test("authenticated user gets the two-row shell: nav groups above, the active gr
     within(primary)
       .getAllByRole("button")
       .map((button) => button.textContent),
-  ).toEqual(["Monitor", "Filtering", "Zones", "System"]);
+  ).toEqual(["Monitor", "Filtering", "System"]);
+  expect(within(primary).getByRole("link", { name: "Zones" })).toHaveAttribute("href", "/zones");
 
   // Row 2 is the active group's pages, and "/" makes that Monitor.
   const monitorTabs = screen.getByRole("navigation", { name: "Monitor" });

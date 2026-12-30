@@ -17,6 +17,9 @@
 @theme inline {
   --font-mono: var(--font-mono);
   --color-destructive-solid-foreground: var(--destructive-solid-foreground);
+  --color-soft: var(--soft);
+  --color-paused: var(--paused);
+  --color-paused-foreground: var(--paused-foreground);
   --color-border-muted: var(--border-muted);
   --color-chart-blocked: var(--chart-blocked);
   --color-chart-resolved: var(--chart-resolved);
@@ -40,7 +43,7 @@
 /* System and DHCP editors share the same touch targets. */
 :is(.system-form, .dhcp-form)
   :is(input:not([type="checkbox"], [type="radio"], [type="hidden"], [data-input-otp]), select) {
-  @apply h-11 border-muted-foreground bg-white text-[15px] focus-visible:border-ring aria-invalid:border-destructive dark:bg-card;
+  @apply h-11 border-input bg-white text-[15px] focus-visible:border-ring aria-invalid:border-destructive dark:bg-card;
 }
 :is(.system-form, .dhcp-form) [data-slot="native-select-wrapper"] {
   @apply w-full min-w-0;
@@ -49,7 +52,7 @@
   @apply min-h-11 text-sm;
 }
 :is(.system-form, .dhcp-form) button.border-border {
-  @apply border-muted-foreground bg-white text-primary hover:bg-accent dark:bg-card;
+  @apply border-input bg-white text-primary hover:bg-accent dark:bg-card;
 }
 .system-dialog [data-slot="dialog-title"] {
   @apply pr-8 text-xl font-bold tracking-tight wrap-anywhere;

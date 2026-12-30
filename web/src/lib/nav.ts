@@ -45,7 +45,6 @@ interface NavItem {
 export interface NavGroup {
   /** Stable handle for keys, `data-*` hooks and tests. */
   id: string;
-  /** Title case in the source, uppercased by CSS in the chrome. */
   label: string;
   /**
    * Routes under this prefix belong to the group even when no leaf item

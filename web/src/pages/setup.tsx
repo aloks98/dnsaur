@@ -269,7 +269,7 @@ function Blocklists({ onDone }: { onDone: (outcome: ListOutcome) => void }) {
             >
               <Checkbox
                 id={"starter-" + list.key}
-                className="size-5 rounded-[3px] border-muted-foreground bg-white shadow-none dark:bg-card"
+                className="size-5 rounded-[3px] border-input bg-white shadow-none dark:bg-card"
                 checked={selected[list.key]}
                 onCheckedChange={(next) =>
                   setSelected((prev) => ({ ...prev, [list.key]: next === true }))

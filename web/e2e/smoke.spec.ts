@@ -51,7 +51,10 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
 
   const search = topNav.getByRole("button", { name: /search/i });
-  await expect(search.locator("kbd")).toHaveText(process.platform === "darwin" ? "⌘K" : "Ctrl+K");
+  await expect(search.locator('[data-slot="kbd"]')).toHaveText([
+    process.platform === "darwin" ? "⌘" : "Ctrl",
+    "K",
+  ]);
   await search.click();
   await expect(page.getByPlaceholder("Search pages")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -66,8 +69,7 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   await topNav.getByRole("button", { name: /resume/i }).click();
   await expect(topNav.getByRole("button", { name: /pause/i })).toBeVisible();
 
-  await topNav.getByRole("button", { name: "Zones", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Zones" }).click();
+  await topNav.getByRole("link", { name: "Zones", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Zones" })).toBeVisible();
   await page.getByRole("button", { name: "New zone" }).first().click();
   await page.getByLabel("Zone name").fill("home.lan");
@@ -196,8 +198,7 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   // once a zone references it, below.
   await expect(keyRow.getByText("Unused", { exact: true })).toBeVisible();
 
-  await topNav.getByRole("button", { name: "Zones", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Zones" }).click();
+  await topNav.getByRole("link", { name: "Zones", exact: true }).click();
   await page.getByRole("button", { name: "New zone" }).first().click();
   await page.getByLabel("Zone type", { exact: true }).selectOption("secondary");
   await page.getByLabel("Zone name").fill("branch.e412.in");
@@ -250,8 +251,7 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   expect(leadText.length).toBeLessThan(rawText.length);
   expect(rawText.endsWith(leadText)).toBe(true);
 
-  await topNav.getByRole("button", { name: "Zones", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Zones" }).click();
+  await topNav.getByRole("link", { name: "Zones", exact: true }).click();
   await page.getByRole("button", { name: "New zone" }).first().click();
   await page.getByLabel("Zone type", { exact: true }).selectOption("stub");
   await page.getByLabel("Zone name").fill("ad.corp.e412.in");
@@ -277,8 +277,7 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   await stubRow.getByTestId("zone-status").hover();
   await expect(page.getByTestId("zone-status-tip")).toContainText("Never fetched");
 
-  await topNav.getByRole("button", { name: "Zones", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Zones" }).click();
+  await topNav.getByRole("link", { name: "Zones", exact: true }).click();
   await page.getByRole("button", { name: "New zone" }).first().click();
   await page.getByLabel("Zone type", { exact: true }).selectOption("forwarder");
   await page.getByLabel("Zone name").fill("corp.example");

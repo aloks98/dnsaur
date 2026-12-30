@@ -12,6 +12,7 @@ import {
   DialogContent,
   DialogTitle,
   DialogClose,
+  Kbd,
 } from "@e412/rnui-react";
 import { isNavItemActive, navGroups } from "../lib/nav";
 import { useDHCPEnabled } from "../hooks/use-dhcp";
@@ -143,7 +144,7 @@ function PageSearch({
           Move
           <CornerDownLeft className="ml-10" size={15} />
           Open
-          <kbd className="ml-10 font-sans font-medium text-foreground">Esc</kbd> Close
+          <Kbd className="ml-10 rounded-[3px] border bg-background">Esc</Kbd> Close
         </div>
       </Command>
     </>

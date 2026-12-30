@@ -2109,7 +2109,7 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
         </div>
       </div>
       {(hasSettings || hasTransfers) && (
-        <nav aria-label="Zone sections" className="flex h-[46px] shrink-0 border-b bg-card sm:px-3">
+        <nav aria-label="Zone sections" className="flex h-[46px] shrink-0 border-b bg-card sm:px-2">
           {[
             "records",
             ...(hasSettings ? ["settings"] : []),
@@ -2123,7 +2123,7 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
                 if (tab !== name) selectTab(name);
               }}
               className={cn(
-                "flex flex-1 items-center justify-center gap-1.5 border-b-2 text-sm font-medium capitalize sm:w-[118px] sm:flex-none",
+                "flex flex-auto items-center justify-center gap-1.5 border-b-2 text-sm font-medium capitalize sm:flex-none sm:px-4",
                 tab === name
                   ? "border-primary font-bold text-primary"
                   : "border-transparent text-muted-foreground hover:text-foreground",

@@ -40,14 +40,60 @@ test("Settings scrolls to Backup without moving the document", async ({ page }) 
   }
 });
 
-test("Search has a visible gap before the shortcut", async ({ page }) => {
-  const search = page.getByRole("button", { name: /search/i });
-  const gap = await search.evaluate(
-    (button) =>
-      button.querySelector("kbd")!.getBoundingClientRect().left -
-      button.firstElementChild!.getBoundingClientRect().right,
+test("primary menus align with their separators and leave room for search and blocking", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/resolver/status", (route) =>
+    route.fulfill({
+      json: {
+        serving: { dot: { enabled: false }, doh: { enabled: false } },
+        dhcp: { enabled: true },
+      },
+    }),
   );
-  expect(gap).toBeGreaterThanOrEqual(8);
+  await page.route("**/api/v1/blocking**", (route) =>
+    route.fulfill({
+      json: { paused_until: Date.now() + 300_000 },
+    }),
+  );
+  await page.reload();
+  const primary = page.getByRole("navigation", { name: "Primary" });
+  await expect(primary.getByRole("button", { name: "DHCP" })).toBeVisible();
+  const search = page.getByRole("button", { name: /Search (Ctrl|⌘)/ });
+  const paused = page.getByRole("button", { name: /Paused .*open blocking controls/i });
+  await expect(paused).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+
+  for (const width of [640, 768, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await primary.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    const box = (await search.boundingBox())!;
+    const blocking = (await paused.boundingBox())!;
+    expect(blocking.x - box.x - box.width).toBeCloseTo(12, 0);
+    expect(blocking.height).toBe(box.height);
+    if (width >= 1024) {
+      const gap = await search.evaluate(
+        (button) =>
+          button.querySelector("kbd")!.getBoundingClientRect().left -
+          button.querySelector("span")!.getBoundingClientRect().right,
+      );
+      expect(gap).toBeGreaterThanOrEqual(8);
+    }
+  }
+
+  for (const name of ["Filtering", "System"]) {
+    const trigger = primary.getByRole("button", { name });
+    await expect(trigger).toHaveCSS("border-left-width", "1px");
+    await trigger.click();
+    const menu = page.getByRole("menu");
+    await expect(menu).toBeVisible();
+    const tab = (await trigger.boundingBox())!;
+    const panel = (await menu.boundingBox())!;
+    expect(Math.abs(panel.x - tab.x)).toBeLessThan(1);
+    expect(panel.y - tab.y - tab.height).toBeLessThanOrEqual(1);
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+  }
 });
 
 test("System shows the SSO name and both theme actions without clipping", async ({ page }) => {

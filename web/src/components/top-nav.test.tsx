@@ -103,13 +103,14 @@ test("row 1 carries the mark, the wordmark and the four nav groups", async () =>
   expect(mark).toHaveAttribute("width", "28");
   expect(screen.getByText("dnsaur")).toBeInTheDocument();
 
-  // Real landmark semantics, carried over from the sidebar this replaced.
+  const zones = screen.getByRole("link", { name: "Zones" });
+  expect(zones).toHaveAttribute("href", "/zones");
   const primary = screen.getByRole("navigation", { name: "Primary" });
   expect(
     within(primary)
       .getAllByRole("button")
       .map((button) => button.textContent),
-  ).toEqual(["Monitor", "Filtering", "Zones", "System"]);
+  ).toEqual(["Monitor", "Filtering", "System"]);
 });
 
 test("the group cells carry no disclosure chevron", async () => {
@@ -119,7 +120,7 @@ test("the group cells carry no disclosure chevron", async () => {
   const groups = within(primary).getAllByRole("button");
   // Nothing in a group cell but its name — no icon, and no "▾" typed as
   // text either.
-  expect(groups.map((g) => g.textContent)).toEqual(["Monitor", "Filtering", "Zones", "System"]);
+  expect(groups.map((g) => g.textContent)).toEqual(["Monitor", "Filtering", "System"]);
   for (const group of groups) {
     expect(group.querySelector("svg")).toBeNull();
     // Still a real menu button — the affordance moved to semantics, not away.
@@ -182,7 +183,9 @@ test("an unknown route lights no group and drops the second row entirely", async
   renderTopNav({ route: "/nope/not-a-page" });
 
   for (const group of ["Monitor", "Filtering", "Zones", "System"]) {
-    expect(screen.getByRole("button", { name: group })).toHaveAttribute("data-active", "false");
+    expect(
+      screen.getByRole(group === "Zones" ? "link" : "button", { name: group }),
+    ).toHaveAttribute("data-active", "false");
   }
 
   // Row 2 is gone, not merely empty: every group's <nav> is absent, while
@@ -205,19 +208,21 @@ test("the redirecting /filtering index still lights the Filtering group", async 
 test("Zones highlights its group without repeating the single destination in a second row", async () => {
   renderTopNav({ route: "/zones" });
 
-  expect(screen.getByRole("button", { name: "Zones" })).toHaveAttribute("data-active", "true");
+  expect(screen.getByRole("link", { name: "Zones" })).toHaveAttribute("data-active", "true");
   expect(screen.queryByRole("button", { name: "Network" })).not.toBeInTheDocument();
   expect(screen.queryByRole("navigation", { name: "Zones" })).not.toBeInTheDocument();
 });
 
-test("a group menu lists its pages as menu items and navigates to them", async () => {
+test("Zones navigates directly, while multi-page groups open a menu", async () => {
   renderTopNav({ route: "/" });
 
-  const menu = openGroup("Zones");
-  const item = within(menu).getByRole("menuitem", { name: /zones/i });
-  fireEvent.click(item);
-
+  fireEvent.click(screen.getByRole("link", { name: "Zones" }));
   await waitFor(() => expect(screen.getByTestId("pathname")).toHaveTextContent("/zones"));
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+  const menu = openGroup("Filtering");
+  fireEvent.click(within(menu).getByRole("menuitem", { name: "Rules" }));
+  await waitFor(() => expect(screen.getByTestId("pathname")).toHaveTextContent("/filtering/rules"));
 });
 
 test("the search cell opens the command palette", async () => {
@@ -229,26 +234,26 @@ test("the search cell opens the command palette", async () => {
   expect(onOpen).toHaveBeenCalledTimes(1);
 });
 
-// The shortcut is a key, so it's a <kbd> — rnui's Kbd, not two more characters of
-// label text.
-test("the search cell names itself and shows the platform's shortcut as a Kbd", async () => {
+test("the search cell names itself and shows the platform's shortcut as two keycaps", async () => {
   renderTopNav();
 
   const search = screen.getByRole("button", { name: /search/i });
   expect(search).toHaveAccessibleName("Search Ctrl+K");
 
-  const kbd = search.querySelector("kbd");
-  expect(kbd).not.toBeNull();
-  expect(kbd).toHaveTextContent("Ctrl+K");
-  // The old cell spelled the affordance out in the label instead.
-  expect(search.textContent).not.toMatch(/\//);
+  expect(
+    Array.from(search.querySelectorAll('[data-slot="kbd"]'), (key) => key.textContent),
+  ).toEqual(["Ctrl", "K"]);
 });
 
 test("the search cell shows ⌘K on an Apple platform", async () => {
   vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
   renderTopNav();
 
-  expect(screen.getByRole("button", { name: /search/i })).toHaveAccessibleName("Search ⌘K");
+  const search = screen.getByRole("button", { name: /search/i });
+  expect(search).toHaveAccessibleName("Search ⌘K");
+  expect(
+    Array.from(search.querySelectorAll('[data-slot="kbd"]'), (key) => key.textContent),
+  ).toEqual(["⌘", "K"]);
 });
 
 test("the System menu carries Settings, Account, the signed-in user, theme and log out", async () => {
@@ -412,29 +417,18 @@ test("the two health readouts sit together in row 1, with separate state icons",
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
 
+  expect(blocking).toHaveClass("bg-soft");
   expect(blocking.querySelector("svg")).toHaveClass("text-success");
   expect(resolver.querySelector("[aria-hidden]")).toHaveClass("bg-success");
 });
 
-// The fill is a claim, so only the states we've actually read from GET /blocking may
-// make it.
-/** The cell's classes as tokens, so `bg-warning` can't be satisfied by the
- * 10%-opacity wash `bg-warning/10` that this cell used to wear. */
-function classes(el: HTMLElement): string[] {
-  return el.className.split(/\s+/);
-}
-
-test("a paused instance fills warning; an unreadable status fills nothing", async () => {
+test("only known blocking states receive the active or paused tint", async () => {
   server.use(blockingHandler({ 0: Date.now() + 5 * 60_000 }));
   const { unmount } = renderTopNav();
 
   const paused = screen.getByRole("button", { name: /open blocking controls/i });
   await waitFor(() => expect(paused).toHaveTextContent(/^paused · \d+:[0-5]\d/i));
-  // A real fill, not a tint.
-  expect(classes(paused)).toContain("bg-warning");
-  expect(paused.className).not.toContain("bg-primary");
-  expect(paused.className).not.toContain("text-warning-foreground");
-  expect(classes(paused)).toContain("text-warning-solid-foreground");
+  expect(paused).toHaveClass("bg-paused", "text-paused-foreground");
   unmount();
 
   server.use(
@@ -445,9 +439,9 @@ test("a paused instance fills warning; an unreadable status fills nothing", asyn
   const unknown = screen.getByRole("button", { name: /open blocking controls/i });
   await waitFor(() => expect(unknown).toHaveTextContent(/status unavailable/i), { timeout: 4000 });
   expect(unknown).not.toHaveTextContent(/blocking active/i);
-  expect(unknown.className).not.toContain("bg-primary");
-  expect(unknown.className).not.toContain("bg-warning");
-  expect(classes(unknown)).toContain("text-destructive");
+  expect(unknown).not.toHaveClass("bg-soft");
+  expect(unknown).not.toHaveClass("bg-paused");
+  expect(unknown).toHaveClass("text-destructive");
 });
 
 // --- row 2's contextual cells ------------------------------------------------
@@ -550,24 +544,24 @@ test("the mode readout collapses filter, pause and stream health into one cell",
 
   // Default: nothing filtered, not paused, stream still coming up.
   expect(modeCell()).toHaveTextContent(/reconnecting/i);
-  expect(classes(modeDot())).toContain("bg-warn");
+  expect(modeDot()).toHaveClass("bg-warn");
 
   act(() => setLiveTailReport({ filtered: false, streamState: "open", reconnect: () => {} }));
   expect(modeCell()).toHaveTextContent(/^live$/i);
-  expect(classes(modeDot())).toContain("bg-success");
+  expect(modeDot()).toHaveClass("bg-success");
 
   // A pause outranks the stream's own state — a paused tail isn't
   // connecting to anything.
   act(() => setLiveTailPaused(true));
   expect(modeCell()).toHaveTextContent(/^paused$/i);
-  expect(classes(modeDot())).toContain("bg-muted-foreground");
+  expect(modeDot()).toHaveClass("bg-muted-foreground");
   act(() => setLiveTailPaused(false));
 
   // ...and a filter outranks both: the page has swapped the stream for
   // paged search, so the stream's health is not a thing to report.
   act(() => setLiveTailReport({ filtered: true, streamState: "failed", reconnect: () => {} }));
   expect(modeCell()).toHaveTextContent(/history/i);
-  expect(classes(modeDot())).toContain("bg-muted-foreground");
+  expect(modeDot()).toHaveClass("bg-muted-foreground");
   expect(screen.queryByRole("button", { name: "Reconnect" })).not.toBeInTheDocument();
 });
 
@@ -579,7 +573,7 @@ test("a dead stream says so and offers the click that revives it", async () => {
   act(() => setLiveTailReport({ filtered: false, streamState: "failed", reconnect }));
 
   expect(modeCell()).toHaveTextContent(/disconnected/i);
-  expect(classes(modeDot())).toContain("bg-destructive");
+  expect(modeDot()).toHaveClass("bg-destructive");
 
   fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
   expect(reconnect).toHaveBeenCalledTimes(1);

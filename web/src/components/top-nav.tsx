@@ -16,6 +16,7 @@ import {
   CircleAlert,
   ArrowRight,
   LogOut,
+  UserRound,
 } from "lucide-react";
 import { useOutletContext, Link, NavLink, useLocation, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -30,6 +31,8 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  Kbd,
+  KbdGroup,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -66,32 +69,49 @@ interface TopNavProps {
   onOpenCommandPalette: () => void;
 }
 
-/** Shared by every cell in both rows: mono, uppercase, tracked, one type step. */
-const CELL =
-  "flex shrink-0 items-center whitespace-nowrap px-4 font-mono text-xs font-normal " +
-  "tracking-widest uppercase transition-colors " +
-  // Every cell carries the active-marker border at all times, transparent until it's
-  // the one you're on, so marking a cell never moves its text.
-  "border-b-2 border-b-transparent " +
-  "outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
+const TAB =
+  "flex items-center justify-center whitespace-nowrap text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
+const ACTIVE_TAB = "border-b-2 border-b-primary font-bold text-primary";
+const QUIET_TAB = "border-b-2 border-b-transparent text-muted-foreground hover:text-foreground";
 
-/** Every cell that can be "the one you're on" marks it the same way. */
-const CELL_ACTIVE = "font-semibold text-foreground border-b-primary";
-const CELL_QUIET = "text-muted-foreground hover:text-foreground";
+export function SectionTabs({ group }: { group: NavGroup | null }) {
+  if (!group) return null;
+  return (
+    <nav
+      aria-label={group.label}
+      className="dnsaur-scroll-x flex min-w-0 items-stretch max-sm:h-11.5 max-sm:border-b max-sm:bg-card"
+    >
+      {group.items.map((item) => (
+        <NavLink
+          key={item.to}
+          to={item.to}
+          end={item.end}
+          className={({ isActive }) =>
+            cn(
+              TAB,
+              "flex-auto sm:flex-none sm:px-4",
+              group.id === "monitor" && "text-[15px]",
+              group.id === "dhcp" && "max-[360px]:text-[13px]",
+              isActive ? ACTIVE_TAB : QUIET_TAB,
+            )
+          }
+        >
+          {item.label}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
 
-/**
- * The first row shows global status. The second holds navigation and page actions.
- */
 export function TopNav({ onOpenCommandPalette }: TopNavProps) {
   const { pathname, search } = useLocation();
   const activeGroup = findActiveGroup(pathname);
   const onDashboard = pathname === DASHBOARD_PATH;
   const onQueryLog = pathname === QUERY_LOG_PATH;
-  const filtering = activeGroup?.id === "filtering";
+  const shortcut = paletteShortcut();
   const groups = navGroups(useDHCPEnabled());
   const zones = activeGroup?.id === "network";
   const monitor = onDashboard || onQueryLog;
-  const system = activeGroup?.id === "system";
   const dhcp = activeGroup?.id === "dhcp";
   const editor =
     (pathname === DHCP_BASE || pathname === DHCP_CLASSES_PATH) &&
@@ -126,35 +146,44 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
     >
       {/* ---- Row 1: identity, groups, global readouts ------------------- */}
       <div className="flex h-14 items-stretch border-b px-3 lg:px-6">
-        <div className="mr-3 flex items-center gap-2 lg:mr-6">
+        <div className="mr-3 flex items-center gap-2 lg:mr-4">
           <DnsaurLogo size={28} />
-          <span className="text-xl font-bold tracking-tight max-md:hidden">dnsaur</span>
+          <span className="text-xl font-bold tracking-tight text-primary max-md:hidden">
+            dnsaur
+          </span>
         </div>
 
         <nav
           aria-label="Primary"
-          className="dnsaur-scroll-x flex min-w-0 flex-1 items-stretch max-sm:order-last max-sm:col-span-2 max-sm:h-10 max-sm:border-t max-sm:border-border"
+          className="dnsaur-scroll-x @container mr-3 flex min-w-0 flex-1 items-stretch"
         >
           {groups.map((group) => (
             <NavGroupMenu key={group.id} group={group} active={group.id === activeGroup?.id} />
           ))}
         </nav>
 
-        <div className="dnsaur-scroll-x ml-auto flex min-w-0 max-w-[calc(100%-15rem)] items-stretch">
+        <div className="dnsaur-scroll-x ml-auto flex max-w-[calc(100%-15rem)] items-center gap-3">
           <button
             type="button"
             onClick={onOpenCommandPalette}
-            aria-label={"Search " + paletteShortcut()}
-            className="my-auto flex h-[34px] shrink-0 items-center gap-2 px-3 text-sm text-muted-foreground hover:text-foreground lg:w-[194px] lg:border lg:bg-white dark:lg:bg-card"
+            aria-label={"Search " + shortcut.label}
+            className="flex h-9 shrink-0 items-center gap-2 border-input px-2 text-sm text-muted-foreground hover:text-foreground lg:w-48 lg:border lg:bg-white lg:pl-[11px] dark:lg:bg-card"
           >
             <Search size={16} />
             <span className="max-lg:sr-only">Search</span>
-            <kbd className="ml-auto text-xs max-lg:hidden">{paletteShortcut()}</kbd>
+            <KbdGroup aria-hidden className="ml-auto max-lg:hidden">
+              <Kbd
+                className={cn(
+                  "rounded-[3px] border bg-card",
+                  shortcut.modifier === "⌘" ? "w-[22px] text-sm" : "w-[34px] font-mono text-[11px]",
+                )}
+              >
+                {shortcut.modifier}
+              </Kbd>
+              <Kbd className="w-[22px] rounded-[3px] border bg-card font-mono">K</Kbd>
+            </KbdGroup>
           </button>
-          {/* Global blocking (group 0). */}
           <PauseControl variant="monitor" />
-          {/* Resolver liveness sits next to blocking rather than in row 2: they are
-              the shell's two "is this thing working" readouts and read as a pair. */}
           <StatusCell />
           <RoleChip />
         </div>
@@ -168,44 +197,11 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
       {activeGroup && !zones && !editor && (
         <div
           className={cn(
-            "flex items-stretch border-b border-border bg-card",
-            monitor
-              ? "h-11 pl-3 pr-6"
-              : dhcp
-                ? "h-12 pl-3"
-                : system || filtering
-                  ? "h-12.5 pl-4"
-                  : "h-10",
+            "flex items-stretch border-b border-border bg-card pl-2",
+            monitor ? "h-11 pr-6" : dhcp ? "h-12" : "h-12.5",
           )}
         >
-          <nav
-            aria-label={activeGroup.label}
-            className="dnsaur-scroll-x flex min-w-0 items-stretch"
-          >
-            {activeGroup.items.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={cn(
-                  filtering
-                    ? "flex min-w-[110px] items-center justify-center border-b-2 border-b-transparent px-7 text-sm font-medium last:px-11"
-                    : dhcp
-                      ? "flex items-center justify-center border-b-2 border-b-transparent px-7 text-sm font-medium"
-                      : system
-                        ? "flex min-w-29.5 items-center justify-center border-b-2 border-b-transparent text-sm font-medium"
-                        : monitor
-                          ? COMPACT_TAB
-                          : CELL,
-                  CELL_QUIET,
-                  isNavItemActive(pathname, item) && CELL_ACTIVE,
-                )}
-              >
-                {item.label}
-              </NavLink>
-            ))}
-          </nav>
-
+          <SectionTabs group={activeGroup} />
           {onDashboard && <WindowCells />}
           {onQueryLog && <QueryLogCells />}
         </div>
@@ -226,12 +222,10 @@ function RoleChip() {
     <Link
       to="/settings#sync"
       title="Open Settings › Sync"
-      // Not uppercased like the rest of the bar: this cell carries a
-      // hostname, and a hostname shouted is a hostname misread.
-      className={cn(CELL, "gap-2 border-l border-l-border tracking-wider normal-case", CELL_QUIET)}
+      className="flex min-w-0 items-center gap-2 border-l pl-3 font-mono text-xs tracking-wider whitespace-nowrap text-muted-foreground hover:text-foreground max-sm:border-0 max-sm:pl-0"
     >
       <span aria-hidden className="size-[7px] shrink-0 border border-muted-foreground" />
-      Replica · <span className="text-foreground">{peerHost(peer)}</span>
+      Replica <span className="truncate text-foreground sm:max-lg:sr-only">· {peerHost(peer)}</span>
     </Link>
   );
 }
@@ -392,9 +386,9 @@ export function PhoneMenu({
       >
         <div className="flex min-h-16 items-center gap-2 border-b px-4">
           <DnsaurLogo size={28} />
-          <SheetTitle className="text-xl font-bold">dnsaur</SheetTitle>
+          <SheetTitle className="text-xl font-bold text-primary">dnsaur</SheetTitle>
           <button
-            className="ml-auto flex h-11 items-center gap-2 text-sm"
+            className="ml-auto flex h-11 items-center gap-2 text-sm text-primary"
             onClick={() => setOpen(false)}
           >
             Close <X size={16} />
@@ -402,7 +396,7 @@ export function PhoneMenu({
         </div>
         <nav aria-label="Primary" className="flex-1 p-4">
           <button
-            className="mb-6 flex h-11 w-full items-center gap-2 border bg-white px-3 text-sm text-muted-foreground dark:bg-card"
+            className="mb-6 flex h-11 w-full items-center gap-2 border border-input bg-white px-3 text-sm text-muted-foreground dark:bg-card"
             onClick={() => {
               setOpen(false);
               (onOpenCommandPalette ?? openFromOutlet)();
@@ -418,7 +412,11 @@ export function PhoneMenu({
                 to={to}
                 end={end}
                 onClick={() => setOpen(false)}
-                className={cn(row, "aria-[current=page]:bg-accent aria-[current=page]:font-bold")}
+                className={cn(
+                  row,
+                  group.id === "monitor" && "text-primary",
+                  "aria-[current=page]:bg-soft aria-[current=page]:font-bold aria-[current=page]:text-primary",
+                )}
               >
                 {({ isActive }) => (
                   <>
@@ -436,21 +434,12 @@ export function PhoneMenu({
                   {links}
                 </div>
               );
-            if (group.items.length === 1)
-              return (
-                <Link
-                  key={group.id}
-                  className={row}
-                  onClick={() => setOpen(false)}
-                  to={group.items[0].to}
-                >
-                  {group.label}
-                  <ChevronRight className="ml-auto" size={16} />
-                </Link>
-              );
+            if (group.items.length === 1) return links;
+            const Icon = group.items[0].icon;
             return (
               <details key={group.id} className="group">
                 <summary className={row}>
+                  <Icon size={18} />
                   {group.label}
                   <ChevronRight className="ml-auto group-open:rotate-90" size={16} />
                 </summary>
@@ -459,20 +448,24 @@ export function PhoneMenu({
             );
           })}
         </nav>
-        <div className="flex flex-col items-start border-y p-4">
-          <p className="mb-2 text-sm text-muted-foreground">Server</p>
-          <PauseControl variant="monitor" />
-          <StatusCell />
+        <div className="space-y-3 border-y px-4 py-5">
+          <div className="flex items-center justify-between text-sm text-muted-foreground">
+            Server
+            <StatusCell />
+          </div>
+          <PauseControl variant="menu" />
           <RoleChip />
         </div>
         <div className="p-4">
           <button className={row} onClick={toggleTheme}>
-            <Sun size={18} />
+            <Sun size={18} className="text-muted-foreground" />
             Appearance
             <span className="ml-auto text-sm text-muted-foreground capitalize">{theme}</span>
+            <ChevronRight size={16} />
           </button>
           <Link className={row} to="/account" onClick={() => setOpen(false)}>
-            Account{" "}
+            <UserRound size={18} className="shrink-0 text-muted-foreground" />
+            Account
             <span className="ml-auto text-right text-sm wrap-anywhere text-muted-foreground">
               {me.data?.displayName} {me.data?.role === "read" && "(Read-only)"}
             </span>
@@ -489,7 +482,7 @@ export function PhoneMenu({
               })
             }
           >
-            <LogOut size={18} />
+            <LogOut size={18} className="text-muted-foreground" />
             Log out
           </button>
         </div>
@@ -497,43 +490,51 @@ export function PhoneMenu({
     </Sheet>
   );
 }
-const COMPACT_TAB =
-  "flex shrink-0 items-center border-b-2 border-b-transparent px-1.5 text-[15px] md:px-2 font-medium lg:px-4";
+
 function NavGroupMenu({ group, active }: { group: NavGroup; active: boolean }) {
   const { pathname } = useLocation();
   const isSystem = group.id === "system";
+  const tab = cn(
+    TAB,
+    "shrink-0 border-l last:border-r px-1 @min-[350px]:px-2 @min-[350px]:text-[15px] @min-[430px]:px-4 hover:bg-soft aria-expanded:bg-background aria-expanded:text-foreground",
+    active ? ACTIVE_TAB : QUIET_TAB,
+  );
+  if (group.items.length === 1) {
+    const item = group.items[0];
+    return (
+      <NavLink to={item.to} end={item.end} data-active={active} className={tab}>
+        {group.label}
+      </NavLink>
+    );
+  }
 
   return (
     <DropdownMenu>
-      {/* No disclosure chevron. Four of them in a row, at 12px and 60%
-          opacity, added a column of visual noise to say something the row
-          below already answers — whichever group is marked, its pages are
-          on screen. The one chevron the bar keeps is on the blocking cell,
-          where the menu is the only way to reach the actions. */}
-      <DropdownMenuTrigger
-        data-active={active}
-        className={cn(COMPACT_TAB, CELL_QUIET, active && CELL_ACTIVE)}
-      >
+      <DropdownMenuTrigger data-active={active} className={tab}>
         {group.label}
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
-        sideOffset={0}
-        className={isSystem ? "w-60 max-w-(--available-width)" : undefined}
+        sideOffset={1}
+        className={cn(
+          "max-w-(--available-width) rounded-none border border-t-0 bg-white p-0 shadow-none ring-0 data-open:animate-none data-closed:animate-none dark:bg-card",
+          isSystem ? "w-60" : "w-[226px]",
+        )}
       >
         {isSystem && <AccountIdentity />}
-        <DropdownMenuGroup>
+        <DropdownMenuGroup className={isSystem ? "py-1" : "px-1.5 py-2"}>
           {group.items.map((item) => {
             const Icon = item.icon;
             return (
               <DropdownMenuItem
                 key={item.to}
+                className={cn("gap-2.5 font-medium", isSystem ? "min-h-9 px-4" : "min-h-10 px-2.5")}
                 // The active page is still listed (jumping to where you
                 // already are is harmless) but marked, so the menu agrees
                 // with the row-2 tabs about where you are.
                 render={<NavLink to={item.to} end={item.end} />}
               >
-                <Icon />
+                <Icon className={cn("size-[17px]", !isSystem && "text-muted-foreground")} />
                 {item.label}
                 {isNavItemActive(pathname, item) && <span className="sr-only">, current page</span>}
               </DropdownMenuItem>
@@ -542,9 +543,9 @@ function NavGroupMenu({ group, active }: { group: NavGroup; active: boolean }) {
         </DropdownMenuGroup>
         {isSystem && (
           <>
-            <DropdownMenuSeparator />
+            <DropdownMenuSeparator className="m-0" />
             <ThemeToggle />
-            <DropdownMenuSeparator />
+            <DropdownMenuSeparator className="m-0" />
             <LogOutItem />
           </>
         )}
@@ -562,9 +563,11 @@ function AccountIdentity() {
   return (
     <>
       <DropdownMenuGroup>
-        <DropdownMenuLabel className="flex items-center gap-2">
+        <DropdownMenuLabel className="flex min-h-12 items-center gap-2.5 px-3.5 text-sm">
           <Avatar size="sm">
-            <AvatarFallback>{initials}</AvatarFallback>
+            <AvatarFallback className="bg-soft text-xs text-muted-foreground">
+              {initials}
+            </AvatarFallback>
           </Avatar>
           <bdi className="min-w-0 whitespace-normal wrap-anywhere">{name ?? "Account"}</bdi>
           {me.data?.role === "read" && (
@@ -572,7 +575,7 @@ function AccountIdentity() {
           )}
         </DropdownMenuLabel>
       </DropdownMenuGroup>
-      <DropdownMenuSeparator />
+      <DropdownMenuSeparator className="m-0" />
     </>
   );
 }
@@ -583,6 +586,7 @@ function LogOutItem() {
   return (
     <DropdownMenuItem
       variant="destructive"
+      className="min-h-10.5 gap-2.5 px-4 font-medium"
       onClick={() =>
         logout.mutate(undefined, {
           // A 401 is the session already being gone, which useLogout treats
@@ -798,7 +802,7 @@ function ResolverReadout() {
       // and no second fact in a label the eye skims for one word.
       title={health.data ? `dnsaur ${health.data.version}` : undefined}
       className={cn(
-        "flex shrink-0 items-center gap-2 px-3 text-sm font-medium max-sm:min-h-11 max-sm:text-base",
+        "flex shrink-0 items-center gap-1.5 text-sm font-medium lg:min-w-[74px]",
         health.isError
           ? "text-destructive"
           : health.isPending

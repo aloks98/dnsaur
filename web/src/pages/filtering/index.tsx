@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { NavLink, Outlet } from "react-router";
-import { cn } from "@e412/rnui-react";
+import { Outlet } from "react-router";
 import { PhoneActionTarget } from "../../components/phone-action";
-import { PhoneMenu } from "../../components/top-nav";
+import { PhoneMenu, SectionTabs } from "../../components/top-nav";
 import { PHONE, useMediaQuery } from "../../hooks/use-media-query";
 import { FILTERING_BASE, findActiveGroup } from "../../lib/nav";
 
@@ -18,27 +17,7 @@ export function FilteringLayout() {
             <h1 className="text-[22px] font-bold tracking-tight">Filtering</h1>
             <div className="ml-auto" ref={setActionTarget} />
           </div>
-          <nav
-            aria-label="Filtering"
-            className="grid h-11.5 grid-cols-[1fr_1fr_1.85fr] border-b bg-card"
-          >
-            {findActiveGroup(FILTERING_BASE)?.items.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                className={({ isActive }) =>
-                  cn(
-                    "flex items-center justify-center border-b-2 text-sm font-medium",
-                    isActive
-                      ? "border-b-primary font-semibold text-primary"
-                      : "border-b-transparent text-muted-foreground",
-                  )
-                }
-              >
-                {item.label}
-              </NavLink>
-            ))}
-          </nav>
+          <SectionTabs group={findActiveGroup(FILTERING_BASE)} />
         </header>
       )}
       <PhoneActionTarget value={actionTarget}>

@@ -163,7 +163,7 @@ export function Editor({
               <TabsTrigger
                 key={t.id}
                 value={t.id}
-                className="h-full px-2 text-muted-foreground after:bg-primary data-active:font-bold data-active:text-primary group-data-[orientation=horizontal]/tabs:after:-bottom-px dark:data-active:text-primary sm:px-7"
+                className="h-full px-2 text-muted-foreground after:bg-primary data-active:font-bold data-active:text-primary group-data-[orientation=horizontal]/tabs:after:-bottom-px dark:data-active:text-primary flex-auto sm:flex-none sm:px-4"
               >
                 {t.label}
                 {t.invalid && (

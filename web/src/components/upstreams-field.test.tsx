@@ -212,7 +212,7 @@ test("the hint below the table names the actual rule for the selected transport"
       onChange={vi.fn<(next: string) => void>()}
     />,
   );
-  expect(screen.getByText("Addresses only — a name here is rejected.")).toBeInTheDocument();
+  expect(screen.getByText("Use an IP address and port for each resolver.")).toBeInTheDocument();
 });
 
 test("plain shows only an Address column, no Server name or Path", () => {

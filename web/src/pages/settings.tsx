@@ -1255,6 +1255,9 @@ function SettingsForm({ settings }: { settings: Settings }) {
                           <p className="mt-1 text-muted-foreground">{group.description}</p>
                         </div>
                       )}
+                      {phone && group.id === "protocols" && (
+                        <p className="mb-4 text-sm text-muted-foreground">{group.description}</p>
+                      )}
                       {(viewer || managedBy || groupNeedsRestart(group)) && (
                         <div className="mb-4 flex flex-wrap items-center gap-3">
                           {(viewer ||

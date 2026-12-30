@@ -62,7 +62,10 @@
 
   --border: oklch(0.9109 0.0209 156.79); /* #d7e6dc locked */
   --border-muted: oklch(0.9507 0.0108 158.84); /* #e9f1ec locked */
-  --input: oklch(0.9109 0.0209 156.79);
+  --input: #c9d8cf;
+  --soft: #e4f1e8;
+  --paused: #fff1ce;
+  --paused-foreground: #815000;
   --ring: oklch(0.56 0.1 158);
 
   --chart-blocked: oklch(0.2622 0.0446 157.77); /* #0f2b1c locked */
@@ -138,7 +141,10 @@
 
   --border: oklch(0.2625 0.0091 159.42); /* #212623 locked */
   --border-muted: oklch(0.2138 0.006 156.68); /* #171a18 locked */
-  --input: oklch(0.3 0.011 157);
+  --input: #29302c;
+  --soft: #19241e;
+  --paused: #382c17;
+  --paused-foreground: #ffd479;
   --ring: oklch(0.6 0.12 156);
 
   --chart-blocked: oklch(0.8014 0.1844 155.96); /* #2ce08a locked */

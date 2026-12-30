@@ -8,7 +8,11 @@ export function ThemeToggle() {
   const label = isDark ? "Switch to light theme" : "Switch to dark theme";
 
   return (
-    <DropdownMenuItem closeOnClick={false} onClick={toggleTheme} className="whitespace-normal">
+    <DropdownMenuItem
+      closeOnClick={false}
+      onClick={toggleTheme}
+      className="min-h-10.5 gap-2.5 px-4 font-medium whitespace-normal"
+    >
       {isDark ? <Sun /> : <Moon />}
       {label}
     </DropdownMenuItem>

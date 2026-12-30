@@ -10,7 +10,7 @@ export const toolbar =
 export const heading =
   "hidden min-h-[38px] items-center border-b bg-card text-[13px] text-muted-foreground";
 export const selectStyle =
-  "min-w-0 w-full h-11 sm:h-9 bg-white dark:bg-card [&>select]:h-full [&>select]:rounded-none [&>select]:border-muted-foreground [&>select]:bg-transparent [&>select]:truncate";
+  "min-w-0 w-full h-11 sm:h-9 bg-white dark:bg-card [&>select]:h-full [&>select]:rounded-none [&>select]:border-input [&>select]:bg-transparent dark:[&>select]:bg-transparent [&>select]:truncate";
 export const toggleStyle =
   "data-[size=default]:w-9 data-[size=default]:h-[21px] px-px data-unchecked:bg-muted-foreground dark:data-unchecked:bg-muted-foreground after:-inset-x-1 after:-inset-y-3 [&>span[data-checked]]:translate-x-4";
 
@@ -59,7 +59,7 @@ export function SearchField({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="h-11 border-muted-foreground bg-white pl-9 text-sm shadow-none sm:h-9 dark:bg-card"
+        className="h-11 border-input bg-white pl-9 text-sm shadow-none sm:h-9 dark:bg-card"
       />
     </div>
   );
@@ -83,10 +83,7 @@ export function FilterButton({
       aria-expanded={open}
       onClick={toggle}
       variant={active || open ? "default" : compact ? "ghost" : "outline"}
-      className={cn(
-        "h-11 shrink-0",
-        compact ? "w-11" : "w-11 min-[360px]:w-[100px] border-muted-foreground",
-      )}
+      className={cn("h-11 shrink-0", compact ? "w-11" : "w-11 min-[360px]:w-[100px] border-input")}
     >
       <SlidersHorizontal />
       {!compact && <span className="max-[359px]:hidden">Filters</span>}

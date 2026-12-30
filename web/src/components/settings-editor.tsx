@@ -59,13 +59,13 @@ export function SettingsEditor({
           <TabsList
             variant="line"
             aria-label={title}
-            className="h-11.5! w-full shrink-0 justify-start gap-0 border-b bg-card p-0 sm:px-5"
+            className="h-11.5! w-full shrink-0 justify-start gap-0 border-b bg-card p-0 sm:px-2"
           >
             {panels.map(([name]) => (
               <TabsTrigger
                 key={name}
                 value={name}
-                className="h-full font-medium text-muted-foreground after:bottom-0! after:bg-primary data-active:font-bold data-active:text-primary sm:max-w-41 dark:data-active:text-primary"
+                className="h-full font-medium text-muted-foreground after:bottom-0! after:bg-primary data-active:font-bold data-active:text-primary flex-auto sm:flex-none sm:px-4 dark:data-active:text-primary"
               >
                 {name}
               </TabsTrigger>

@@ -1,9 +1,8 @@
 import { type ReactNode } from "react";
-import { NavLink, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { ChevronRight, Ellipsis, Plus, Search, Trash2 } from "lucide-react";
 import {
   Button,
-  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -16,7 +15,7 @@ import {
 import type { DHCPScope } from "../../api/types";
 import { PHONE, useMediaQuery } from "../../hooks/use-media-query";
 import { findActiveGroup, DHCP_BASE } from "../../lib/nav";
-import { PhoneMenu } from "../../components/top-nav";
+import { PhoneMenu, SectionTabs } from "../../components/top-nav";
 import { ManagedNotice } from "../../components/managed-notice";
 import { StaleDataAlert } from "../../components/stale-data-alert";
 
@@ -58,28 +57,7 @@ export function ListHeader({
             <h1 className="flex-1 text-[22px] font-bold tracking-tight">DHCP</h1>
             {button}
           </div>
-          <nav
-            aria-label="DHCP"
-            className="grid h-11.5 grid-cols-[1fr_1fr_1.5fr_1fr] border-b bg-card"
-          >
-            {findActiveGroup(DHCP_BASE)?.items.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  cn(
-                    "flex items-center justify-center border-b-2 text-sm font-medium max-[360px]:text-[13px]",
-                    isActive
-                      ? "border-b-primary font-bold text-primary"
-                      : "border-b-transparent text-muted-foreground",
-                  )
-                }
-              >
-                {item.label}
-              </NavLink>
-            ))}
-          </nav>
+          <SectionTabs group={findActiveGroup(DHCP_BASE)} />
         </header>
       )}
       <div className="dhcp-form flex shrink-0 flex-wrap items-center gap-2.5 border-b px-4 py-2.5 sm:min-h-18 sm:gap-3 sm:px-6">

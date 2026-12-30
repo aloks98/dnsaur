@@ -113,7 +113,7 @@ export function ListAssignments({
                 checked={selected.has(list.id)}
                 aria-labelledby={`assigned-list-${list.id}`}
                 disabled={locked}
-                className="border-muted-foreground data-disabled:opacity-60"
+                className="border-input data-disabled:opacity-60"
                 onCheckedChange={(checked) => toggle(list.id, checked)}
               />
               <span className="[overflow-wrap:anywhere]">
