@@ -78,6 +78,13 @@ for (const [width, theme] of [
     const phone = width < 640;
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     await page.goto("/settings");
+    if (!phone) {
+      const blocking = button("Blocking");
+      await blocking.click();
+      await expect(blocking).toHaveAttribute("aria-current", "page");
+      const color = await blocking.evaluate((el) => getComputedStyle(el).color);
+      await expect(blocking.locator("svg").first()).toHaveCSS("color", color);
+    }
     await button("Upstreams").click();
     const address = page.getByLabel("Address", { exact: true }).first();
     const border = theme === "dark" ? "rgb(41, 48, 44)" : "rgb(201, 216, 207)";

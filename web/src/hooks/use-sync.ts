@@ -12,12 +12,10 @@ import { settingsKeys, syncKeys, useResolverStatus } from "./use-settings";
  * more often than that would only re-read the same numbers. */
 const POLL_MS = 30_000;
 
-/**
- * GET /sync/status — the only place the main half (the sync key, the registered
- * replicas) is readable, and the Settings Sync band is its only reader.
- */
-export function useSyncStatus() {
+/** Share the live replica registry between Settings and zone transfers. */
+export function useSyncStatus(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: syncKeys.status,
     queryFn: () => api.get<SyncStatus>("/sync/status"),
     refetchInterval: POLL_MS,

@@ -194,12 +194,17 @@ export interface ZoneNotify {
 }
 
 /** Monitor delivery per NOTIFY target. */
-export function useZoneNotifies(zoneId: number, enabled = true) {
+export function useZoneNotifies(
+  zoneId: number,
+  { enabled = true, watchEmpty = false }: { enabled?: boolean; watchEmpty?: boolean } = {},
+) {
   return useQuery({
     enabled,
     queryKey: zoneNotifyKeys.list(zoneId),
     queryFn: () => api.get<ZoneNotify[]>(`/zones/${zoneId}/notifies`),
-    refetchInterval: (query) => ((query.state.data?.length ?? 0) > 0 ? TRANSFER_POLL_MS : false),
+    // A new target may not yet have a delivery row on the first read.
+    refetchInterval: (query) =>
+      watchEmpty || (query.state.data?.length ?? 0) > 0 ? TRANSFER_POLL_MS : false,
     refetchOnWindowFocus: (query) => (query.state.data?.length ?? 0) > 0,
   });
 }

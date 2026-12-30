@@ -116,6 +116,22 @@ export function ZoneEditor({
   );
   if (!phone) return form;
   return (
+    <ZoneEditorDialog pending={pending} onClose={onClose}>
+      {form}
+    </ZoneEditorDialog>
+  );
+}
+
+export function ZoneEditorDialog({
+  children,
+  pending,
+  onClose,
+}: {
+  children: ReactNode;
+  pending: boolean;
+  onClose: () => void;
+}) {
+  return (
     <Dialog
       open
       onOpenChange={(open) => {
@@ -127,7 +143,7 @@ export function ZoneEditor({
         className="flex h-dvh w-screen max-w-none flex-col gap-0 rounded-none border-0 bg-background p-0 ring-0"
         aria-describedby={undefined}
       >
-        {form}
+        {children}
       </DialogContent>
     </Dialog>
   );

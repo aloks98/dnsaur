@@ -1205,7 +1205,11 @@ function SettingsForm({ settings }: { settings: Settings }) {
                           category === "Access & maintenance" ? setDialog(id) : select(id, !phone)
                         }
                       >
-                        <Icon aria-hidden size={16} className="shrink-0 text-muted-foreground" />
+                        <Icon
+                          aria-hidden
+                          size={16}
+                          className={cn("shrink-0", !current && "text-muted-foreground")}
+                        />
                         <span className="mr-auto">{title}</span>
                         {dirty(id) && (
                           <span className="size-2 shrink-0 bg-warning" title="Unsaved changes" />

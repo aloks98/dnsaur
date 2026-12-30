@@ -107,17 +107,15 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   await expect(page.getByText("No peer may transfer this zone.")).toBeHidden();
   await expect(page.getByText("10.0.0.0/24")).toBeVisible();
 
-  await expect(page.getByText("No targets are notified.")).toBeVisible();
-  await page.getByRole("button", { name: "Edit notify targets" }).click();
-  await page.getByLabel("Notify to", { exact: true }).fill("10.0.0.6:5353");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("No targets are notified.")).toBeHidden();
-  await expect(page.getByText("10.0.0.6:5353", { exact: true }).first()).toBeVisible();
-  await expect(
-    page.getByText(
-      /^(no targets|all 1 current|1 notification is behind|1 of 1 behind|0 of 1 current, 1 never notified)$/,
-    ),
-  ).toBeVisible();
+  await expect(page.getByText("No notification targets configured.")).toBeVisible();
+  await page.getByRole("button", { name: "Add manual target" }).click();
+  await page.getByLabel("DNS address", { exact: true }).fill("10.0.0.6:5353");
+  await page.getByRole("button", { name: "Add target", exact: true }).click();
+  await expect(page.getByText("No notification targets configured.")).toBeHidden();
+  const target = page.getByTestId("notify-target-row");
+  await expect(target).toHaveCount(1);
+  await expect(target).toContainText("10.0.0.6:5353");
+  await expect(target).toContainText(/Pending|Current|Never notified|Retrying|Not acknowledged/);
 
   await page.getByRole("button", { name: "Zone actions" }).click();
   const [download] = await Promise.all([

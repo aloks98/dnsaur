@@ -146,3 +146,73 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 }
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`Sync replicas, manual targets and SOA settings in ${colorScheme} mode`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const replicas = [12, 13, 14].map((i) => ({
+      dns_addr: `10.0.1.${i}:53`,
+      last_seen: Date.now(),
+      stale: false,
+    }));
+    await page.route("**/api/v1/sync/status", (route) =>
+      route.fulfill({ json: { role: "main", sync_key: "sync.", replicas } }),
+    );
+    await page.route("**/api/v1/tsig-keys", (route) =>
+      route.fulfill({ json: [{ id: 1, name: "transfer.example." }] }),
+    );
+    await page.route("**/api/v1/zones/1/notifies", (route) =>
+      route.fulfill({
+        json: replicas.map(({ dns_addr }) => ({
+          target: dns_addr,
+          state: "current",
+          notified_serial: zone.soa_serial,
+          notified_at: Date.now() - 3 * 86_400_000,
+        })),
+      }),
+    );
+    const current = { ...zone, notify_to: "" };
+    await page.route("**/api/v1/zones/1", (route) => {
+      if (route.request().method() === "PATCH") {
+        const payload = route.request().postDataJSON();
+        expect(payload).toEqual({ notify_to: "192.0.2.25:53 key:transfer.example." });
+        current.notify_to = payload.notify_to;
+        return route.fulfill({ status: 204 });
+      }
+      return route.fulfill({ json: current });
+    });
+    await page.goto("/zones/1?tab=transfers");
+    const rows = page.getByTestId("notify-target-row");
+    await expect(rows).toHaveCount(3);
+    await expect(rows.last()).toBeInViewport();
+    await expect(page.getByText("3 replicas are notified automatically.")).toBeVisible();
+    await expect(page.getByText("Registered replicas only")).toBeVisible();
+    await page.getByRole("button", { name: "Add manual target" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const address = page.getByLabel("DNS address", { exact: true });
+    await address.fill("192.0.2.25:53");
+    await page.getByLabel("TSIG key", { exact: true }).selectOption("transfer.example.");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectFullScreen(page, "Add manual target");
+    await expect(address).toHaveValue("192.0.2.25:53");
+    await expect(page.getByRole("dialog").getByText("10.0.1.14:53")).toBeInViewport();
+    await page.getByRole("button", { name: "Add target", exact: true }).click();
+    await expect(rows).toHaveCount(4);
+    await expect(rows.first()).toContainText("acknowledged 3d ago");
+    await expect(rows.first()).toContainText("Last seen in Sync just now");
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    const refresh = page.getByLabel("Refresh", { exact: true });
+    await refresh.fill("900");
+    await expect(page.getByText("15 min")).toBeVisible();
+    await expect(page.getByText("1 unsaved change")).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 620 });
+    const discard = page.getByRole("button", { name: "Discard" });
+    await expect(discard).toBeInViewport();
+    await discard.click();
+    await expect(refresh).toHaveValue(String(zone.soa_refresh));
+    await expect(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  });
+}

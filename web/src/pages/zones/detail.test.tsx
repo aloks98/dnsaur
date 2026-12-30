@@ -903,8 +903,6 @@ test("deleting a record asks for confirmation, then DELETEs it", async () => {
   await waitFor(() => expect(deleted).toBe(true));
 });
 
-// Collapsed, the SOA band is a single readable line rather than seven
-// fields — primary NS · responsible · refresh/retry/expire/minimum.
 test("Records opens first and Settings holds the authority fields", async () => {
   renderZoneDetail({ zone: zone({ soa_ns: "ns1.home.lan." }) });
   expect(await screen.findByRole("button", { name: "Records" })).toHaveAttribute(
@@ -925,7 +923,7 @@ test("settings shows the server serial and keeps save disabled until something c
 
   expect(screen.getByLabelText(/^primary name server$/i)).toHaveValue("ns.example.com");
   expect(screen.getByLabelText(/^responsible mailbox$/i)).toHaveValue("hostadmin.example.com");
-  expect(screen.getByText("Serial number")).toBeInTheDocument();
+  expect(screen.getByText("Serial")).toBeInTheDocument();
   expect(screen.getByText("42")).toBeInTheDocument();
 
   const save = screen.getByRole("button", { name: /^save changes$/i });
@@ -934,6 +932,14 @@ test("settings shows the server serial and keeps save disabled until something c
   await user.clear(screen.getByLabelText(/^refresh$/i));
   await user.type(screen.getByLabelText(/^refresh$/i), "1800");
   expect(save).not.toBeDisabled();
+  expect(screen.getByText("30 min")).toBeInTheDocument();
+  expect(screen.getByText("1 unsaved change")).toBeInTheDocument();
+  await user.clear(screen.getByLabelText("Retry"));
+  expect(screen.getByText("2 unsaved changes")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Discard" }));
+  expect(screen.getByLabelText("Refresh")).toHaveValue("7200");
+  expect(screen.getByLabelText("Retry")).toHaveValue("3600");
+  expect(save).toBeDisabled();
 });
 
 test("clearing a required SOA field shows its validation message and blocks the PATCH", async () => {
@@ -1104,8 +1110,8 @@ test("a built-in zone offers no way to change it", async () => {
   expect(await screen.findByText(/built-in · read-only/i)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^edit allow transfer$/i })).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/^allow transfer$/i)).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /^edit notify targets$/i })).not.toBeInTheDocument();
-  expect(screen.queryByLabelText(/^notify to$/i)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^add manual target$/i })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/^DNS address$/i)).not.toBeInTheDocument();
 });
 
 // ── Zone file export and import ───────────────────────────────────────────
@@ -1814,7 +1820,7 @@ test("says plainly when no peer may", async () => {
   renderTransfers({ zone: zone({ id: 1, allow_transfer: "" }) });
   await screen.findByText("example.com");
 
-  expect(screen.getByText("No peer may transfer this zone.")).toBeInTheDocument();
+  expect(await screen.findByText("No peer may transfer this zone.")).toBeInTheDocument();
 
   await openAllowTransferEdit(user);
   expect(screen.getByLabelText(/^allow transfer$/i)).toHaveValue("");
@@ -1901,7 +1907,7 @@ test("shows the last peer served and when", async () => {
   });
   await screen.findByText("example.com");
 
-  expect(screen.getByText("Last served 2m ago to 10.0.0.5")).toBeInTheDocument();
+  expect(screen.getByText("10.0.0.5").parentElement).toHaveTextContent("10.0.0.5 · 2m ago");
 });
 
 test("shows a refusal with its reason", async () => {
@@ -1941,235 +1947,200 @@ test("shows the band for a secondary too", async () => {
 
   expect(screen.getByRole("button", { name: "Records" })).toBeInTheDocument();
   expect(screen.getByText("key:ns2.")).toBeInTheDocument();
-  expect(screen.getByText("Last served 5m ago to 203.0.113.20")).toBeInTheDocument();
+  expect(screen.getByText("203.0.113.20").parentElement).toHaveTextContent("203.0.113.20 · 5m ago");
 });
 
-/** Opens the row's editing state the way a user does. */
-async function openNotifyEdit(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: /^edit notify targets$/i }));
-  await screen.findByLabelText(/^notify to$/i);
+function mockReplicas(addresses: string[]) {
+  const replicas = addresses.map((dns_addr) => ({ dns_addr, last_seen: Date.now(), stale: false }));
+  server.use(
+    http.get("/api/v1/sync/status", () =>
+      HttpResponse.json({
+        role: "main",
+        sync_key: "sync.",
+        replicas: [...replicas, { dns_addr: "192.0.2.50:53", stale: true }],
+      }),
+    ),
+  );
 }
 
-test("shows who is notified, and editing seeds the field with it", async () => {
-  const user = userEvent.setup();
-  renderTransfers({ zone: zone({ id: 1, notify_to: "10.0.0.2:53, key:ns2." }) });
-  await screen.findByText("example.com");
-
-  expect(screen.getByText("10.0.0.2:53, key:ns2.")).toBeInTheDocument();
-  expect(screen.queryByLabelText(/^notify to$/i)).not.toBeInTheDocument();
-
-  await openNotifyEdit(user);
-  expect(screen.getByLabelText(/^notify to$/i)).toHaveValue("10.0.0.2:53, key:ns2.");
-});
-
-test("says plainly when nobody is notified, with no disclosure to click", async () => {
-  renderTransfers({ zone: zone({ id: 1, notify_to: "" }) });
-  await screen.findByText("example.com");
-
-  expect(screen.getByText("No targets are notified.")).toBeInTheDocument();
-  expect(await screen.findByText("no targets")).toBeInTheDocument();
-  // Nothing to disclose, so the roll-up is plain text, not a button that
-  // would do nothing on click.
-  expect(screen.queryByTitle("Show every target")).not.toBeInTheDocument();
-});
-
-test("all targets current rolls up to one line, with no rows shown by default", async () => {
-  mockNotifies(1, [
-    notifyRow({ target: "10.0.0.2:53", state: "current" }),
-    notifyRow({ target: "10.0.0.3:53", state: "current" }),
-  ]);
-  renderTransfers({ zone: zone({ id: 1, notify_to: "10.0.0.2, 10.0.0.3" }) });
-  await screen.findByText("example.com");
-
-  expect(await screen.findByText("all 2 current")).toBeInTheDocument();
-  // Two identical "current" rows would say nothing twice — the roll-up is
-  // the whole story until the caret is opened.
-  expect(screen.queryByTestId("notify-target-row")).not.toBeInTheDocument();
-});
-
-test("a never-notified target with nothing behind is named, not folded into current", async () => {
-  const user = userEvent.setup();
-  mockNotifies(1, [
-    notifyRow({ target: "10.0.0.2:53", state: "current" }),
-    notifyRow({ target: "10.0.0.3:53", state: "current" }),
-    notifyRow({ target: "10.0.0.4:53", state: "current" }),
-    notifyRow({ target: "10.0.0.5:53", state: "never" }),
-  ]);
-  renderTransfers({ zone: zone({ id: 1, notify_to: "10.0.0.2, 10.0.0.3, 10.0.0.4, 10.0.0.5" }) });
-  await screen.findByText("example.com");
-
-  expect(await screen.findByText("3 of 4 current, 1 never notified")).toBeInTheDocument();
-  // Nothing is behind, so nothing gets a row until the caret is opened —
-  // same rule as the all-current case above.
-  expect(screen.queryByTestId("notify-target-row")).not.toBeInTheDocument();
-
-  await user.click(screen.getByTitle("Show every target"));
-  await waitFor(() => expect(screen.getAllByTestId("notify-target-row")).toHaveLength(4));
-  expect(screen.getByText("10.0.0.5:53")).toBeInTheDocument();
-});
-
-test("only the behind target gets a row by default; the caret expands the rest", async () => {
-  const user = userEvent.setup();
-  mockNotifies(1, [
-    notifyRow({ target: "10.0.0.2:53", state: "current", notified_serial: 7 }),
-    notifyRow({
-      target: "10.0.0.3:53",
-      state: "gave_up",
-      notified_serial: 4,
-      attempts: 5,
-      last_error: "connection refused",
-    }),
-  ]);
-  renderTransfers({ zone: zone({ id: 1, notify_to: "10.0.0.2, 10.0.0.3" }) });
-  await screen.findByText("example.com");
-
-  expect(await screen.findByText("1 of 2 behind")).toBeInTheDocument();
-  await waitFor(() => expect(screen.getAllByTestId("notify-target-row")).toHaveLength(1));
-  const behindRow = screen.getByTestId("notify-target-row");
-  expect(within(behindRow).getByText("10.0.0.3:53")).toBeInTheDocument();
-  // gave_up reads "not acknowledged", never "gave up" — it resolves itself
-  // on the next edit and must not read as something to act on.
-  expect(within(behindRow).getByText("not acknowledged")).toBeInTheDocument();
-  expect(within(behindRow).getByText("connection refused")).toBeInTheDocument();
-  expect(screen.getByText("+ 1 current")).toBeInTheDocument();
-
-  await user.click(screen.getByTitle("Show every target"));
-  await waitFor(() => expect(screen.getAllByTestId("notify-target-row")).toHaveLength(2));
-  expect(screen.getByText("10.0.0.2:53")).toBeInTheDocument();
-  expect(screen.queryByText("+ 1 current")).not.toBeInTheDocument();
-});
-
-test("the collapsed hint names a never-notified target among the rest, not just current", async () => {
-  mockNotifies(1, [
-    notifyRow({ target: "10.0.0.2:53", state: "gave_up", attempts: 5, last_error: "REFUSED" }),
-    notifyRow({ target: "10.0.0.3:53", state: "current" }),
-    notifyRow({ target: "10.0.0.4:53", state: "never" }),
-  ]);
-  renderTransfers({ zone: zone({ id: 1, notify_to: "10.0.0.2, 10.0.0.3, 10.0.0.4" }) });
-  await screen.findByText("example.com");
-
-  expect(await screen.findByText("1 of 3 behind")).toBeInTheDocument();
-  expect(screen.getByText("+ 1 current, 1 never notified")).toBeInTheDocument();
-});
-
-test("retrying shows its attempt count, and a never-notified target shows — and when it was added", async () => {
-  const addedAt = Date.now() - 2 * 60_000;
-  mockNotifies(1, [
-    notifyRow({ target: "10.0.0.2:53", state: "retrying", attempts: 3, max_attempts: 5 }),
-    notifyRow({
-      target: "10.0.0.3:53",
-      state: "never",
-      notified_serial: 0,
-      notified_at: 0,
-      attempts: 0,
-      created_at: addedAt,
-    }),
-  ]);
-  renderTransfers({ zone: zone({ id: 1, notify_to: "10.0.0.2, 10.0.0.3" }) });
-  await screen.findByText("example.com");
-
-  // never doesn't count as behind, so only the retrying target earns a row
-  // by default — the roll-up says "1 of 2", not "2 of 2".
-  expect(await screen.findByText("1 of 2 behind")).toBeInTheDocument();
-  const row = await screen.findByTestId("notify-target-row");
-  expect(within(row).getByText("retrying · try 3/5")).toBeInTheDocument();
-
-  await userEvent.setup().click(screen.getByTitle("Show every target"));
-  const neverRow = screen.getByText("10.0.0.3:53").closest('[data-testid="notify-target-row"]');
-  expect(neverRow).not.toBeNull();
-  expect(within(neverRow as HTMLElement).getByText("never notified")).toBeInTheDocument();
-  expect(within(neverRow as HTMLElement).getByText("—")).toBeInTheDocument();
-  expect(within(neverRow as HTMLElement).getByText("added 2m ago")).toBeInTheDocument();
-});
-
-test("retrying with no attempts yet drops the try counter", async () => {
-  mockNotifies(1, [
-    notifyRow({ target: "10.0.0.2:53", state: "retrying", attempts: 0, max_attempts: 5 }),
-  ]);
-  renderTransfers({ zone: zone({ id: 1, notify_to: "10.0.0.2" }) });
-  await screen.findByText("example.com");
-
-  const row = await screen.findByTestId("notify-target-row");
-  expect(within(row).getByText("retrying")).toBeInTheDocument();
-  expect(within(row).queryByText(/try 0\/5/)).not.toBeInTheDocument();
-});
-
-test("Cancel returns to read mode and writes nothing", async () => {
-  const user = userEvent.setup();
-  let patched = false;
-  renderTransfers({ zone: zone({ id: 1, notify_to: "10.0.0.2" }) });
-  server.use(
-    http.patch("/api/v1/zones/1", () => {
-      patched = true;
-      return new HttpResponse(null, { status: 204 });
-    }),
-  );
-  await screen.findByText("example.com");
-  await openNotifyEdit(user);
-  await user.type(screen.getByLabelText(/^notify to$/i), ",typed-but-abandoned");
-
-  await user.click(screen.getByRole("button", { name: /^cancel editing notify targets$/i }));
-
-  expect(screen.queryByLabelText(/^notify to$/i)).not.toBeInTheDocument();
-  expect(screen.getByText("10.0.0.2")).toBeInTheDocument();
-  await new Promise((resolve) => setTimeout(resolve, 30));
-  expect(patched).toBe(false);
-});
-
-test("rejects a malformed entry before sending it", async () => {
-  const user = userEvent.setup();
-  let patched = false;
-  renderTransfers({ zone: zone({ id: 1, notify_to: "" }) });
-  server.use(
-    http.patch("/api/v1/zones/1", () => {
-      patched = true;
-      return new HttpResponse(null, { status: 204 });
-    }),
-  );
-  await screen.findByText("example.com");
-  await openNotifyEdit(user);
-
-  const field = screen.getByLabelText(/^notify to$/i);
-  await user.type(field, "not/a/host");
-  await user.click(screen.getByRole("button", { name: /^save$/i }));
-
-  expect(
-    await screen.findByText(
-      'notify target "not/a/host": host must be an IP address or a domain name',
-    ),
-  ).toBeInTheDocument();
-  await new Promise((resolve) => setTimeout(resolve, 30));
-  expect(patched).toBe(false);
-});
-
-test("saving a valid notify_to PATCHes the zone and returns to read mode", async () => {
-  const user = userEvent.setup();
-  let body: unknown;
-  renderTransfers({ zone: zone({ id: 1, notify_to: "" }) });
+function captureNotifyWrites() {
+  const writes: unknown[] = [];
   server.use(
     http.patch("/api/v1/zones/1", async ({ request }) => {
-      body = await request.json();
+      writes.push(await request.json());
       return new HttpResponse(null, { status: 204 });
     }),
   );
-  await screen.findByText("example.com");
-  await openNotifyEdit(user);
+  return writes;
+}
 
-  const field = screen.getByLabelText(/^notify to$/i);
-  await user.type(field, "10.0.0.2");
-  await user.click(screen.getByRole("button", { name: /^save$/i }));
-
-  await waitFor(() => expect(body).toEqual({ notify_to: "10.0.0.2" }));
-  await waitFor(() => expect(screen.queryByLabelText(/^notify to$/i)).not.toBeInTheDocument());
+test("automatic replicas remain visible with an empty manual list and distinct acknowledgement and heartbeat dates", async () => {
+  const addresses = ["10.0.1.12:53", "10.0.1.13:53", "10.0.1.14:53"];
+  mockReplicas(addresses);
+  mockNotifies(
+    1,
+    addresses.map((target) =>
+      notifyRow({ target, notified_at: Date.now() - 3 * 86_400_000, notified_serial: 10 }),
+    ),
+  );
+  renderTransfers({ zone: zone({ soa_serial: 10 }) });
+  expect(await screen.findByText("3 replicas are notified automatically.")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Manage in Sync" })).toHaveAttribute(
+    "href",
+    "/settings#sync",
+  );
+  expect(screen.getByText("Registered replicas only")).toBeInTheDocument();
+  expect(screen.queryByText("No targets are notified.")).not.toBeInTheDocument();
+  expect(screen.queryByText("192.0.2.50:53")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Edit manual target/ })).not.toBeInTheDocument();
+  expect(await screen.findAllByText("Current")).toHaveLength(3);
+  const rows = screen.getAllByTestId("notify-target-row");
+  expect(rows).toHaveLength(3);
+  rows.forEach((row, i) => {
+    expect(row).toHaveTextContent(addresses[i]);
+    expect(row).toHaveTextContent("10");
+    expect(row).toHaveTextContent("3d ago");
+    expect(row).toHaveTextContent("just now");
+  });
 });
 
-test("shows the row for a secondary too", async () => {
-  mockNotifies(1, [notifyRow({ target: "10.0.0.9:53", state: "current" })]);
-  renderTransfers({ zone: secondary({ notify_to: "10.0.0.9" }) });
-  await screen.findByText("e412.in");
+test("no configuration or history shows an empty state and an add action", async () => {
+  renderTransfers({ zone: zone() });
+  expect(await screen.findByText("No notification targets configured.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add manual target" })).toBeEnabled();
+  expect(screen.queryByTestId("notify-target-row")).not.toBeInTheDocument();
+});
 
-  expect(screen.getByText("10.0.0.9")).toBeInTheDocument();
-  expect(await screen.findByText("all 1 current")).toBeInTheDocument();
+test("a registry error does not hide known delivery status or claim that nobody can transfer", async () => {
+  server.use(
+    http.get("/api/v1/sync/status", () =>
+      HttpResponse.json({ role: "main", last_error: "unavailable" }),
+    ),
+  );
+  mockNotifies(1, [notifyRow()]);
+  renderTransfers({ zone: zone() });
+  expect(await screen.findByText("Couldn’t load Sync replicas.")).toBeInTheDocument();
+  expect(await screen.findByText("10.0.0.2:53")).toBeInTheDocument();
+  expect(screen.queryByText("No peer may transfer this zone.")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Edit manual target/ })).not.toBeInTheDocument();
+});
+
+test("every delivery stays visible, including failure details and never-notified targets", async () => {
+  mockNotifies(1, [
+    notifyRow({ target: "10.0.0.2:53" }),
+    notifyRow({ target: "10.0.0.3:53", state: "gave_up", last_error: "connection refused" }),
+    notifyRow({
+      target: "10.0.0.4:53",
+      state: "never",
+      notified_at: 0,
+      notified_serial: 0,
+      created_at: Date.now() - 120000,
+    }),
+    notifyRow({ target: "10.0.0.5:53", state: "retrying", attempts: 3, max_attempts: 5 }),
+    notifyRow({ target: "10.0.0.6:53", state: "retrying", attempts: 0 }),
+  ]);
+  renderTransfers({
+    zone: zone({ notify_to: "10.0.0.2, 10.0.0.3, 10.0.0.4, 10.0.0.5, 10.0.0.6" }),
+  });
+  await screen.findByText("Current");
+  const rows = screen.getAllByTestId("notify-target-row");
+  expect(rows).toHaveLength(5);
+  expect(rows[1]).toHaveTextContent("Not acknowledged");
+  expect(rows[1]).toHaveTextContent("connection refused");
+  expect(rows[2]).toHaveTextContent("Never notified");
+  expect(rows[2]).toHaveTextContent("—");
+  expect(rows[2]).toHaveTextContent("Added 2m ago");
+  expect(rows[3]).toHaveTextContent("Retrying · try 3/5");
+  expect(within(rows[4]).getByText("Retrying")).toBeInTheDocument();
+});
+
+test("adding a signed manual target keeps other manual entries and never copies Sync addresses", async () => {
+  const user = userEvent.setup();
+  mockReplicas(["10.0.1.12:53"]);
+  const writes = captureNotifyWrites();
+  renderTransfers({ zone: zone({ notify_to: "[fd00::2]:5353 key:old., 192.0.2.10:53" }) });
+  await screen.findByText("1 replica is notified automatically.");
+  await user.click(screen.getByRole("button", { name: "Add manual target" }));
+  expect(screen.getByText("10.0.1.12:53")).toBeInTheDocument();
+  const address = screen.getByLabelText("DNS address");
+  expect(address).toHaveValue("");
+  await user.type(address, "ns2.example.com:5353");
+  await user.selectOptions(
+    screen.getByLabelText("TSIG key"),
+    await screen.findByRole("option", { name: "xfer.example.com." }),
+  );
+  await user.click(screen.getByRole("button", { name: "Add target" }));
+  await waitFor(() =>
+    expect(writes).toEqual([
+      {
+        notify_to:
+          "[fd00::2]:5353 key:old., 192.0.2.10:53, ns2.example.com:5353 key:xfer.example.com.",
+      },
+    ]),
+  );
+  await waitFor(() => expect(screen.queryByLabelText("DNS address")).not.toBeInTheDocument());
+});
+
+test("editing a manual address preserves its unlisted signing key and other addresses", async () => {
+  const user = userEvent.setup();
+  const writes = captureNotifyWrites();
+  renderTransfers({ zone: zone({ notify_to: "10.0.0.2:53 key:legacy., 10.0.0.3:53" }) });
+  await user.click(await screen.findByRole("button", { name: "Edit manual target 10.0.0.2:53" }));
+  await screen.findByRole("option", { name: "xfer.example.com." });
+  const field = screen.getByLabelText("DNS address");
+  expect(field).toHaveValue("10.0.0.2:53");
+  expect(screen.getByLabelText("TSIG key")).toHaveValue("legacy.");
+  await user.clear(field);
+  await user.type(field, "fd00::4");
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(writes).toEqual([{ notify_to: "fd00::4 key:legacy., 10.0.0.3:53" }]));
+});
+
+test("removing the last manual target requires confirmation and leaves Sync alone", async () => {
+  const user = userEvent.setup();
+  const writes = captureNotifyWrites();
+  mockReplicas(["10.0.1.12:53"]);
+  renderTransfers({ zone: zone({ notify_to: "10.0.0.2:53" }) });
+  await user.click(await screen.findByRole("button", { name: "Edit manual target 10.0.0.2:53" }));
+  await user.click(screen.getByRole("button", { name: "Remove target" }));
+  expect(writes).toEqual([]);
+  await user.click(screen.getByRole("button", { name: "Confirm removal" }));
+  await waitFor(() => expect(writes).toEqual([{ notify_to: "" }]));
+});
+
+test("invalid input, duplicate targets and cancellation leave saved targets unchanged", async () => {
+  const user = userEvent.setup();
+  const writes = captureNotifyWrites();
+  mockReplicas(["10.0.1.12:53"]);
+  renderTransfers({ zone: zone({ notify_to: "10.0.0.2:53" }) });
+  await screen.findByText("1 replica is notified automatically.");
+  await user.click(screen.getByRole("button", { name: "Add manual target" }));
+  const field = screen.getByLabelText("DNS address");
+  for (const [value, message] of [
+    ["not/a/host", "host must be an IP address or a domain name"],
+    ["a, b", "Enter one address"],
+    ["10.0.0.2", "already a manual target"],
+    ["10.0.1.12", "Sync already notifies"],
+  ]) {
+    await user.clear(field);
+    await user.type(field, value);
+    await user.click(screen.getByRole("button", { name: "Add target" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(field).toHaveAttribute("aria-invalid", "true");
+  }
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByLabelText("DNS address")).not.toBeInTheDocument();
+  expect(writes).toEqual([]);
+});
+
+test("a secondary can notify manual targets but never inherits primary Sync peers", async () => {
+  mockReplicas(["10.0.1.12:53"]);
+  mockNotifies(1, [notifyRow({ target: "10.0.0.9:53" })]);
+  renderTransfers({ zone: secondary({ notify_to: "10.0.0.9:53" }) });
+  expect(await screen.findByText("Current")).toBeInTheDocument();
+  expect(screen.getByText("10.0.0.9:53")).toBeInTheDocument();
+  expect(screen.queryByText("10.0.1.12:53")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add manual target" })).toBeEnabled();
 });
 
 /** A forwarder with two upstreams, in the canonical spelling the server
@@ -2219,7 +2190,7 @@ test("a forwarder has no SOA band, no records grid and no record controls", asyn
   expect(screen.queryByTestId("record-form-row")).not.toBeInTheDocument();
   // Forwarders cannot serve zone transfers.
   expect(screen.queryByRole("button", { name: /^edit allow transfer$/i })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /^edit notify targets$/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^add manual target$/i })).not.toBeInTheDocument();
 });
 
 test("a forwarder offers neither Refresh now nor Export, but keeps the zone actions", async () => {
@@ -2335,7 +2306,7 @@ test("a stub has no SOA band, no record filter, no allow-transfer row and no not
   expect(screen.queryByLabelText(/filter by name/i)).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/filter by record type/i)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^edit allow transfer$/i })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /^edit notify targets$/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^add manual target$/i })).not.toBeInTheDocument();
 });
 
 // Refresh is `secondary || stub` — a stub has a master and something to fetch from
@@ -3111,4 +3082,5 @@ test("a replica says who manages it and leaves a primary zone read-only", async 
   await userEvent.keyboard("{Escape}");
   await userEvent.click(await screen.findByRole("button", { name: /^transfers/i }));
   expect(screen.getByRole("button", { name: "Edit allow transfer" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Add manual target" })).not.toBeInTheDocument();
 });

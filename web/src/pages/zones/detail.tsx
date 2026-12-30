@@ -52,7 +52,7 @@ import {
 import { ApiError } from "../../api/client";
 import type { Zone, ZoneRecord } from "../../api/types";
 import { parseACL } from "../../lib/acl";
-import { isNotifyBehind, notifyRestLabel, notifyRollup, parseNotifyTo } from "../../lib/notify";
+import { notifyRollup } from "../../lib/notify";
 import {
   useCreateZoneRecord,
   useDeleteZone,
@@ -65,16 +65,16 @@ import {
   useZone,
   useZoneNotifies,
   useZoneRecords,
-  type ZoneNotify,
   type ZoneUpdateInput,
 } from "../../hooks/use-zones";
 import { useTSIGKeys } from "../../hooks/use-tsig-keys";
-import { useSharedReadOnly } from "../../hooks/use-sync";
+import { useSharedReadOnly, useSyncStatus } from "../../hooks/use-sync";
 import { ManagedNotice } from "../../components/managed-notice";
 import { StaleDataAlert } from "../../components/stale-data-alert";
 import { NotFound } from "../not-found";
 import { useMediaQuery, PHONE } from "../../hooks/use-media-query";
 import { ZoneEditor, fieldStyle, selectStyle } from "./editor";
+import { Notifications } from "./notifications";
 import { useZoneFilters, ZoneFilters } from "./filters";
 import { formatDuration, relativeTime } from "../../lib/format";
 import { RenameDialog } from "../dialogs";
@@ -642,6 +642,16 @@ function soaDefaults(zone: Zone): SoaFormValues {
   };
 }
 
+function timerHint(value: string) {
+  if (!soaFieldSchema.safeParse(value).success) return "";
+  const seconds = Number(value);
+  if (seconds === 0) return "0 sec";
+  if (seconds % 86400 === 0) return seconds === 86400 ? "1 day" : seconds / 86400 + " days";
+  if (seconds % 3600 === 0) return seconds / 3600 + " hr";
+  if (seconds % 60 === 0) return seconds / 60 + " min";
+  return seconds + " sec";
+}
+
 function SoaField({
   control,
   name,
@@ -665,11 +675,16 @@ function SoaField({
       control={control}
       name={name}
       render={({ field }) => (
-        <FormItem className={cn("min-w-0 gap-1.5", !unit && "max-sm:col-span-2")}>
-          <FormLabel>
-            {label}
-            {unit && " (s)"}
-          </FormLabel>
+        <FormItem className="min-w-0 gap-1.5">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+            <FormLabel className="text-sm font-medium">
+              {label}
+              {unit && <span className="sr-only"> (seconds)</span>}
+            </FormLabel>
+            {unit && (
+              <span className="text-[13px] text-muted-foreground">{timerHint(field.value)}</span>
+            )}
+          </div>
           <div className="relative flex min-w-0 items-center gap-1">
             <FormControl>
               <Input
@@ -677,9 +692,18 @@ function SoaField({
                 aria-label={label}
                 readOnly={readOnly}
                 inputMode={unit === undefined ? undefined : "numeric"}
-                className={cn(fieldStyle, "h-11 sm:h-11 font-mono", copyable && "pr-9")}
+                className={cn(fieldStyle, "h-11 sm:h-11 font-mono", copyable ? "pr-9" : "pr-7")}
+                aria-description={unit ? "Seconds" : undefined}
               />
             </FormControl>
+            {unit && (
+              <span
+                aria-hidden
+                className="pointer-events-none absolute right-3 text-sm text-muted-foreground"
+              >
+                {unit}
+              </span>
+            )}
             {/* The value being edited, not the saved one: what is on screen
                   is what the button should hand over, and an unsaved edit is
                   still the thing the operator is looking at. */}
@@ -718,6 +742,7 @@ function SoaBand({ zone }: { zone: Zone }) {
   }, [soa_ns, soa_mbox, soa_refresh, soa_retry, soa_expire, soa_minimum, form]);
 
   function onSubmit(values: SoaFormValues) {
+    if (readOnly || !changed || updateZone.isPending) return;
     updateZone.mutate(
       {
         id: zone.id,
@@ -729,7 +754,10 @@ function SoaBand({ zone }: { zone: Zone }) {
         soa_minimum: Number(values.soa_minimum),
       },
       {
-        onSuccess: () => toast.success("SOA saved"),
+        onSuccess: () => {
+          form.reset(values);
+          toast.success("SOA saved");
+        },
         onError: (err) =>
           toast.error(err instanceof ApiError ? err.message : "Couldn't save the SOA"),
       },
@@ -737,71 +765,58 @@ function SoaBand({ zone }: { zone: Zone }) {
   }
 
   const readOnly = sharedReadOnly || zone.type !== "primary";
+  const changed = Object.keys(form.formState.dirtyFields).length;
+  const fields = { control: form.control, readOnly: readOnly || updateZone.isPending };
   return (
     <Form {...form}>
-      <form className="px-4 pb-8 sm:px-6" onSubmit={form.handleSubmit(onSubmit)} noValidate>
-        <div className="flex flex-wrap items-center justify-between sm:min-h-16">
-          <h2 className="flex min-h-12 items-center text-lg font-bold">Start of authority</h2>
-          <div className="flex min-h-11 items-center gap-2 text-sm max-sm:w-full max-sm:justify-between">
-            <span className="text-muted-foreground">Serial number</span>
-            <span className="flex items-center gap-2 font-mono">
-              {zone.soa_serial}
-              <CopyButton value={String(zone.soa_serial)} label="Copy serial" />
-            </span>
-          </div>
-        </div>
-        <div className="grid max-w-[752px] grid-cols-2 gap-4 pt-3 sm:gap-x-5 sm:gap-y-6 sm:pt-1">
-          <SoaField
-            control={form.control}
-            name="soa_ns"
-            label="Primary name server"
-            copyable
-            readOnly={readOnly}
-          />
-          <SoaField
-            control={form.control}
-            name="soa_mbox"
-            label="Responsible mailbox"
-            copyable
-            readOnly={readOnly}
-          />
-          <SoaField
-            control={form.control}
-            name="soa_refresh"
-            label="Refresh"
-            unit="s"
-            readOnly={readOnly}
-          />
-          <SoaField
-            control={form.control}
-            name="soa_retry"
-            label="Retry"
-            unit="s"
-            readOnly={readOnly}
-          />
-          <SoaField
-            control={form.control}
-            name="soa_expire"
-            label="Expire"
-            unit="s"
-            readOnly={readOnly}
-          />
-          <SoaField
-            control={form.control}
-            name="soa_minimum"
-            label="Minimum TTL"
-            unit="s"
-            readOnly={readOnly}
-          />
+      <form className="flex min-h-full flex-col" onSubmit={form.handleSubmit(onSubmit)} noValidate>
+        <div className="grid gap-5 px-4 py-5 sm:px-6 sm:py-7 lg:grid-cols-2 lg:gap-0">
+          <section className="grid min-w-0 content-start gap-4 lg:border-r lg:pr-8">
+            <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-3">
+              <h2 className="text-lg font-bold tracking-tight">Start of authority</h2>
+              <span className="flex items-center gap-2 text-sm">
+                <span className="text-muted-foreground">Serial</span>
+                <span className="font-mono">{zone.soa_serial}</span>
+                <CopyButton value={String(zone.soa_serial)} label="Copy serial" />
+              </span>
+            </div>
+            <SoaField {...fields} name="soa_ns" label="Primary name server" copyable />
+            <SoaField {...fields} name="soa_mbox" label="Responsible mailbox" copyable />
+          </section>
+          <section className="grid min-w-0 grid-cols-2 content-start items-start gap-4 lg:pl-8">
+            <h2 className="col-span-2 flex min-h-9 items-center text-lg font-bold tracking-tight">
+              Timers
+            </h2>
+            <SoaField {...fields} name="soa_refresh" label="Refresh" unit="s" />
+            <SoaField {...fields} name="soa_retry" label="Retry" unit="s" />
+            <SoaField {...fields} name="soa_expire" label="Expire" unit="s" />
+            <SoaField {...fields} name="soa_minimum" label="Minimum TTL" unit="s" />
+          </section>
         </div>
         {!readOnly && (
-          <Button
-            className="mt-6 h-11 max-sm:w-full sm:w-[142px]"
-            type="submit"
-            disabled={!form.formState.isDirty || updateZone.isPending}
-          >
-            {updateZone.isPending ? "Saving…" : "Save changes"}
-          </Button>
+          <div className="sticky bottom-0 z-10 mt-auto flex flex-wrap items-center gap-3 border-t bg-card px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:mt-0 sm:min-h-20 sm:px-6">
+            <output className="mr-auto text-sm max-sm:w-full">
+              {changed
+                ? `${changed} unsaved ${changed === 1 ? "change" : "changes"}`
+                : "No unsaved changes"}
+            </output>
+            <Button
+              variant="ghost"
+              type="button"
+              className="h-11 text-primary max-sm:flex-1 max-sm:border"
+              disabled={!changed || updateZone.isPending}
+              onClick={() => form.reset()}
+            >
+              Discard
+            </Button>
+            <Button
+              className="h-11 max-sm:flex-[2] sm:w-[142px]"
+              type="submit"
+              disabled={!changed || updateZone.isPending}
+            >
+              {updateZone.isPending ? "Saving…" : "Save changes"}
+            </Button>
+          </div>
         )}
       </form>
     </Form>
@@ -1086,7 +1101,7 @@ function InlineValueRow({
   cancelLabel,
   placeholder,
   read,
-  warning,
+  editText = "Edit",
   editExtra,
   footer,
 }: {
@@ -1097,7 +1112,7 @@ function InlineValueRow({
   cancelLabel: string;
   placeholder: string;
   read: ReactNode;
-  warning?: string;
+  editText?: string;
   editExtra?: ReactNode;
   footer?: ReactNode;
 }) {
@@ -1115,7 +1130,7 @@ function InlineValueRow({
             aria-label={editLabel}
             onClick={edit.start}
           >
-            {editLabel === "Edit notify targets" ? "Edit targets" : "Edit"}
+            {editText}
           </Button>
         )}
       </div>
@@ -1158,18 +1173,8 @@ function InlineValueRow({
             )}
           </ZoneEditor>
         </Form>
-      ) : warning ? (
-        <div className="flex min-h-11 items-center gap-2 border-t bg-card px-4 text-[13px] sm:px-6">
-          <TriangleAlert size={15} className="text-warning-foreground" />
-          {warning}
-        </div>
       ) : (
-        <div className="flex min-h-[46px] flex-wrap items-center gap-2 border-t px-4 py-2 text-sm sm:px-6">
-          {inputLabel !== caption && (
-            <span className="w-[124px] text-muted-foreground sm:w-[184px]">{inputLabel}</span>
-          )}
-          {read}
-        </div>
+        read
       )}
       {footer}
     </section>
@@ -1185,16 +1190,25 @@ const allowTransferSchema = z.object({
   }),
 });
 
-function xfrServedLine(zone: Zone): string {
-  if (zone.last_xfr_at === 0) return "No requests yet";
-  if (zone.last_xfr_error === "") {
-    return `Last served ${relativeTime(zone.last_xfr_at)} to ${zone.last_xfr_peer}`;
+function LastTransfer({ zone }: { zone: Zone }) {
+  if (!zone.last_xfr_at) return <>No requests yet</>;
+  if (zone.last_xfr_error) {
+    return (
+      <span className="text-warning-foreground">
+        Refused {zone.last_xfr_peer} — {zone.last_xfr_error}
+      </span>
+    );
   }
-  return `Refused ${zone.last_xfr_peer} — ${zone.last_xfr_error}`;
+  return (
+    <span>
+      <span className="font-mono">{zone.last_xfr_peer}</span>
+      <span className="text-muted-foreground"> · {relativeTime(zone.last_xfr_at)}</span>
+    </span>
+  );
 }
 
-/** Show the outbound transfer ACL and last request. */
-function AllowTransferBand({ zone }: { zone: Zone }) {
+/** The explicit ACL is in addition to registered, authenticated Sync peers. */
+function AllowTransferBand({ zone, registered }: { zone: Zone; registered: boolean | undefined }) {
   const edit = useInlineValueEdit({
     zoneId: zone.id,
     saved: zone.allow_transfer,
@@ -1211,33 +1225,36 @@ function AllowTransferBand({ zone }: { zone: Zone }) {
       caption="Outgoing transfers"
       inputLabel="Allow transfer"
       editLabel="Edit allow transfer"
+      editText="Edit access"
       cancelLabel="Cancel editing allow transfer"
       placeholder="10.0.0.0/24, key:ns2"
-
       read={
-        <>
-          {/* The saved value, mono — muted when there is none, so an empty
-              ACL reads as a stated fact rather than a blank field waiting to
-              be filled in. */}
-          <span
-            className={cn(
-              "min-w-0 wrap-anywhere font-mono text-sm",
-              hasAcl ? "text-foreground" : "text-muted-foreground",
-            )}
-            title={hasAcl ? zone.allow_transfer : undefined}
-          >
-            {hasAcl ? zone.allow_transfer : "No peer may transfer this zone."}
-          </span>
-          {/* Only with something to copy — an empty ACL is a stated fact, not
-              a value. Same rule the primaries row follows. */}
-          {hasAcl && <CopyButton value={zone.allow_transfer} label="Copy allow transfer" />}
-          <div className="flex min-h-10 w-full items-center gap-2 border-t pt-2">
-            <span className="w-[124px] shrink-0 text-muted-foreground sm:w-[184px]">
-              Last transfer
-            </span>
-            <span className="min-w-0 wrap-anywhere">{xfrServedLine(zone)}</span>
+        <dl className="grid gap-3 px-4 pb-5 text-sm sm:grid-cols-[2fr_3fr] sm:gap-6 sm:px-6">
+          <div className="flex min-w-0 justify-between gap-2 sm:flex-col sm:justify-start">
+            <dt className="shrink-0 text-muted-foreground">Allow transfer</dt>
+            <dd className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 wrap-anywhere max-sm:text-right sm:justify-start">
+              {hasAcl ? (
+                <>
+                  <span className="font-mono">{zone.allow_transfer}</span>
+                  <CopyButton value={zone.allow_transfer} label="Copy allow transfer" />
+                  {registered && <span>and registered replicas</span>}
+                </>
+              ) : registered === undefined ? (
+                "No manual access rules"
+              ) : registered ? (
+                "Registered replicas only"
+              ) : (
+                "No peer may transfer this zone."
+              )}
+            </dd>
           </div>
-        </>
+          <div className="flex min-w-0 justify-between gap-2 sm:flex-col sm:justify-start">
+            <dt className="shrink-0 text-muted-foreground">Last transfer</dt>
+            <dd className="min-w-0 wrap-anywhere max-sm:text-right">
+              <LastTransfer zone={zone} />
+            </dd>
+          </div>
+        </dl>
       }
     />
   );
@@ -1328,7 +1345,7 @@ function UpstreamRow({ zone }: { zone: Zone }) {
       placeholder={forwarder ? "10.0.0.1, 10.0.0.2:5353" : "192.168.150.1:53"}
       editExtra={signs && <TSIGKeySelect keys={keys} value={keyId} onChange={setKeyId} />}
       read={
-        <>
+        <div className="flex min-h-[46px] flex-wrap items-center gap-2 border-t px-4 py-2 text-sm sm:px-6">
           <span
             className={cn(
               "min-w-0 wrap-anywhere font-mono text-sm",
@@ -1355,7 +1372,7 @@ function UpstreamRow({ zone }: { zone: Zone }) {
               {note}
             </span>
           )}
-        </>
+        </div>
       }
       footer={
         /*
@@ -1462,201 +1479,6 @@ function ForwarderConsequence({ zone }: { zone: Zone }) {
   );
 }
 
-// ── The notify-out band ───────────────────────────────────────────────────
-
-const notifyToSchema = z.object({
-  // Same reasoning as allow_transfer's own schema above: "valid" means
-  // "parses as notify_to", which only parseNotifyTo can answer — see
-  // lib/notify.ts's own top comment on why the client-side port is worth
-  // having and why it is never the last word.
-  value: z.string().superRefine((value, ctx) => {
-    const result = parseNotifyTo(value);
-    if (!result.ok) ctx.addIssue({ code: "custom", message: result.error });
-  }),
-});
-
-function notifyStateLabel(row: ZoneNotify): string {
-  switch (row.state) {
-    case "current":
-      return "current";
-    case "never":
-      return "never notified";
-    case "retrying":
-      return row.attempts > 0 ? `retrying · try ${row.attempts}/${row.max_attempts}` : "retrying";
-    case "gave_up":
-      return "not acknowledged";
-  }
-}
-
-/** "—" for a target that has never been delivered — there is no serial to
- * show — the last serial it actually acknowledged otherwise. */
-function notifySerial(row: ZoneNotify): string {
-  return row.state === "never" ? "—" : String(row.notified_serial);
-}
-
-/** What a target's row is dated by: `notified_at` for anything that has
- * ever landed, `created_at` — when the target was added — for one that
- * hasn't. `never`'s `notified_at` is always 0, and dating the row by it
- * would read as "0 ago" rather than what it actually means. */
-function notifyWhen(row: ZoneNotify): string {
-  if (row.state === "never") return `added ${relativeTime(row.created_at)}`;
-  return relativeTime(row.notified_at);
-}
-
-function NotifyTargetRow({ row }: { row: ZoneNotify }) {
-  const behind = isNotifyBehind(row.state);
-  return (
-    <dl data-testid="notify-target-row" className="border-b text-sm">
-      {[
-        ["Target", row.target],
-        ["Last serial", notifySerial(row)],
-        [row.state === "never" ? "Created" : "Last success", notifyWhen(row)],
-        ["Status", notifyStateLabel(row)],
-        ["Last error", row.last_error],
-      ].map(
-        ([key, value]) =>
-          value && (
-            <div key={key} className="flex min-h-[46px] items-center gap-2 border-t py-2">
-              <dt className="w-[124px] shrink-0 text-muted-foreground sm:w-[184px]">{key}</dt>
-              <dd
-                className={cn(
-                  "flex min-w-0 items-center gap-2 wrap-anywhere font-mono",
-                  (key === "Status" || key === "Last error") &&
-                    (behind ? "text-warning-foreground" : "text-muted-foreground"),
-                )}
-              >
-                {value}
-                {key === "Target" && <CopyButton value={row.target} label="Copy target" />}
-              </dd>
-            </div>
-          ),
-      )}
-    </dl>
-  );
-}
-
-/** Show delivery status for each NOTIFY target. */
-function NotifyBand({
-  zone,
-  notifies,
-}: {
-  zone: Zone;
-  notifies: ReturnType<typeof useZoneNotifies>;
-}) {
-  const [showAll, setShowAll] = useState(false);
-
-  const edit = useInlineValueEdit({
-    zoneId: zone.id,
-    saved: zone.notify_to,
-    schema: notifyToSchema,
-    payload: (value) => ({ notify_to: value }),
-    savedMessage: "Notify targets saved",
-    failedMessage: "Couldn't save notify targets",
-  });
-
-  const hasValue = zone.notify_to !== "";
-  const rows = notifies.data ?? [];
-  const rollup = notifyRollup(rows);
-  // A query that hasn't landed yet (or never will) reads as zero targets
-  // above, which would otherwise flash "no targets" ahead of a value this
-  // page already knows is set — so pending/error get their own words
-  // instead of borrowing the empty state's.
-  const summaryLabel = notifies.isPending
-    ? "loading…"
-    : notifies.isError
-      ? "couldn't load targets"
-      : rollup.label;
-  const behindRows = rows.filter((r) => isNotifyBehind(r.state));
-  const restRows = rows.filter((r) => !isNotifyBehind(r.state));
-  // Don't repeat a single target above its own expanded delivery details.
-  const singleFailure =
-    !notifies.isError && rows.length === 1 && behindRows[0]?.target === zone.notify_to;
-
-  return (
-    <InlineValueRow
-      edit={edit}
-      caption="Notifications"
-      inputLabel="Notify to"
-      editLabel="Edit notify targets"
-      cancelLabel="Cancel editing notify targets"
-      placeholder="10.0.0.2, 10.0.0.3 key:ns2"
-      warning={singleFailure ? "1 notification is behind" : undefined}
-      read={
-        <>
-          <span
-            className={cn(
-              "min-w-0 wrap-anywhere font-mono text-sm",
-              hasValue ? "text-foreground" : "text-muted-foreground",
-            )}
-            title={hasValue ? zone.notify_to : undefined}
-          >
-            {hasValue ? zone.notify_to : "No targets are notified."}
-          </span>
-          {hasValue && <CopyButton value={zone.notify_to} label="Copy notify targets" />}
-          {/* Doubles as the disclosure: with anything to expand it is a real
-              button (Enter/Space-operable, aria-expanded carries the state);
-              with nothing to show it is inert text rather than a control
-              that does nothing on click. */}
-          {restRows.length > 0 ? (
-            <button
-              type="button"
-              onClick={() => setShowAll((v) => !v)}
-              aria-expanded={showAll}
-              title={showAll ? "Show only targets behind" : "Show every target"}
-              className={cn(
-                "ml-auto flex min-h-9 cursor-pointer items-center gap-1 text-sm hover:text-foreground",
-                rollup.behind > 0 ? "text-warning-foreground" : "text-muted-foreground",
-              )}
-            >
-              <ChevronRight
-                aria-hidden="true"
-                className={cn("size-2.5 shrink-0 transition-transform", showAll && "rotate-90")}
-              />
-              {summaryLabel}
-            </button>
-          ) : (
-            <span
-              className={cn(
-                "ml-auto text-[13px]",
-                rollup.behind > 0 ? "text-warning-foreground" : "text-muted-foreground",
-              )}
-            >
-              {summaryLabel}
-            </span>
-          )}
-        </>
-      }
-      footer={
-        /* Behind targets always show; the rest sit behind the caret above. */
-        <div className="px-4 sm:px-6">
-          {behindRows.length > 0 && (
-            <div>
-              {behindRows.map((row) => (
-                <NotifyTargetRow key={row.target} row={row} />
-              ))}
-              {!showAll && restRows.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setShowAll(true)}
-                  className="min-h-11 cursor-pointer text-sm text-muted-foreground hover:text-foreground"
-                >
-                  {notifyRestLabel(restRows)}
-                </button>
-              )}
-            </div>
-          )}
-          {showAll && restRows.length > 0 && (
-            <div>
-              {restRows.map((row) => (
-                <NotifyTargetRow key={row.target} row={row} />
-              ))}
-            </div>
-          )}
-        </div>
-      }
-    />
-  );
-}
 export function ZoneDetail() {
   const params = useParams<{ id: string }>();
   const zoneId = Number(params.id);
@@ -1694,13 +1516,29 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
   const { name: nameFilter, type: typeFilter } = filters;
   const hasTransfers = zone.data?.type === "primary" || zone.data?.type === "secondary";
   const hasSettings = zone.data?.type === "primary" || zone.data?.type === "internal";
-  const notifies = useZoneNotifies(zoneId, hasTransfers);
   const tab =
     filters.tab === "settings" && hasSettings
       ? "settings"
       : filters.tab === "transfers" && hasTransfers
         ? "transfers"
         : "records";
+  const notifies = useZoneNotifies(zoneId, {
+    enabled: hasTransfers,
+    watchEmpty: tab === "transfers",
+  });
+  const primary = zone.data?.type === "primary";
+  const sync = useSyncStatus(primary && tab === "transfers");
+  // A Sync key grants registered replicas access to primary zones only.
+  // Keep an unavailable registry distinct from a known empty registry.
+  const syncUnavailable =
+    primary && (sync.isError || (sync.data?.role === "main" && !!sync.data.last_error));
+  const hasSyncKey = primary && sync.data?.role === "main" && sync.data.sync_key;
+  const registered =
+    syncUnavailable || (primary && sync.isPending)
+      ? undefined
+      : hasSyncKey
+        ? (sync.data?.replicas ?? [])
+        : [];
   const behind = notifyRollup(notifies.data ?? []).behind;
   const notification =
     behind === 1 ? "1 notification is behind" : behind + " notifications are behind";
@@ -2157,8 +1995,15 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
           <SoaBand zone={z} />
         ) : tab === "transfers" ? (
           <>
-            <AllowTransferBand zone={z} />
-            <NotifyBand zone={z} notifies={notifies} />
+            <Notifications
+              key={z.notify_to}
+              zone={z}
+              notifies={notifies}
+              registered={registered}
+              syncUnavailable={syncUnavailable}
+              readOnly={sharedReadOnly}
+            />
+            <AllowTransferBand zone={z} registered={registered && registered.length > 0} />
           </>
         ) : (
           <>

@@ -1,7 +1,7 @@
 /** Mirror the server's notify_to grammar for inline validation. */
 
 import { canonicalDomainName, isValidACLKeyName, parseAddress } from "./acl";
-import { splitHostPort } from "./hostport";
+import { joinHostPort, splitHostPort } from "./hostport";
 
 const NOTIFY_KEY_PREFIX = "key:";
 /** notifyto.go's own default — `zones.DefaultPrimaryPort`, the port any
@@ -31,6 +31,27 @@ export function parseNotifyTo(s: string): NotifyToParseResult {
     targets.push(result.target);
   }
   return { ok: true, targets };
+}
+
+export interface ManualTarget {
+  raw: string;
+  address: string;
+  key: string;
+}
+
+// The server supplies canonical host:port entries. Keep the saved spelling of
+// untouched entries, including the signing key, when PATCHing the whole list.
+export function manualTargets(value: string): ManualTarget[] {
+  return value
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((raw) => {
+      const parsed = parseNotifyTarget(raw);
+      if (!parsed.ok) return { raw, address: raw, key: "" };
+      const { host, port, key } = parsed.target;
+      return { raw, address: joinHostPort(host, String(port)), key };
+    });
 }
 
 /**
@@ -129,11 +150,6 @@ function isValidNotifyHost(host: string): boolean {
  * about it. */
 type NotifyState = "never" | "current" | "retrying" | "gave_up";
 
-/**
- * Whether a target's state counts as *behind* — the roll-up's own count, and the
- * same rule that decides which targets earn a row of their own before the caret is
- * opened.
- */
 export function isNotifyBehind(state: NotifyState): boolean {
   return state === "retrying" || state === "gave_up";
 }
@@ -146,19 +162,11 @@ interface NotifyRollup {
   total: number;
 }
 
-/** How many of `targets` have never been notified — the one fact that
- * splits a behind-free group into "all current" and "current, but not all
- * of it". Shared by `notifyRollup`'s own resting branch and
- * `notifyRestLabel` below, which describes the same kind of group (never
- * a behind target in it — those already have a row of their own). */
 function neverNotifiedCount(targets: readonly { state: NotifyState }[]): number {
   return targets.filter((t) => t.state === "never").length;
 }
 
-/**
- * The zone detail page's whole answer to "is NOTIFY working here?" in one line — the
- * glance that stands in for four rows saying "current" four times.
- */
+/** Compact status for the zone list and records tab. */
 export function notifyRollup(targets: readonly { state: NotifyState }[]): NotifyRollup {
   const total = targets.length;
   if (total === 0) return { label: "no targets", behind: 0, total: 0 };
@@ -170,16 +178,4 @@ export function notifyRollup(targets: readonly { state: NotifyState }[]): Notify
       ? `all ${total} current`
       : `${total - never} of ${total} current, ${never} never notified`;
   return { label, behind: 0, total };
-}
-
-/**
- * "+N current" / "+N never notified" / "+N current, M never notified" — the row
- * list's own hint for whatever the caret hasn't opened yet.
- */
-export function notifyRestLabel(targets: readonly { state: NotifyState }[]): string {
-  const never = neverNotifiedCount(targets);
-  const current = targets.length - never;
-  if (never === 0) return `+ ${current} current`;
-  if (current === 0) return `+ ${never} never notified`;
-  return `+ ${current} current, ${never} never notified`;
 }
