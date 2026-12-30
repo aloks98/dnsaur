@@ -5,14 +5,13 @@ import { PageAction } from "../../components/phone-action";
 import { useSharedReadOnly } from "../../hooks/use-sync";
 
 export const COMPACT_TOOLBAR = "(max-width: 959px)";
-export const toolbar =
-  "flex items-center gap-2.5 px-4 py-2.5 sm:flex-wrap sm:gap-3 sm:px-6 sm:py-4";
+export const toolbar = "flex items-center gap-2 px-4 py-2 sm:flex-wrap sm:gap-3 sm:px-6 sm:py-4";
 export const heading =
-  "hidden min-h-[38px] items-center border-b bg-card text-[13px] text-muted-foreground";
+  "hidden min-h-[38px] items-center border-b bg-card text-xs text-muted-foreground";
 export const selectStyle =
   "min-w-0 w-full h-11 sm:h-9 bg-white dark:bg-card [&>select]:h-full [&>select]:rounded-none [&>select]:border-input [&>select]:bg-transparent dark:[&>select]:bg-transparent [&>select]:truncate";
 export const toggleStyle =
-  "data-[size=default]:w-9 data-[size=default]:h-[21px] px-px data-unchecked:bg-muted-foreground dark:data-unchecked:bg-muted-foreground after:-inset-x-1 after:-inset-y-3 [&>span[data-checked]]:translate-x-4";
+  "data-[size=default]:w-9 data-[size=default]:h-5 border-2 data-unchecked:bg-muted-foreground dark:data-unchecked:bg-muted-foreground after:-inset-x-1 after:-inset-y-3 [&>span[data-checked]]:translate-x-4";
 
 export function AddButton({
   label,
@@ -129,7 +128,7 @@ export function RowActions({
         aria-label={`Actions for ${name}`}
         className="max-h-(--available-height) max-w-[calc(100vw-2rem)] gap-0 overflow-y-auto p-2 [overflow-wrap:anywhere]"
       >
-        <div className="flex flex-col gap-1 border-b px-3 py-2 text-[13px] text-muted-foreground">
+        <div className="flex flex-col gap-1 border-b px-3 py-2 text-xs text-muted-foreground">
           <p className="text-sm font-medium text-foreground">{name}</p>
           {children}
         </div>

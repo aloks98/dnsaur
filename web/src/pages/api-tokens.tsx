@@ -291,7 +291,7 @@ function NewTokenDialog({ onClose }: { onClose: (id?: number) => void }) {
 
 const grid =
   "md:grid md:grid-cols-[minmax(0,1.5fr)_minmax(9rem,1.2fr)_0.75fr_0.9fr_0.85fr_4rem] md:items-center md:gap-3";
-const gutter = "px-4.5 sm:px-[5%]";
+const gutter = "px-4 sm:px-6 lg:px-16";
 
 function TokenDetails({
   token,
@@ -365,7 +365,7 @@ export function ApiTokens() {
           className={cn(
             grid,
             gutter,
-            "hidden min-h-10 border-y bg-card text-[13px] font-medium text-muted-foreground",
+            "hidden min-h-10 border-y bg-card text-xs font-medium text-muted-foreground",
           )}
         >
           <span>Token name</span>
@@ -385,7 +385,7 @@ export function ApiTokens() {
               t.id === created && "bg-accent",
             )}
           >
-            <p className="text-[15px] font-medium wrap-anywhere max-md:mb-1">{t.name}</p>
+            <p className="text-sm font-medium wrap-anywhere max-md:mb-1">{t.name}</p>
             <p>{scopes[t.scope]}</p>
             <span
               className="hidden text-muted-foreground md:block"
@@ -394,7 +394,7 @@ export function ApiTokens() {
               {relativeTime(t.created_at)}
             </span>
             <span
-              className="text-[13px] text-muted-foreground md:text-sm"
+              className="text-xs text-muted-foreground md:text-sm"
               title={t.last_used ? new Date(t.last_used).toLocaleString() : undefined}
             >
               {t.last_used > 0 && <span className="md:hidden">Used </span>}
@@ -407,7 +407,7 @@ export function ApiTokens() {
               )}
             </span>
             <span
-              className="text-[13px] text-muted-foreground md:text-sm md:text-foreground"
+              className="text-xs text-muted-foreground md:text-sm md:text-foreground"
               title={t.expires_at ? new Date(t.expires_at).toLocaleString() : undefined}
             >
               <span className="md:hidden">

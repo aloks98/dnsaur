@@ -70,7 +70,7 @@ function SectionTitle({ id, children }: { id?: string; children: ReactNode }) {
 }
 
 function Note({ className, children }: { className?: string; children: ReactNode }) {
-  return <span className={cn("text-[13px] text-muted-foreground", className)}>{children}</span>;
+  return <span className={cn("text-xs text-muted-foreground", className)}>{children}</span>;
 }
 
 function Prose({ children }: { children: ReactNode }) {
@@ -83,7 +83,7 @@ function Stat({ label, value, count }: { label: string; value: string; count?: n
   return (
     <div className="min-w-0 py-3">
       <dt className="text-sm font-medium text-muted-foreground">{label}</dt>
-      <dd className="mt-1 flex flex-wrap items-center gap-x-2 text-2xl font-bold tracking-tight tabular-nums sm:text-[28px]">
+      <dd className="mt-1 flex flex-wrap items-center gap-x-2 text-2xl font-bold tracking-tight tabular-nums sm:text-3xl">
         {value}
         {count !== undefined && (
           <span className="text-sm font-normal tracking-normal text-muted-foreground">
@@ -293,9 +293,9 @@ function timelineSeries(buckets: TimelineBucket[], hours: number) {
 
 function Swatch({ tone, label }: { tone: string; label: string }) {
   return (
-    <span className="flex items-center gap-1.5">
+    <span className="flex items-center gap-2">
       <span aria-hidden="true" className={cn("size-2 shrink-0", tone)} />
-      <span className="text-xs font-medium sm:text-[13px]">
+      <span className="text-xs font-medium">
         {label === SERIES_OTHER ? (
           <>
             <span className="sm:hidden" title={label}>
@@ -310,6 +310,9 @@ function Swatch({ tone, label }: { tone: string; label: string }) {
     </span>
   );
 }
+
+// ECharts draws the caption style on a canvas and needs numeric pixel values.
+const axisCaption = { fontSize: 12, lineHeight: 16, fontFamily: "Space Grotesk, sans-serif" };
 
 /** The plot itself, isolated and memoised. */
 const VolumeChart = memo(function VolumeChart({
@@ -365,14 +368,14 @@ const VolumeChart = memo(function VolumeChart({
         data: categories,
         axisTick: { show: false },
         axisLine: { lineStyle: { color: colors.gridline } },
-        axisLabel: { color: colors.axis, fontSize: 11, hideOverlap: true },
+        axisLabel: { ...axisCaption, color: colors.axis, hideOverlap: true },
         splitLine: { show: false },
       },
       yAxis: {
         type: "value" as const,
         axisTick: { show: false },
         axisLine: { show: false },
-        axisLabel: { color: colors.axis, fontSize: 11 },
+        axisLabel: { ...axisCaption, color: colors.axis },
         // The design's chrome: hairline gridlines only, in the muted border
         // tone, so the bars are the only ink with any weight.
         splitLine: { lineStyle: { color: colors.gridline, type: "solid" as const } },
@@ -630,11 +633,11 @@ function LiveQueries({ actions, picker }: { actions: RuleControl; picker: ReactN
           ))}
         </ul>
       ) : (
-        <table className="w-full table-fixed text-left text-[13px]">
+        <table className="w-full table-fixed text-left text-sm">
           <caption className="sr-only">
             The most recent {rows.length} queries dnsaur answered
           </caption>
-          <thead className="h-[34px] border-b bg-card text-muted-foreground [&_th]:font-medium">
+          <thead className="h-[34px] border-b bg-card text-xs text-muted-foreground [&_th]:font-medium">
             <tr>
               <th className="w-[14%] pl-6">Time</th>
               <th>Domain</th>
@@ -650,18 +653,23 @@ function LiveQueries({ actions, picker }: { actions: RuleControl; picker: ReactN
           <tbody>
             {rows.map((entry) => (
               <tr key={rowKey(entry)} className="h-[39px] border-b hover:bg-accent/40">
-                <td className="pl-6 font-mono text-muted-foreground">{clockTime(entry.at)}</td>
+                <td className="pl-6 font-mono text-xs text-muted-foreground">
+                  {clockTime(entry.at)}
+                </td>
                 <td className="truncate pr-3 font-mono" title={entry.q_name}>
                   {entry.q_name || "—"}
                 </td>
-                <td className="truncate font-mono text-muted-foreground">{entry.q_type}</td>
+                <td className="truncate font-mono text-xs text-muted-foreground">{entry.q_type}</td>
                 <td className="truncate pr-2" title={entry.client_ip}>
                   {hostnames.get(entry.client_id) || entry.client_ip || EM_DASH}
                 </td>
                 <td>
                   <Decision value={entry.decision} />
                 </td>
-                <td className="text-right font-mono text-muted-foreground" title={entry.upstream}>
+                <td
+                  className="text-right font-mono text-xs text-muted-foreground"
+                  title={entry.upstream}
+                >
                   {durationLabel(entry.duration_ms)}
                 </td>
                 <td className="text-center">{actionFor(entry)}</td>
@@ -670,7 +678,7 @@ function LiveQueries({ actions, picker }: { actions: RuleControl; picker: ReactN
           </tbody>
         </table>
       )}
-      <div className="flex h-14 items-center justify-center gap-3 px-4 text-[13px] sm:justify-between sm:px-6">
+      <div className="flex h-14 items-center justify-center gap-3 px-4 text-sm sm:justify-between sm:px-6">
         {entries.length > (phone ? 4 : 6) ? (
           <button
             className="min-h-11 text-muted-foreground hover:underline"
@@ -739,7 +747,7 @@ function QuickRuleAction({
           </button>
         </div>
         {!reason && picker}
-        <p className="text-[13px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {reason || "Applies to all devices in this group."}
         </p>
         <div className="flex items-center justify-between">
@@ -789,7 +797,7 @@ function RailPanel({
           {title}
         </h2>
         <Link
-          className="flex h-11 items-center gap-2 text-[13px] font-medium hover:underline"
+          className="flex h-11 items-center gap-2 text-sm font-medium hover:underline"
           aria-label={allLabel}
           to={allTo}
         >
@@ -815,7 +823,7 @@ function RailRow({
   action?: ReactNode;
 }) {
   return (
-    <li className="flex min-h-9 items-center gap-2 text-[13px]">
+    <li className="flex min-h-9 items-center gap-2 text-sm">
       <span
         title={label}
         className={cn("min-w-0 flex-1 truncate", (!ip || label === ip) && "font-mono")}
@@ -823,7 +831,7 @@ function RailRow({
         {label}
       </span>
       {ip && ip !== label && (
-        <span title={ip} className="max-w-[41%] truncate font-mono text-muted-foreground">
+        <span title={ip} className="max-w-[41%] truncate font-mono text-xs text-muted-foreground">
           {ip}
         </span>
       )}
@@ -868,7 +876,7 @@ function RailBody({
     return (
       <div data-slot="rail-body" className={reserve} aria-hidden="true">
         {Array.from({ length: rows }).map((_, i) => (
-          <div key={i} className="px-3.5 py-2">
+          <div key={i} className="px-3 py-2">
             <Skeleton className="h-4 w-full" />
           </div>
         ))}
@@ -881,7 +889,7 @@ function RailBody({
     return (
       <div
         data-slot="rail-body"
-        className={cn(reserve, "px-3.5 py-3 font-sans text-sm text-muted-foreground")}
+        className={cn(reserve, "px-3 py-3 font-sans text-sm text-muted-foreground")}
       >
         Couldn&apos;t load this list.{" "}
         <button className="underline" onClick={() => void query.refetch()}>
@@ -893,7 +901,7 @@ function RailBody({
   return (
     <>
       {query.isError && (
-        <div className="px-3.5 py-3 font-sans">
+        <div className="px-3 py-3 font-sans">
           <StaleDataAlert
             what={what}
             onRetry={() => void query.refetch()}
@@ -903,13 +911,13 @@ function RailBody({
       )}
       <div data-slot="rail-body" className={reserve}>
         {query.data.length === 0 ? (
-          <p className="px-3.5 py-3 font-sans text-sm text-muted-foreground">{emptyText}</p>
+          <p className="px-3 py-3 font-sans text-sm text-muted-foreground">{emptyText}</p>
         ) : (
           <>
             <ul>{children(more ? query.data : query.data.slice(0, 4))}</ul>
             {query.data.length > 4 && (
               <button
-                className="min-h-9 text-[13px] text-muted-foreground hover:underline"
+                className="min-h-9 text-xs text-muted-foreground hover:underline"
                 onClick={() => setMore(!more)}
               >
                 {more ? "Show fewer" : "Show more"}

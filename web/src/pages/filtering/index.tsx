@@ -12,9 +12,9 @@ export function FilteringLayout() {
     <>
       {phone && (
         <header className="shrink-0">
-          <div className="flex h-16 items-center gap-1 px-2.5">
+          <div className="flex h-16 items-center gap-1 px-2">
             <PhoneMenu />
-            <h1 className="text-[22px] font-bold tracking-tight">Filtering</h1>
+            <h1 className="text-xl font-bold tracking-tight">Filtering</h1>
             <div className="ml-auto" ref={setActionTarget} />
           </div>
           <SectionTabs group={findActiveGroup(FILTERING_BASE)} />

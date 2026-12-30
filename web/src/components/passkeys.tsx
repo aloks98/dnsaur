@@ -109,7 +109,7 @@ export function PasskeySettings({ close }: { close: () => void }) {
             />{" "}
             Enable passkeys
           </label>
-          <label htmlFor="passkey-origin" className="grid gap-1.5">
+          <label htmlFor="passkey-origin" className="grid gap-1">
             Dashboard origin
             <Input
               type="url"
@@ -291,7 +291,7 @@ export function PasskeyList() {
           }
         >
           {!removal && (
-            <label htmlFor="passkey-name" className="grid gap-1.5">
+            <label htmlFor="passkey-name" className="grid gap-1">
               Passkey name
               <Input
                 id="passkey-name"

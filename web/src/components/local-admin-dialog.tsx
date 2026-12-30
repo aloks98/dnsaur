@@ -84,7 +84,7 @@ export function LocalAdminDialog({
           {children}
           {action && confirm && (
             <>
-              <label htmlFor="local-password" className="grid gap-1.5">
+              <label htmlFor="local-password" className="grid gap-1">
                 Current password
                 <Input
                   id="local-password"
@@ -95,7 +95,7 @@ export function LocalAdminDialog({
                 />
               </label>
               {me?.totp_enabled && (
-                <label htmlFor="local-code" className="grid gap-1.5">
+                <label htmlFor="local-code" className="grid gap-1">
                   Authenticator code
                   <AuthenticatorCode id="local-code" name="code" required minLength={6} />
                 </label>

@@ -276,7 +276,7 @@ function NotificationStatus({ zoneId }: { zoneId: number }) {
   return (
     <Link
       to={`/zones/${zoneId}?tab=transfers`}
-      className="relative mt-1 flex w-fit items-center gap-1.5 text-[13px] font-medium hover:underline"
+      className="relative mt-1 flex w-fit items-center gap-2 text-sm font-medium hover:underline"
     >
       <TriangleAlert aria-hidden size={14} className="shrink-0 text-warning-foreground" />
       {behind} {behind === 1 ? "notification" : "notifications"} behind
@@ -311,7 +311,7 @@ export function UpstreamField({
       control={control}
       name={forwarder ? "forward_to" : "primaries"}
       render={({ field, fieldState }) => (
-        <FormItem className="min-w-0 gap-1.5">
+        <FormItem className="min-w-0 gap-1">
           <FormLabel>{forwarder ? "Forward to" : "Primary servers"}</FormLabel>
           <FormControl>
             <Input
@@ -324,7 +324,7 @@ export function UpstreamField({
           </FormControl>
           <FormMessage />
           {!fieldState.error && (
-            <FormDescription className="text-[13px] lg:sr-only">
+            <FormDescription className="text-xs lg:sr-only">
               {forwarder
                 ? "Upstream servers, comma separated."
                 : "Primary servers, comma separated."}
@@ -358,7 +358,7 @@ function TSIGKeySelect({ control }: { control: Control<AddZoneValues> }) {
       control={control}
       name="tsig_key_id"
       render={({ field }) => (
-        <FormItem className="min-w-0 gap-1.5">
+        <FormItem className="min-w-0 gap-1">
           <FormLabel>TSIG key (optional)</FormLabel>
           <FormControl>
             <NativeSelect {...field} aria-label="TSIG key" className={selectStyle}>
@@ -435,7 +435,7 @@ function AddZoneRow({ onClose }: { onClose: () => void }) {
           control={form.control}
           name="name"
           render={({ field }) => (
-            <FormItem className="min-w-0 gap-1.5">
+            <FormItem className="min-w-0 gap-1">
               <FormLabel>Zone name</FormLabel>
               <FormControl>
                 <Input
@@ -454,7 +454,7 @@ function AddZoneRow({ onClose }: { onClose: () => void }) {
           control={form.control}
           name="type"
           render={({ field }) => (
-            <FormItem className="min-w-0 gap-1.5">
+            <FormItem className="min-w-0 gap-1">
               <FormLabel>Zone type</FormLabel>
               <FormControl>
                 <NativeSelect
@@ -469,7 +469,7 @@ function AddZoneRow({ onClose }: { onClose: () => void }) {
                   ))}
                 </NativeSelect>
               </FormControl>
-              <FormDescription className="text-[13px] lg:sr-only">
+              <FormDescription className="text-xs lg:sr-only">
                 {
                   {
                     primary: "Manage records on this server.",
@@ -508,19 +508,19 @@ function StatusCell({
   // status word's own baseline — so a two-line cell keeps the dot beside the
   // line it is about instead of floating between the two.
   const dot = warning ? (
-    <TriangleAlert className={cn("size-3.5 shrink-0 self-start mt-0.5", status.text)} />
+    <TriangleAlert className={cn("size-3.5 shrink-0 self-start mt-1", status.text)} />
   ) : (
     <span aria-hidden className={cn("size-[7px] shrink-0", status.dot)} />
   );
   const body = (
-    <span className="flex min-w-0 flex-col gap-0.5">
-      <span className={cn("text-[13px] font-medium", status.text)}>{status.label}</span>
+    <span className="flex min-w-0 flex-col gap-1">
+      <span className={cn("text-sm font-medium", status.text)}>{status.label}</span>
       {/* The sub-line: when it was last tried, then what went wrong. */}
       {warning && (
         <span
           data-testid="zone-pull-warning"
           className={cn(
-            "hidden min-w-0 items-baseline gap-1.5 text-xs sm:flex",
+            "hidden min-w-0 items-baseline gap-2 text-xs sm:flex",
             warning.tone === "bad" ? "text-destructive-foreground" : "text-warning-foreground",
           )}
         >
@@ -574,11 +574,11 @@ function StatusCell({
         className="max-w-[min(380px,90vw)] bg-tooltip text-tooltip-foreground [&_[data-side]]:bg-tooltip [&_[data-side]]:fill-tooltip"
       >
         {warning ? (
-          <span className="flex flex-col gap-1.5">
-            <span className="font-mono text-[9.5px] leading-none font-semibold tracking-[0.14em] uppercase opacity-[0.72]">
+          <span className="flex flex-col gap-1">
+            <span className="font-mono text-xs font-semibold tracking-widest uppercase opacity-[0.72]">
               {warning.label}
             </span>
-            <span className="text-[12.5px] leading-[1.4] text-pretty">{warning.note}</span>
+            <span className="text-xs text-pretty">{warning.note}</span>
             {/* The server's own words, in full. */}
             {warning.cause && (
               <span
@@ -587,7 +587,7 @@ function StatusCell({
                 // bound and no spaces to break at: a dial error is one long
                 // token, and without it the popup grows past its own width
                 // instead of wrapping.
-                className="font-mono text-[11.5px] leading-[1.45] break-all opacity-[0.78]"
+                className="font-mono text-xs break-all opacity-[0.78]"
               >
                 {warning.cause.full}
               </span>
@@ -665,7 +665,7 @@ function ZoneRow({
         isInternal ? "text-muted-foreground" : "hover:bg-card focus-within:bg-card",
       )}
     >
-      <div className={cn(GRID, "min-h-[76px] py-2 sm:min-h-[58px] sm:py-1.5")}>
+      <div className={cn(GRID, "min-h-[76px] py-2 sm:min-h-[58px] sm:py-2")}>
         <div className="flex min-w-0 items-center gap-2 max-sm:self-end">
           {isInternal ? (
             <>
@@ -685,8 +685,8 @@ function ZoneRow({
             </Link>
           )}
         </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 max-sm:col-start-1 max-sm:row-start-2 max-sm:self-start max-sm:pt-1 max-sm:text-[13px] max-sm:text-muted-foreground sm:contents">
-          <span className="flex items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 max-sm:col-start-1 max-sm:row-start-2 max-sm:self-start max-sm:pt-1 max-sm:text-xs max-sm:text-muted-foreground sm:contents">
+          <span className="flex items-center gap-2">
             <span className="capitalize">{zone.type}</span>
             {pullsFromAMaster(zone.type) && (
               <Tooltip>
@@ -931,14 +931,14 @@ export function ZonesList() {
       <div className="flex flex-wrap items-center gap-x-3 border-b px-4 max-sm:border-0 sm:min-h-[76px] sm:px-6">
         <div className="flex h-16 items-center gap-1 max-sm:-ml-3 sm:gap-3">
           {phone && <PhoneMenu />}
-          <h1 className="text-[22px] font-bold tracking-tight sm:text-2xl">Zones</h1>
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Zones</h1>
           {zones.data && (
             <span className="hidden text-sm text-muted-foreground lg:block">
               {mine.length} {mine.length === 1 ? "zone" : "zones"}
             </span>
           )}
         </div>
-        <div className="ml-auto flex min-w-0 flex-1 items-center gap-2.5 max-sm:order-last max-sm:basis-full max-sm:pt-1.5 max-sm:pb-1.5 sm:max-w-[476px] sm:gap-3">
+        <div className="ml-auto flex min-w-0 flex-1 items-center gap-2 max-sm:order-last max-sm:basis-full max-sm:pt-2 max-sm:pb-2 sm:max-w-[476px] sm:gap-3">
           <ZoneFilters filters={filters} />
         </div>
         {sharedReadOnly ? (
@@ -972,7 +972,7 @@ export function ZonesList() {
         <div
           className={cn(
             GRID,
-            "hidden h-[38px] border-b bg-card text-[13px] text-muted-foreground sm:grid",
+            "hidden h-[38px] border-b bg-card text-xs text-muted-foreground sm:grid",
           )}
         >
           <span>Name</span>

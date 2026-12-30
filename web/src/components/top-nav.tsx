@@ -90,8 +90,7 @@ export function SectionTabs({ group }: { group: NavGroup | null }) {
             cn(
               TAB,
               "flex-auto sm:flex-none sm:px-4",
-              group.id === "monitor" && "text-[15px]",
-              group.id === "dhcp" && "max-[360px]:text-[13px]",
+              group.id === "dhcp" && "max-[360px]:text-xs",
               isActive ? ACTIVE_TAB : QUIET_TAB,
             )
           }
@@ -130,7 +129,7 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
       <header data-slot="top-nav" className="shrink-0 bg-background">
         <div className="flex h-16 items-center gap-1 px-1">
           <PhoneMenu onOpenCommandPalette={onOpenCommandPalette} />
-          <h1 className="text-[22px] font-bold tracking-tight">
+          <h1 className="text-xl font-bold tracking-tight">
             {onDashboard ? "Dashboard" : "Query Log"}
           </h1>
           {onDashboard ? <WindowCells phone /> : <QueryLogCells phone />}
@@ -167,7 +166,7 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
             type="button"
             onClick={onOpenCommandPalette}
             aria-label={"Search " + shortcut.label}
-            className="flex h-9 shrink-0 items-center gap-2 border-input px-2 text-sm text-muted-foreground hover:text-foreground lg:w-48 lg:border lg:bg-white lg:pl-[11px] dark:lg:bg-card"
+            className="flex h-9 shrink-0 items-center gap-2 border-input px-2 text-sm text-muted-foreground hover:text-foreground lg:w-48 lg:border lg:bg-white lg:pl-3 dark:lg:bg-card"
           >
             <Search size={16} />
             <span className="max-lg:sr-only">Search</span>
@@ -175,7 +174,7 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
               <Kbd
                 className={cn(
                   "rounded-[3px] border bg-card",
-                  shortcut.modifier === "⌘" ? "w-[22px] text-sm" : "w-[34px] font-mono text-[11px]",
+                  shortcut.modifier === "⌘" ? "w-[22px] text-xs" : "w-10 font-mono text-xs",
                 )}
               >
                 {shortcut.modifier}
@@ -347,7 +346,7 @@ export function PhoneBrandHeader({ onOpenCommandPalette }: Partial<TopNavProps>)
   const phone = useMediaQuery(PHONE);
   if (!phone) return null;
   return (
-    <header className="flex h-16 shrink-0 items-center gap-2.5 border-b px-4.5">
+    <header className="flex h-16 shrink-0 items-center gap-2 border-b px-4">
       <DnsaurLogo size={28} />
       <span className="text-xl font-bold tracking-tight">dnsaur</span>
       <PhoneMenu labelled onOpenCommandPalette={onOpenCommandPalette} />
@@ -496,7 +495,7 @@ function NavGroupMenu({ group, active }: { group: NavGroup; active: boolean }) {
   const isSystem = group.id === "system";
   const tab = cn(
     TAB,
-    "shrink-0 border-l last:border-r px-1 @min-[350px]:px-2 @min-[350px]:text-[15px] @min-[430px]:px-4 hover:bg-soft aria-expanded:bg-background aria-expanded:text-foreground",
+    "shrink-0 border-l last:border-r px-1 @min-[350px]:px-2 @min-[430px]:px-4 hover:bg-soft aria-expanded:bg-background aria-expanded:text-foreground",
     active ? ACTIVE_TAB : QUIET_TAB,
   );
   if (group.items.length === 1) {
@@ -522,13 +521,13 @@ function NavGroupMenu({ group, active }: { group: NavGroup; active: boolean }) {
         )}
       >
         {isSystem && <AccountIdentity />}
-        <DropdownMenuGroup className={isSystem ? "py-1" : "px-1.5 py-2"}>
+        <DropdownMenuGroup className={isSystem ? "py-1" : "px-2 py-2"}>
           {group.items.map((item) => {
             const Icon = item.icon;
             return (
               <DropdownMenuItem
                 key={item.to}
-                className={cn("gap-2.5 font-medium", isSystem ? "min-h-9 px-4" : "min-h-10 px-2.5")}
+                className={cn("gap-2 font-medium", isSystem ? "min-h-9 px-4" : "min-h-10 px-2")}
                 // The active page is still listed (jumping to where you
                 // already are is harmless) but marked, so the menu agrees
                 // with the row-2 tabs about where you are.
@@ -563,7 +562,7 @@ function AccountIdentity() {
   return (
     <>
       <DropdownMenuGroup>
-        <DropdownMenuLabel className="flex min-h-12 items-center gap-2.5 px-3.5 text-sm">
+        <DropdownMenuLabel className="flex min-h-12 items-center gap-2 px-3 text-sm">
           <Avatar size="sm">
             <AvatarFallback className="bg-soft text-xs text-muted-foreground">
               {initials}
@@ -586,7 +585,7 @@ function LogOutItem() {
   return (
     <DropdownMenuItem
       variant="destructive"
-      className="min-h-10.5 gap-2.5 px-4 font-medium"
+      className="min-h-10.5 gap-2 px-4 font-medium"
       onClick={() =>
         logout.mutate(undefined, {
           // A 401 is the session already being gone, which useLogout treats
@@ -683,7 +682,7 @@ const PANEL_TITLE_ID = "status-panel-title";
 function StatusPanel({ facts, onNavigate }: { facts: PanelFact[]; onNavigate: () => void }) {
   return (
     <>
-      <div className="sticky top-0 z-10 flex min-h-16 items-center justify-between border-b bg-background pl-4.5 pr-2 sm:pl-5">
+      <div className="sticky top-0 z-10 flex min-h-16 items-center justify-between border-b bg-background pl-4 pr-2 sm:pl-5">
         <h2 id={PANEL_TITLE_ID} className="text-xl font-bold tracking-tight">
           DNS issues
         </h2>
@@ -700,32 +699,28 @@ function StatusPanel({ facts, onNavigate }: { facts: PanelFact[]; onNavigate: ()
           key={fact.id}
           to={fact.target}
           onClick={onNavigate}
-          className="block min-w-0 border-b px-4.5 pt-4 pb-1 text-sm wrap-anywhere last:border-0 hover:bg-accent/50 focus-visible:-outline-offset-2 sm:px-5"
+          className="block min-w-0 border-b px-4 pt-4 pb-1 text-sm wrap-anywhere last:border-0 hover:bg-accent/50 focus-visible:-outline-offset-2 sm:px-5"
         >
           <span className="flex items-start gap-2 text-base font-bold">
             {fact.tone === "red" ? (
               <CircleAlert
                 size={18}
                 aria-label="Critical"
-                className="mt-0.5 shrink-0 text-destructive"
+                className="mt-1 shrink-0 text-destructive"
               />
             ) : (
               <TriangleAlert
                 size={18}
                 aria-label="Warning"
-                className="mt-0.5 shrink-0 text-warning-foreground"
+                className="mt-1 shrink-0 text-warning-foreground"
               />
             )}
             {fact.title ?? fact.text}
-            {fact.isNew && (
-              <span className="ml-auto text-xs leading-6 font-medium text-primary">New</span>
-            )}
+            {fact.isNew && <span className="ml-auto text-xs font-medium text-primary">New</span>}
           </span>
-          {fact.explanation && <span className="mt-1.5 block">{fact.explanation}</span>}
+          {fact.explanation && <span className="mt-2 block">{fact.explanation}</span>}
           {fact.sub && (
-            <code className="mt-1.5 block text-[13px] text-muted-foreground select-text">
-              {fact.sub}
-            </code>
+            <code className="mt-2 block text-xs text-muted-foreground select-text">{fact.sub}</code>
           )}
           <span className="flex min-h-11 items-center gap-2 font-medium text-primary">
             {FACT_TARGETS[fact.target]} <ArrowRight size={15} aria-hidden />
@@ -802,7 +797,7 @@ function ResolverReadout() {
       // and no second fact in a label the eye skims for one word.
       title={health.data ? `dnsaur ${health.data.version}` : undefined}
       className={cn(
-        "flex shrink-0 items-center gap-1.5 text-sm font-medium lg:min-w-[74px]",
+        "flex shrink-0 items-center gap-2 text-sm font-medium lg:min-w-[74px]",
         health.isError
           ? "text-destructive"
           : health.isPending

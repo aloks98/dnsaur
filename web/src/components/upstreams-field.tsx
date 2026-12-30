@@ -372,7 +372,7 @@ export function UpstreamsField({
                   onClick={() => choosePreset(name)}
                   aria-pressed={preset === name}
                   className={cn(
-                    "min-h-11 flex-auto border-b-2 text-sm font-medium max-[360px]:text-[13px]",
+                    "min-h-11 flex-auto border-b-2 text-sm font-medium max-[360px]:text-xs",
                     preset === name
                       ? "border-primary bg-soft font-bold text-primary"
                       : "border-transparent text-muted-foreground hover:bg-soft hover:text-foreground",

@@ -55,26 +55,26 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           }
         >
           <div className="mx-auto my-auto w-full max-w-md" role="alert">
-            <h1 className="text-[26px] font-bold tracking-tight">
+            <h1 className="text-2xl font-bold tracking-tight">
               {reload
                 ? "Reload this page"
                 : pageName
                   ? `Couldn’t display ${pageName}`
                   : "Something went wrong"}
             </h1>
-            <p className="mt-3 text-[15px] text-muted-foreground">
+            <p className="mt-3 text-base text-muted-foreground">
               {reload
                 ? "The files for this page couldn’t load. Reload to get the latest version."
                 : "Try again. If this keeps happening, check the technical details below."}
             </p>
             <div className="mt-7 flex flex-col gap-3 sm:flex-row">
-              <Button className="h-11 px-6 text-[15px]" onClick={this.reset}>
+              <Button className="h-11 px-6 text-base" onClick={this.reset}>
                 <RefreshCw size={16} /> {reload ? "Reload page" : "Try again"}
               </Button>
               <Button
                 render={<a href="/" aria-label="Back to dashboard" />}
                 variant="outline"
-                className="h-11 px-6 text-[15px] max-sm:border-transparent max-sm:bg-transparent"
+                className="h-11 px-6 text-base max-sm:border-transparent max-sm:bg-transparent"
               >
                 Back to dashboard
               </Button>

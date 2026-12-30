@@ -22,7 +22,7 @@ test("roomy renders the caller's own element and role, with the 3px inset and ro
       "bg-warning/8",
       "shadow-[inset_3px_0_0_var(--warning)]",
       "px-5",
-      "py-2.5",
+      "py-2",
       "shrink-0",
       "border-b",
       "border-border",
@@ -30,7 +30,7 @@ test("roomy renders the caller's own element and role, with the 3px inset and ro
   );
   // Never the other size's inset or padding.
   expect(el.className).not.toContain("inset_2px");
-  expect(el.className).not.toContain("px-2.5");
+  expect(el.className).not.toContain("px-2");
 });
 
 test("tight renders as an output, with the 2px inset and tight padding", () => {
@@ -46,8 +46,8 @@ test("tight renders as an output, with the 2px inset and tight padding", () => {
     expect.arrayContaining([
       "bg-warning/8",
       "shadow-[inset_2px_0_0_var(--warning)]",
-      "px-2.5",
-      "py-1.5",
+      "px-2",
+      "py-1",
       "block",
       "font-mono",
     ]),

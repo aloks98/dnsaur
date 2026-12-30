@@ -48,7 +48,7 @@ export function SettingsEditor({
           wide ? "sm:max-w-[688px]" : "sm:max-w-[640px]",
         )}
       >
-        <DialogTitle className="flex min-h-16 shrink-0 items-center pl-4.5 sm:pl-6">
+        <DialogTitle className="flex min-h-16 shrink-0 items-center pl-4 sm:pl-6">
           {title}
         </DialogTitle>
         <Tabs
@@ -75,13 +75,13 @@ export function SettingsEditor({
             <TabsContent
               key={name}
               value={name}
-              className="min-h-0 overflow-y-auto px-4.5 py-4 text-[15px] sm:px-6"
+              className="min-h-0 overflow-y-auto px-4 py-4 text-base sm:px-6"
             >
               {content}
             </TabsContent>
           ))}
         </Tabs>
-        <div className="flex shrink-0 flex-wrap justify-end gap-3 border-t px-4.5 py-3.5 sm:px-6 sm:py-4">
+        <div className="flex shrink-0 flex-wrap justify-end gap-3 border-t px-4 py-3 sm:px-6 sm:py-4">
           {dirty ? (
             <>
               <Button type="button" variant="outline" onClick={close} className="sm:min-w-24">
@@ -117,7 +117,7 @@ export function SettingSwitch({
 }) {
   const id = useId();
   return (
-    <label className="flex min-h-11 cursor-pointer items-center justify-between gap-4 py-1.5 has-disabled:cursor-default">
+    <label className="flex min-h-11 cursor-pointer items-center justify-between gap-4 py-2 has-disabled:cursor-default">
       <span className="min-w-0">
         <span id={id} className="block font-medium">
           {title}

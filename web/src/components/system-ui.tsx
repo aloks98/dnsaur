@@ -16,9 +16,9 @@ export function SystemHeader({
   if (!phone) return null;
   return (
     <header className="shrink-0">
-      <div className="flex h-16 items-center gap-1 px-2.5">
+      <div className="flex h-16 items-center gap-1 px-2">
         <PhoneMenu onOpenCommandPalette={onOpenCommandPalette} />
-        <h1 className="flex-1 text-[22px] font-bold tracking-tight">System</h1>
+        <h1 className="flex-1 text-xl font-bold tracking-tight">System</h1>
         {action}
       </div>
       <SectionTabs group={findActiveGroup("/settings")} />
@@ -40,8 +40,8 @@ export function SignInRow({
   return (
     <div
       className={cn(
-        "grid grid-cols-[1fr_auto] items-center gap-x-3 border-b px-4.5 sm:min-h-11 sm:grid-cols-[minmax(250px,28%)_1fr_auto] sm:px-[5%] sm:py-0",
-        status ? "min-h-17 py-2.5" : "min-h-13.5",
+        "grid grid-cols-[1fr_auto] items-center gap-x-3 border-b px-4 sm:min-h-11 sm:grid-cols-[minmax(250px,28%)_1fr_auto] sm:px-6 lg:px-16 sm:py-0",
+        status ? "min-h-17 py-2" : "min-h-13.5",
       )}
     >
       <h3 className="flex items-center gap-3 font-medium">
@@ -66,8 +66,8 @@ export function SignInRow({
 export const rowAction =
   "min-h-11 px-3 text-sm font-medium text-primary hover:underline disabled:opacity-60";
 export const systemDialog =
-  "system-form system-dialog max-h-[calc(100dvh-2rem)] grid-cols-1 gap-5 overflow-y-auto border bg-background p-5 text-[15px] sm:max-w-[448px] sm:p-6";
+  "system-form system-dialog max-h-[calc(100dvh-2rem)] grid-cols-1 gap-5 overflow-y-auto border bg-background p-5 text-base sm:max-w-[448px] sm:p-6";
 export const dialogActions =
   "flex flex-wrap items-center justify-end gap-3 pt-2 max-sm:[&>button]:grow";
 export const settingsRow =
-  "grid min-w-0 items-start gap-2 lg:grid-cols-[minmax(0,32%)_minmax(0,1fr)] lg:gap-[4.5%]";
+  "grid min-w-0 items-start gap-2 lg:grid-cols-[minmax(0,32%)_minmax(0,1fr)] lg:gap-12";

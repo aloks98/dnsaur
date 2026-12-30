@@ -58,7 +58,7 @@ function ClientMatchingPopover() {
         <span className="max-sm:hidden">Client matching</span>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 max-w-[calc(100vw-2rem)] p-0">
-        <p className="border-b border-border px-3 py-2.5 font-mono text-xs font-semibold tracking-widest text-muted-foreground uppercase">
+        <p className="border-b border-border px-3 py-2 font-mono text-xs font-semibold tracking-widest text-muted-foreground uppercase">
           First match wins
         </p>
         <ol className="flex flex-col">
@@ -70,7 +70,7 @@ function ClientMatchingPopover() {
             <li
               key={stage.label}
               className={cn(
-                "grid grid-cols-[22px_1fr] items-center gap-2.5 border-b border-border-muted px-3 py-1.5 last:border-b-0",
+                "grid grid-cols-[22px_1fr] items-center gap-2 border-b border-border-muted px-3 py-2 last:border-b-0",
                 stage.pinned && "bg-accent",
               )}
             >
@@ -140,18 +140,18 @@ function GroupRow({
           aria-pressed={selected}
           onClick={onSelect}
           disabled={editing}
-          className="flex min-h-11 w-full flex-col justify-center gap-0.5 text-left hover:underline"
+          className="flex min-h-11 w-full flex-col justify-center gap-1 text-left hover:underline"
         >
-          <span className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[15px] font-medium [overflow-wrap:anywhere]">{group.name}</span>
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium [overflow-wrap:anywhere]">{group.name}</span>
             {!group.enabled && (
-              <span className="flex items-center gap-1 text-[13px]">
+              <span className="flex items-center gap-1 text-sm">
                 <TriangleAlert className="size-3.5 text-warn" />
                 Disabled
               </span>
             )}
           </span>
-          <span className="text-[13px] text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             {clientCount === undefined
               ? "Clients unavailable"
               : `${clientCount} ${clientCount === 1 ? "client" : "clients"}`}
@@ -481,22 +481,22 @@ export function GroupsClientsTab() {
                       data-slot="client-row"
                       className={cn(
                         clientGrid,
-                        "grid min-h-[75px] grid-cols-[fit-content(53%)_minmax(0,1fr)_44px] items-center gap-x-3 border-b py-2 [overflow-wrap:anywhere] lg:min-h-[60px] lg:py-1.5",
+                        "grid min-h-[75px] grid-cols-[fit-content(53%)_minmax(0,1fr)_44px] items-center gap-x-3 border-b py-2 [overflow-wrap:anywhere] lg:min-h-[60px] lg:py-2",
                       )}
                     >
                       <span className="font-medium max-lg:self-end">
                         {client.name || "Unnamed device"}
                       </span>
-                      <span className="font-mono max-lg:col-span-2 max-lg:row-start-2 max-lg:self-start max-lg:text-[13px] max-lg:text-muted-foreground">
+                      <span className="font-mono max-lg:col-span-2 max-lg:row-start-2 max-lg:self-start max-lg:text-xs max-lg:text-muted-foreground">
                         {client.matcher}
                         {leaseName && <span className="text-muted-foreground"> · {leaseName}</span>}
                       </span>
                       {!selected && (
-                        <span className="text-muted-foreground max-lg:col-start-2 max-lg:row-start-1 max-lg:self-end max-lg:text-[13px]">
+                        <span className="text-muted-foreground max-lg:col-start-2 max-lg:row-start-1 max-lg:self-end max-lg:text-xs">
                           {group?.name ?? "Unknown"}
                         </span>
                       )}
-                      <div className="min-w-0 max-lg:col-span-2 max-lg:row-start-3 max-lg:text-[13px]">
+                      <div className="min-w-0 max-lg:col-span-2 max-lg:row-start-3 max-lg:text-xs">
                         {status ?? (
                           <PauseControl
                             scopeName={client.name || client.matcher}

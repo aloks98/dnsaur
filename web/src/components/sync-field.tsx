@@ -59,7 +59,7 @@ function SyncRow({
   note?: ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-1">
       <div className="flex items-baseline gap-2">
         <Label htmlFor={id}>{label}</Label>
 
@@ -100,13 +100,13 @@ function ReplicaTable() {
       <div className="overflow-x-auto">
         <table className="w-full border-collapse border border-border text-sm wrap-anywhere">
           <thead>
-            <tr className="border-b border-border bg-muted text-[13px] text-muted-foreground">
-              <th className="px-2.5 py-1.5 text-left font-semibold">Instance</th>
-              <th className="w-[176px] px-2.5 py-1.5 text-left font-semibold">DNS address</th>
-              <th className="w-[92px] px-2.5 py-1.5 text-left font-semibold">DHCP</th>
-              <th className="w-24 px-2.5 py-1.5 text-left font-semibold">Applied</th>
-              <th className="w-32 px-2.5 py-1.5 text-left font-semibold">Last seen</th>
-              <th className="w-[72px] px-2.5 py-1.5">
+            <tr className="border-b border-border bg-muted text-xs text-muted-foreground">
+              <th className="px-2 py-2 text-left font-semibold">Instance</th>
+              <th className="w-[176px] px-2 py-2 text-left font-semibold">DNS address</th>
+              <th className="w-[92px] px-2 py-2 text-left font-semibold">DHCP</th>
+              <th className="w-24 px-2 py-2 text-left font-semibold">Applied</th>
+              <th className="w-32 px-2 py-2 text-left font-semibold">Last seen</th>
+              <th className="w-[72px] px-2 py-2">
                 {/* The board leaves this header blank; the name is still owed to
                 anyone reading the table a cell at a time. */}
                 <span className="sr-only">Actions</span>
@@ -116,29 +116,30 @@ function ReplicaTable() {
           <tbody>
             {replicas.map((replica) => (
               <tr key={replica.instance_id} className="border-b border-border-muted">
-                <td className="px-2.5 py-1.5 font-medium">{replica.instance_id}</td>
-                <td className="px-2.5 py-1.5">{replica.dns_addr}</td>
+                <td className="px-2 py-2 font-medium">{replica.instance_id}</td>
+                <td className="px-2 py-2">{replica.dns_addr}</td>
                 <td
                   className={cn(
-                    "px-2.5 py-1.5 whitespace-nowrap",
+                    "px-2 py-2 whitespace-nowrap",
                     !replica.dhcp && "text-muted-foreground",
                   )}
                 >
                   {replica.dhcp ? "engine" : "no engine"}
                 </td>
-                <td className="px-2.5 py-1.5 tabular-nums">v{replica.version_applied}</td>
+                <td className="px-2 py-2 tabular-nums">v{replica.version_applied}</td>
                 {/* A stale replica is marked here and nowhere else: the row is
                 not tinted and the id gains no badge, because the fact being
                 reported is exactly "this is how long it has been quiet". */}
-                <td className={cn("px-2.5 py-1.5", replica.stale && "text-muted-foreground")}>
+                <td className={cn("px-2 py-2", replica.stale && "text-muted-foreground")}>
                   {relativeTime(replica.last_seen)}
                 </td>
-                <td className="px-2.5 py-1.5 text-right">
+                <td className="px-2 py-2 text-right">
                   {/* type="button": this band sits inside the settings form, and
                   a bare button in a form submits it. */}
                   <Button
                     type="button"
                     size="sm"
+                    className="text-sm"
                     variant="ghost"
                     aria-label={`Forget ${replica.instance_id}`}
                     disabled={forget.isPending}
@@ -187,7 +188,7 @@ function MainState() {
           type="button"
           size="sm"
           variant="outline"
-          className="ml-auto"
+          className="ml-auto text-sm"
           disabled={pairing.isPending}
           onClick={() =>
             pairing.mutate(undefined, {
@@ -201,15 +202,13 @@ function MainState() {
       </div>
 
       {code !== undefined && (
-        <div className="grid sm:grid-cols-[minmax(0,1fr)_auto] items-start gap-4 border border-border bg-card px-4 py-3.5 shadow-[inset_3px_0_0_var(--primary)]">
+        <div className="grid sm:grid-cols-[minmax(0,1fr)_auto] items-start gap-4 border border-border bg-card px-4 py-3 shadow-[inset_3px_0_0_var(--primary)]">
           <div className="flex min-w-0 flex-col gap-2">
-            <span className="font-mono text-[9.5px] font-semibold tracking-[0.14em] text-muted-foreground">
+            <span className="font-mono text-xs font-semibold tracking-widest text-muted-foreground">
               PAIRING CODE · ONE-TIME
             </span>
-            <span className="font-mono text-[28px] leading-none font-semibold tracking-[0.14em]">
-              {code}
-            </span>
-            <span className="flex flex-wrap items-baseline gap-2.5 text-sm text-muted-foreground">
+            <span className="font-mono text-3xl font-semibold tracking-widest">{code}</span>
+            <span className="flex flex-wrap items-baseline gap-2 text-sm text-muted-foreground">
               <span>Expires in 10 minutes</span>
               <span>· Enter it on the replica under Settings › Sync.</span>
             </span>
@@ -217,6 +216,7 @@ function MainState() {
           <Button
             type="button"
             size="sm"
+            className="text-sm"
             variant="ghost"
             aria-label="Dismiss"
             onClick={() => pairing.reset()}
@@ -260,7 +260,7 @@ function FollowRow() {
 
   return (
     <>
-      <div className="grid md:grid-cols-[minmax(0,1fr)_150px_auto] items-end gap-3.5">
+      <div className="grid md:grid-cols-[minmax(0,1fr)_150px_auto] items-end gap-3">
         <SyncRow id={peerId} label="Peer URL">
           <Input
             id={peerId}
@@ -286,10 +286,16 @@ function FollowRow() {
             placeholder="XXXX-XXXX"
             autoComplete="off"
             spellCheck={false}
-            className="font-mono text-xs tracking-[0.1em]"
+            className="font-mono text-xs tracking-widest"
           />
         </SyncRow>
-        <Button type="button" size="sm" disabled={follow.isPending} onClick={onFollow}>
+        <Button
+          type="button"
+          size="sm"
+          className="text-sm"
+          disabled={follow.isPending}
+          onClick={onFollow}
+        >
           Follow
         </Button>
       </div>
@@ -322,34 +328,35 @@ function FollowingState() {
 
   return (
     <div className="grid sm:grid-cols-[minmax(0,1fr)_auto] items-start gap-4">
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <p className="flex items-center gap-2 text-[15px] font-medium">
+      <div className="flex min-w-0 flex-col gap-1">
+        <p className="flex items-center gap-2 text-base font-medium">
           <span
             aria-hidden
             className={cn("size-[7px] shrink-0", failed ? "bg-destructive" : "bg-success")}
           />
           Following <span className="text-sm wrap-anywhere">{sync?.peer_url}</span>
         </p>
-        <p className="pl-[15px] font-mono text-sm text-muted-foreground">
+        <p className="pl-4 font-mono text-sm text-muted-foreground">
           applied {sync?.applied_version ?? 0} of {sync?.peer_version ?? 0} · last pull{" "}
           {relativeTime(sync?.last_pull_at ?? 0)}
         </p>
         {/* The reason verbatim. A failed pull leaves the configuration that
             was already applied in force, so this is not a DNS outage. */}
         {failed && (
-          <p className="pl-[15px] text-sm wrap-anywhere text-destructive-foreground">
+          <p className="pl-4 text-sm wrap-anywhere text-destructive-foreground">
             Last pull failed: {sync?.last_error}
           </p>
         )}
         {/* Beside the peer URL rather than in the status panel: it is a
             reading of that URL and nothing else can change it. */}
         {sync?.plain_http && (
-          <p className="pl-[15px] text-sm text-muted-foreground">Peer reached over plain HTTP</p>
+          <p className="pl-4 text-sm text-muted-foreground">Peer reached over plain HTTP</p>
         )}
       </div>
       <Button
         type="button"
         size="sm"
+        className="text-sm"
         variant="outline"
         disabled={stopFollowing.isPending}
         onClick={() =>

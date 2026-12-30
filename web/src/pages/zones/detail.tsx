@@ -237,9 +237,9 @@ function RdataErrorLine({ message }: { message: string }) {
   return (
     <span
       id={formMessageId}
-      className="flex items-start gap-1.5 text-xs text-pretty text-destructive-foreground"
+      className="flex items-start gap-2 text-xs text-pretty text-destructive-foreground"
     >
-      <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+      <AlertCircle className="mt-1 size-3.5 shrink-0" aria-hidden="true" />
       <span className="font-mono">{message}</span>
     </span>
   );
@@ -355,7 +355,7 @@ function RecordFormRow({
           control={form.control}
           name="name"
           render={({ field }) => (
-            <FormItem className="min-w-0 gap-1.5">
+            <FormItem className="min-w-0 gap-1">
               <FormLabel>Name</FormLabel>
               {/* The shell sits inside FormItem rather than replacing it,
                     so FormControl still slots onto the input itself — the
@@ -390,7 +390,7 @@ function RecordFormRow({
                 <FormDescription className="sr-only">{suffixFull}</FormDescription>
               </div>
               {phone && !isEdit && (
-                <span className="text-[13px] text-muted-foreground">Use @ for the zone root.</span>
+                <span className="text-xs text-muted-foreground">Use @ for the zone root.</span>
               )}
               <FormMessage className="text-xs" />
             </FormItem>
@@ -400,7 +400,7 @@ function RecordFormRow({
           control={form.control}
           name="type"
           render={({ field }) => (
-            <FormItem className="min-w-0 gap-1.5">
+            <FormItem className="min-w-0 gap-1">
               <FormLabel>Type</FormLabel>
               <FormControl>
                 <NativeSelect {...field} aria-label="Record type" className={selectStyle}>
@@ -419,7 +419,7 @@ function RecordFormRow({
           control={form.control}
           name="rdata"
           render={({ field }) => (
-            <FormItem className="min-w-0 gap-1.5">
+            <FormItem className="min-w-0 gap-1">
               <FormLabel>
                 {(phone || isEdit) && type === "A"
                   ? "IPv4 address"
@@ -481,7 +481,7 @@ function RecordFormRow({
               </div>
               {/* Keep the DNS parser's message next to the record data. */}
               {phone && editing && (
-                <span className="wrap-anywhere text-[13px] text-muted-foreground">
+                <span className="wrap-anywhere text-xs text-muted-foreground">
                   Current value {editing.rdata}
                 </span>
               )}
@@ -493,7 +493,7 @@ function RecordFormRow({
           control={form.control}
           name="ttl"
           render={({ field }) => (
-            <FormItem className="min-w-0 gap-1.5">
+            <FormItem className="min-w-0 gap-1">
               <FormLabel>TTL (seconds)</FormLabel>
               <FormControl>
                 <Input
@@ -504,7 +504,7 @@ function RecordFormRow({
                 />
               </FormControl>
               {phone && /^\d+$/.test(ttl) && Number(ttl) > 0 && Number(ttl) <= MAX_TTL && (
-                <span className="text-[13px] text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   {Number(ttl) % 60 === 0 && Number(ttl) < 3600
                     ? Number(ttl) / 60 + " minute" + (Number(ttl) === 60 ? "" : "s")
                     : formatDuration(Number(ttl) * 1000)}
@@ -555,16 +555,16 @@ function RecordRow({
           <RecordName name={record.name} dimmed={off} />
           {off && <span className="text-xs text-muted-foreground">Disabled</span>}
         </div>
-        <span className="text-[13px] sm:text-sm">{record.type}</span>
-        <span className="min-w-0 wrap-anywhere text-[13px] text-muted-foreground sm:font-mono sm:text-sm sm:col-start-4 sm:row-start-1">
-          <span className="font-sans text-[13px] sm:hidden">TTL </span>
+        <span className="text-sm">{record.type}</span>
+        <span className="min-w-0 wrap-anywhere text-xs text-muted-foreground sm:font-mono sm:col-start-4 sm:row-start-1">
+          <span className="font-sans text-xs sm:hidden">TTL </span>
           {record.ttl.toLocaleString()}
           <span className="sm:hidden"> s</span>
         </span>
       </div>
       <span
         className={cn(
-          "font-mono text-[13px] max-sm:col-start-1 max-sm:row-start-2 max-sm:wrap-anywhere max-sm:text-muted-foreground sm:col-start-3 sm:row-start-1 sm:truncate sm:text-sm",
+          "font-mono text-xs max-sm:col-start-1 max-sm:row-start-2 max-sm:wrap-anywhere max-sm:text-muted-foreground sm:col-start-3 sm:row-start-1 sm:truncate sm:text-sm",
           off && "text-muted-foreground",
         )}
         title={record.rdata}
@@ -675,14 +675,14 @@ function SoaField({
       control={control}
       name={name}
       render={({ field }) => (
-        <FormItem className="min-w-0 gap-1.5">
+        <FormItem className="min-w-0 gap-1">
           <div className="flex flex-wrap items-baseline justify-between gap-x-2">
             <FormLabel className="text-sm font-medium">
               {label}
               {unit && <span className="sr-only"> (seconds)</span>}
             </FormLabel>
             {unit && (
-              <span className="text-[13px] text-muted-foreground">{timerHint(field.value)}</span>
+              <span className="text-xs text-muted-foreground">{timerHint(field.value)}</span>
             )}
           </div>
           <div className="relative flex min-w-0 items-center gap-1">
@@ -943,14 +943,14 @@ function TransferBand({ zone, asOf }: { zone: Zone; asOf: number }) {
       </div>
       {/* Give long errors a separate row so they cannot displace the controls. */}
       {showNote && (
-        <div className="grid grid-cols-[14px_1fr] gap-x-2 border-t border-border-muted px-4 pt-[9px] pb-2.5">
-          <AlertCircle aria-hidden="true" className={cn("mt-0.5 size-3.5", noteTone)} />
-          <div className="flex min-w-0 flex-col gap-0.5">
+        <div className="grid grid-cols-[14px_1fr] gap-x-2 border-t border-border-muted px-4 py-2">
+          <AlertCircle aria-hidden="true" className={cn("mt-1 size-3.5", noteTone)} />
+          <div className="flex min-w-0 flex-col gap-1">
             {/* Wraps rather than overflows: the note is short and authored
                 here, the error is not, so when the two cannot share a line the
                 note drops to its own rather than being pushed off the end. */}
-            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5">
-              <span className={cn("shrink-0 text-[13px] font-medium", noteTone)}>{noteLabel}</span>
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+              <span className={cn("shrink-0 text-sm font-medium", noteTone)}>{noteLabel}</span>
               {/* The innermost part of the transfer's own words — see
                   transferErrorLead. */}
               {failure && (
@@ -977,7 +977,7 @@ function TransferBand({ zone, asOf }: { zone: Zone; asOf: number }) {
               {scheduled !== "" && (
                 <span
                   data-testid="scheduler-note"
-                  className="min-w-0 wrap-anywhere text-[13px] text-muted-foreground"
+                  className="min-w-0 wrap-anywhere text-xs text-muted-foreground"
                 >
                   {scheduled}
                 </span>
@@ -1149,7 +1149,7 @@ function InlineValueRow({
               control={edit.form.control}
               name="value"
               render={({ field }) => (
-                <FormItem className="min-w-0 gap-1.5">
+                <FormItem className="min-w-0 gap-1">
                   <FormLabel>{inputLabel}</FormLabel>
                   <FormControl>
                     <Input
@@ -1166,7 +1166,7 @@ function InlineValueRow({
               )}
             />
             {editExtra && (
-              <div className="grid min-w-0 gap-1.5">
+              <div className="grid min-w-0 gap-1">
                 <span className="text-sm font-medium">TSIG key</span>
                 {editExtra}
               </div>
@@ -1361,7 +1361,7 @@ function UpstreamRow({ zone }: { zone: Zone }) {
             <span
               data-testid="upstream-note"
               className={cn(
-                "min-w-0 wrap-anywhere text-[13px]",
+                "min-w-0 wrap-anywhere text-sm",
                 // A stale set is a warning about what is being routed to,
                 // not a neutral fact about it.
                 failure && zone.refreshed_at !== 0
@@ -1380,20 +1380,20 @@ function UpstreamRow({ zone }: { zone: Zone }) {
          * that produced it and the age of what is still being served.
          */
         failure && !edit.editing ? (
-          <div className="grid grid-cols-[13px_1fr] gap-x-2 border-t border-border-muted px-4 pt-[7px] pb-2">
-            <AlertCircle aria-hidden="true" className="mt-0.5 size-3.5 text-warning-foreground" />
-            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5">
-              <span className="shrink-0 text-[13px] font-medium text-warning-foreground">
+          <div className="grid grid-cols-[13px_1fr] gap-x-2 border-t border-border-muted px-4 py-2">
+            <AlertCircle aria-hidden="true" className="mt-1 size-3.5 text-warning-foreground" />
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+              <span className="shrink-0 text-sm font-medium text-warning-foreground">
                 Last fetch · {relativeTime(failure.at)}
               </span>
               <span
                 data-testid="stub-fetch-error"
                 title={failure.message}
-                className="min-w-0 wrap-anywhere font-mono text-[13px] text-warning-foreground"
+                className="min-w-0 wrap-anywhere font-mono text-sm text-warning-foreground"
               >
                 {failure.message}
               </span>
-              <span className="min-w-0 wrap-anywhere text-[13px] text-muted-foreground">
+              <span className="min-w-0 wrap-anywhere text-xs text-muted-foreground">
                 {zone.refreshed_at === 0
                   ? "Answering nothing until the first fetch succeeds."
                   : `serving what arrived ${relativeTime(zone.refreshed_at)}`}
@@ -1403,7 +1403,7 @@ function UpstreamRow({ zone }: { zone: Zone }) {
               {scheduled !== "" && (
                 <span
                   data-testid="scheduler-note"
-                  className="min-w-0 wrap-anywhere text-[13px] text-muted-foreground"
+                  className="min-w-0 wrap-anywhere text-xs text-muted-foreground"
                 >
                   {scheduled}
                 </span>
@@ -1418,12 +1418,12 @@ function UpstreamRow({ zone }: { zone: Zone }) {
 
 /** The key a pulling zone signs with, at rest. */
 function TSIGKeyReadout({ keys, keyId }: { keys: ReturnType<typeof useTSIGKeys>; keyId: number }) {
-  if (keyId === 0) return <span className="min-w-0 wrap-anywhere text-[13px]">unsigned</span>;
+  if (keyId === 0) return <span className="min-w-0 wrap-anywhere text-sm">unsigned</span>;
   const named = keys.data?.find((k) => k.id === keyId);
   const label = named ? named.name : keys.isSuccess ? `#${keyId} (missing)` : `#${keyId}`;
   return (
-    <span className="flex min-w-0 shrink items-center gap-1.5">
-      <span className="min-w-0 truncate font-mono text-[13px]" title={label}>
+    <span className="flex min-w-0 shrink items-center gap-2">
+      <span className="min-w-0 truncate font-mono text-sm" title={label}>
         {label}
       </span>
       {named && <CopyButton value={named.name} label="Copy the TSIG key name" />}
@@ -1469,9 +1469,9 @@ function TSIGKeySelect({
  */
 function ForwarderConsequence({ zone }: { zone: Zone }) {
   return (
-    <div className="grid shrink-0 grid-cols-[13px_1fr] gap-x-2 px-4 py-2.5">
-      <AlertCircle aria-hidden="true" className="mt-0.5 size-3.5 text-muted-foreground" />
-      <span className="text-[12.5px] leading-normal text-pretty text-muted-foreground">
+    <div className="grid shrink-0 grid-cols-[13px_1fr] gap-x-2 px-4 py-2">
+      <AlertCircle aria-hidden="true" className="mt-1 size-3.5 text-muted-foreground" />
+      <span className="text-xs text-pretty text-muted-foreground">
         <span className="font-mono text-foreground">{zone.name}</span> is claimed outright: with no
         upstream reachable, queries for it get SERVFAIL.
       </span>
@@ -1888,7 +1888,7 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
   }
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex min-h-[72px] shrink-0 items-center gap-1 px-1.5 sm:min-h-[76px] sm:gap-3 sm:px-6">
+      <div className="flex min-h-[72px] shrink-0 items-center gap-1 px-2 sm:min-h-[76px] sm:gap-3 sm:px-6">
         <Link
           to="/zones"
           className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-3 text-sm font-medium text-primary"
@@ -1898,14 +1898,14 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
           <ChevronRight aria-hidden size={16} className="hidden text-muted-foreground sm:block" />
         </Link>
         <div className="min-w-0 sm:flex sm:items-center sm:gap-3">
-          <h1 title={z.name} className="truncate text-xl font-bold tracking-tight sm:text-[22px]">
+          <h1 title={z.name} className="truncate text-xl font-bold tracking-tight">
             {z.name}
           </h1>
-          <div className="flex shrink-0 items-center gap-3 text-[13px] sm:text-sm">
+          <div className="flex shrink-0 items-center gap-3 text-sm">
             <span className="capitalize text-muted-foreground">{z.type}</span>
             <span
               className={cn(
-                "flex items-center gap-1.5 font-medium",
+                "flex items-center gap-2 font-medium",
                 !z.enabled && "text-muted-foreground",
                 status === "Not answering" && "text-destructive-foreground",
               )}
@@ -1961,7 +1961,7 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
                 if (tab !== name) selectTab(name);
               }}
               className={cn(
-                "flex flex-auto items-center justify-center gap-1.5 border-b-2 text-sm font-medium capitalize sm:flex-none sm:px-4",
+                "flex flex-auto items-center justify-center gap-2 border-b-2 text-sm font-medium capitalize sm:flex-none sm:px-4",
                 tab === name
                   ? "border-primary font-bold text-primary"
                   : "border-transparent text-muted-foreground hover:text-foreground",
@@ -2011,7 +2011,7 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
             {(isRouting || isSecondary) && <UpstreamRow zone={z} />}
             {isForwarder && <ForwarderConsequence zone={z} />}
             {behind > 0 && (
-              <div className="hidden h-11 items-center gap-2 border-b bg-card px-6 text-[13px] sm:flex">
+              <div className="hidden h-11 items-center gap-2 border-b bg-card px-6 text-sm sm:flex">
                 <TriangleAlert size={15} className="text-warning-foreground" />
                 {notification}
                 <button
@@ -2040,7 +2040,7 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
                     </>
                   )}
                 </span>
-                <span className="text-[13px] text-muted-foreground max-sm:sr-only">
+                <span className="text-xs text-muted-foreground max-sm:sr-only">
                   {shownRecords.length} {shownRecords.length === 1 ? "record" : "records"}
                 </span>
                 {!recordsReadOnly && filtered && shownRecords.length > 0 && (
@@ -2048,7 +2048,7 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="max-sm:w-full"
+                    className="max-sm:w-full text-sm"
                     onClick={() => setTTLOpen(true)}
                   >
                     Set TTL for {shownRecords.length} filtered{" "}
@@ -2070,7 +2070,7 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
                   <div
                     className={cn(
                       GRID,
-                      "hidden min-h-9 border-b bg-card text-[13px] text-muted-foreground sm:grid",
+                      "hidden min-h-9 border-b bg-card text-xs text-muted-foreground sm:grid",
                     )}
                   >
                     <span>Name</span>

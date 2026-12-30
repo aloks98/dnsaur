@@ -112,7 +112,7 @@ function TargetRow({
   const manualInfo = manual && (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2">
       <span className="text-muted-foreground">{replica ? "Sync + manual" : "Manual"}</span>
-      {manual.key && <span className="font-mono text-[13px] wrap-anywhere">{manual.key}</span>}
+      {manual.key && <span className="font-mono text-sm wrap-anywhere">{manual.key}</span>}
       {onEdit && (
         <button
           type="button"
@@ -126,7 +126,7 @@ function TargetRow({
     </div>
   );
   const error = delivery?.last_error && (
-    <p className="mt-1 text-[13px] wrap-anywhere text-warning-foreground">{delivery.last_error}</p>
+    <p className="mt-1 text-sm wrap-anywhere text-warning-foreground">{delivery.last_error}</p>
   );
   const added = delivery?.created_at ? "Added " + relativeTime(delivery.created_at) : null;
   if (phone)
@@ -215,7 +215,7 @@ export function Notifications({
     <section aria-label="Notifications">
       <div
         className={cn(
-          "grid grid-cols-[1fr_auto] items-center gap-x-2 px-4 py-2.5 sm:px-6",
+          "grid grid-cols-[1fr_auto] items-center gap-x-2 px-4 py-2 sm:px-6",
           open ? "min-h-[68px]" : "min-h-[94px] sm:grid-rows-2 sm:py-3",
         )}
       >
@@ -224,7 +224,7 @@ export function Notifications({
           <Button
             variant={phone ? "ghost" : "outline"}
             type="button"
-            className="h-11 gap-1.5 text-primary max-[360px]:text-[13px] max-sm:px-0 sm:row-span-2 sm:h-10"
+            className="h-11 gap-2 text-primary max-[360px]:text-xs max-sm:px-0 sm:row-span-2 sm:h-10"
             onClick={() => setEditing("add")}
           >
             <Plus aria-hidden size={16} /> Add manual target
@@ -287,7 +287,7 @@ export function Notifications({
           <ul className="border-t">{rows}</ul>
         ) : (
           <table className="w-full table-fixed text-left">
-            <thead className="bg-card text-[13px] text-muted-foreground">
+            <thead className="bg-card text-xs text-muted-foreground">
               <tr className="h-10 border-b [&>th]:pr-2 [&>th]:font-medium">
                 <th className="w-[26%] pl-6">
                   {count && count === targets.length ? "Replica address" : "Target address"}

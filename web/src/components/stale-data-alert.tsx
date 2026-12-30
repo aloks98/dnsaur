@@ -22,7 +22,14 @@ export function StaleDataAlert({
       <AlertTitle>Couldn&apos;t refresh {what}</AlertTitle>
       <AlertDescription>
         <p>{description}</p>
-        <Button type="button" variant="outline" size="sm" onClick={onRetry} disabled={isRetrying}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="text-sm"
+          onClick={onRetry}
+          disabled={isRetrying}
+        >
           {isRetrying ? "Retrying…" : "Try again"}
         </Button>
       </AlertDescription>

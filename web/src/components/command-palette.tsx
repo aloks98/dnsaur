@@ -68,20 +68,18 @@ function PageSearch({
   const [query, setQuery] = useState("");
   return (
     <>
-      <div className="flex h-17 shrink-0 items-center justify-between px-4.5 sm:sr-only">
+      <div className="flex h-17 shrink-0 items-center justify-between px-4 sm:sr-only">
         <DialogTitle>Search pages</DialogTitle>
-        <DialogClose className="h-11 text-[15px] text-muted-foreground sm:hidden">
-          Cancel
-        </DialogClose>
+        <DialogClose className="h-11 text-sm text-muted-foreground sm:hidden">Cancel</DialogClose>
       </div>
       <Command label="Search pages" className="min-h-0 bg-background p-0">
-        <div className="mx-4.5 flex shrink-0 items-center border px-3 focus-within:border-primary sm:mx-0 sm:border-0 sm:border-b-2 sm:pr-2 sm:pl-4.5">
+        <div className="mx-4 flex shrink-0 items-center border px-3 focus-within:border-primary sm:mx-0 sm:border-0 sm:border-b-2 sm:pr-2 sm:pl-4">
           <CommandInput
             ref={input}
             value={query}
             onValueChange={setQuery}
             placeholder="Search pages"
-            className="text-base sm:text-[17px]"
+            className="text-base"
           />
           <DialogClose
             aria-label="Close search"
@@ -96,7 +94,7 @@ function PageSearch({
             <p className="mt-2 text-muted-foreground">Try another page name or clear the search.</p>
             <button
               type="button"
-              className="mt-2 h-11 px-3 text-[15px] font-medium text-primary hover:underline"
+              className="mt-2 h-11 px-3 text-sm font-medium text-primary hover:underline"
               onClick={() => {
                 setQuery("");
                 input.current?.focus();
@@ -112,7 +110,7 @@ function PageSearch({
                   key={item.to}
                   value={item.label}
                   aria-current={isNavItemActive(pathname, item) ? "page" : undefined}
-                  className="group h-12 cursor-pointer gap-3 px-5 text-[15px] font-medium data-[selected=true]:font-bold data-[selected=true]:text-primary sm:h-[43px]"
+                  className="group h-12 cursor-pointer gap-3 px-5 text-sm font-medium data-[selected=true]:font-bold data-[selected=true]:text-primary sm:h-[43px]"
                   onSelect={() => {
                     close();
                     navigate(item.to);

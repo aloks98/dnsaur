@@ -105,7 +105,7 @@ const DECISIONS = ["blocked", "forwarded", "cached", "stale", "authoritative", "
 const QUERY_TYPES = ["A", "AAAA", "HTTPS", "PTR", "TXT"];
 
 function Note({ className, children }: { className?: string; children: ReactNode }) {
-  return <span className={cn("text-[13px] text-muted-foreground", className)}>{children}</span>;
+  return <span className={cn("text-xs text-muted-foreground", className)}>{children}</span>;
 }
 
 function Prose({ className, children }: { className?: string; children: ReactNode }) {
@@ -383,7 +383,7 @@ const FilterBar = memo(function FilterBar({
     />
   );
   return (
-    <div className="flex min-w-0 items-center px-4 pb-3.5 sm:min-h-16 sm:gap-3 sm:border-b sm:px-6 sm:py-3">
+    <div className="flex min-w-0 items-center px-4 pb-3 sm:min-h-16 sm:gap-3 sm:border-b sm:px-6 sm:py-3">
       <div className="flex h-11 min-w-0 flex-1 items-center gap-2 border bg-white px-3 focus-within:border-primary sm:h-9 dark:bg-card">
         <Search size={16} className="shrink-0 text-muted-foreground" />
         <input
@@ -404,7 +404,7 @@ const FilterBar = memo(function FilterBar({
         <Sheet open={open} onOpenChange={setOpen}>
           <SheetTrigger
             data-active={count > 0}
-            className="data-[active=true]:text-primary relative flex h-11 shrink-0 items-center justify-center gap-2 border bg-white px-4 text-sm font-medium max-sm:-ml-px max-sm:w-[36%] max-sm:border-l-0 max-sm:px-1 sm:h-9 dark:bg-card"
+            className="data-[active=true]:text-primary relative flex h-11 shrink-0 items-center justify-center gap-2 border bg-white px-4 text-sm font-medium max-sm:w-[36%] max-sm:border-l-0 max-sm:px-1 sm:h-9 dark:bg-card"
           >
             <span aria-hidden className="absolute left-0 h-5 border-l sm:hidden" />
             <SlidersHorizontal size={16} />
@@ -416,9 +416,7 @@ const FilterBar = memo(function FilterBar({
             className="gap-0 bg-background data-[side=right]:w-full"
           >
             <div className="flex min-h-16 items-center justify-between px-4">
-              <SheetTitle className="text-[22px] font-bold tracking-tight">
-                Filter queries
-              </SheetTitle>
+              <SheetTitle className="text-xl font-bold tracking-tight">Filter queries</SheetTitle>
               <button
                 className="flex h-11 items-center gap-2 text-sm"
                 onClick={() => setOpen(false)}
@@ -503,7 +501,7 @@ const QUERY_COLUMNS: ColumnDef<QueryEntry>[] = [
       // `relative` so the selection marker can hang off the row's leading
       // edge without a spacer column to live in.
       cellClassName:
-        "relative pl-4 pr-1 font-mono whitespace-nowrap text-muted-foreground tabular-nums",
+        "relative pl-4 pr-1 font-mono text-xs whitespace-nowrap text-muted-foreground tabular-nums",
     },
     cell: ({ row, table }) => {
       const selected = rowKey(row.original) === tableMeta(table).selectedKey;
@@ -559,7 +557,10 @@ const QUERY_COLUMNS: ColumnDef<QueryEntry>[] = [
     accessorKey: "q_type",
     header: "Type",
     size: 64,
-    meta: { headerClassName: "px-2", cellClassName: "px-2 font-mono text-muted-foreground" },
+    meta: {
+      headerClassName: "px-2",
+      cellClassName: "px-2 font-mono text-xs text-muted-foreground",
+    },
     cell: ({ row }) => row.original.q_type,
   },
   {
@@ -568,7 +569,7 @@ const QUERY_COLUMNS: ColumnDef<QueryEntry>[] = [
     size: 136,
     meta: {
       headerClassName: "px-2",
-      cellClassName: "truncate px-2 font-mono text-muted-foreground",
+      cellClassName: "truncate px-2 font-mono text-xs text-muted-foreground",
     },
     cell: ({ row }) => row.original.client_ip,
   },
@@ -591,7 +592,10 @@ const QUERY_COLUMNS: ColumnDef<QueryEntry>[] = [
     accessorKey: "upstream",
     header: "Upstream",
     size: 128,
-    meta: { headerClassName: "px-2", cellClassName: "px-2 font-mono text-muted-foreground" },
+    meta: {
+      headerClassName: "px-2",
+      cellClassName: "px-2 font-mono text-xs text-muted-foreground",
+    },
     cell: ({ row }) => {
       const full = row.original.upstream;
       if (!full) return UNKNOWN;
@@ -606,7 +610,7 @@ const QUERY_COLUMNS: ColumnDef<QueryEntry>[] = [
     accessorKey: "duration_ms",
     header: "ms",
     size: 68,
-    meta: { headerClassName: "px-2", cellClassName: "px-2 text-muted-foreground" },
+    meta: { headerClassName: "px-2", cellClassName: "px-2 text-xs text-muted-foreground" },
     cell: ({ row }) => (
       <span className="flex items-center justify-between font-mono">
         {durationLabel(row.original.duration_ms)}
@@ -710,9 +714,9 @@ function QueryTable({
         headerSticky: true,
       }}
       tableClassNames={{
-        headerRow: phone ? "hidden" : "h-9 text-[13px] font-medium text-muted-foreground",
+        headerRow: phone ? "hidden" : "h-9 text-xs font-medium text-muted-foreground",
         headerSticky: phone ? "hidden" : "sticky top-0 z-10 bg-card",
-        bodyRow: "text-[13px] hover:bg-accent/60 has-data-selected:bg-card sm:h-[39px]",
+        bodyRow: "text-sm hover:bg-accent/60 has-data-selected:bg-card sm:h-[39px]",
       }}
     >
       {/* `flex min-h-0 flex-1 flex-col` on the container, not just on the
@@ -912,7 +916,7 @@ function ActionStrip({
       </h3>
       {held && <p className="text-muted-foreground">{heldReason}</p>}
       <div className="flex items-center justify-between gap-3">
-        <code className="break-all text-[13px]">{entry.q_name || UNKNOWN}</code>
+        <code className="break-all text-sm">{entry.q_name || UNKNOWN}</code>
         {done ? (
           <Button type="button" className="h-11 min-w-32 shrink-0 sm:h-9" disabled>
             {status === "blocked" ? "Blocked" : "Allowed"}
@@ -937,7 +941,7 @@ function ActionStrip({
       {!done && action === "allow" && entry.matched !== "" && entry.matched !== entry.q_name && (
         <>
           <div className="flex items-center justify-between gap-3">
-            <code className="break-all text-[13px]">{entry.matched}</code>
+            <code className="break-all text-sm">{entry.matched}</code>
             <Button
               type="button"
               className="h-11 min-w-32 shrink-0 sm:h-9"
@@ -991,7 +995,7 @@ const Inspector = memo(function Inspector({
   const overlay = useMediaQuery("(max-width: 1279px)");
   const copy = (
     <button
-      className="flex min-h-11 items-center gap-2 text-[13px] font-medium"
+      className="flex min-h-11 items-center gap-2 text-sm font-medium"
       onClick={() => onCopy(entry)}
     >
       <Copy size={14} />
@@ -1004,7 +1008,7 @@ const Inspector = memo(function Inspector({
         <h3 className="text-xl font-bold tracking-tight break-all">{entry.q_name || UNKNOWN}</h3>
         <div className="flex flex-wrap gap-4">
           <Decision value={entry.decision} />
-          <span className="font-mono text-[13px] text-muted-foreground">
+          <span className="font-mono text-xs text-muted-foreground">
             {entry.q_type} · {entry.r_code || "no answer"} · {durationLabel(entry.duration_ms)} ms
           </span>
         </div>
@@ -1043,7 +1047,7 @@ const Inspector = memo(function Inspector({
         {!overlay && <div className="absolute right-5 top-2">{copy}</div>}
         <details>
           <summary className="w-fit cursor-pointer py-3 font-medium">Raw fields</summary>
-          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 font-mono text-xs">
+          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 font-mono text-xs">
             {rawRow(entry).map((field) => (
               <Fragment key={field.name}>
                 <dt className="text-muted-foreground">{field.name}</dt>
@@ -1129,7 +1133,7 @@ function Footer({
   onNewer: () => void;
 }) {
   return (
-    <div className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-t px-4 text-[13px] sm:min-h-14 sm:px-6">
+    <div className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-t px-4 text-sm sm:min-h-14 sm:px-6">
       <Note>
         {paused && !filtered ? (
           "Updates paused"

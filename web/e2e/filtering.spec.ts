@@ -62,6 +62,24 @@ async function phoneEditor(page: Page, title: string) {
   return dialog;
 }
 
+test("list controls use the shared type and spacing scale", async ({ page }) => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("/filtering/lists");
+      const add = page.getByRole("button", { name: "Add list", exact: true });
+      await expect(add).toHaveCSS("column-gap", "8px");
+      await expect(add).toHaveCSS("padding-right", "12px");
+      await expect(add).toHaveCSS("font-size", "14px");
+      await expect(add).toHaveCSS("line-height", "20px");
+      const search = page.getByRole("searchbox");
+      await expect(search).toHaveCSS("padding-left", "36px");
+      await expect(search).toHaveCSS("padding-right", "12px");
+    }
+  }
+});
+
 test("phone lists keep the source, retry and scoped add action reachable in dark mode", async ({
   page,
 }) => {

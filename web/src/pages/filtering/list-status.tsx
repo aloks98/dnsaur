@@ -52,7 +52,7 @@ export function ListHealth({ list }: { list: List }) {
         )}
         <span>{label}</span>
       </div>
-      {detail && <p className="mt-0.5 text-[13px] text-muted-foreground">{detail}</p>}
+      {detail && <p className="mt-1 text-xs text-muted-foreground">{detail}</p>}
     </div>
   );
 }

@@ -183,9 +183,9 @@ export function Login({
                 autoComplete="one-time-code"
                 maxLength={6}
                 placeholder="– – – – – –"
-                className="h-[54px] border-2 text-center font-mono text-[22px]/[30px] tracking-widest placeholder:tracking-normal md:text-[22px]"
+                className="h-[54px] border-2 text-center font-mono text-2xl tracking-widest placeholder:tracking-normal md:text-2xl"
               />
-              <div className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-1">
                 <Button type="submit" className={primaryAction} disabled={login.isPending}>
                   {login.isPending ? "Verifying…" : "Verify and sign in"}
                 </Button>
@@ -203,7 +203,7 @@ export function Login({
                   <ArrowLeft aria-hidden /> Back to password
                 </Button>
               </div>
-              <div className="border-t border-border pt-1.5">
+              <div className="border-t border-border pt-2">
                 <AuthHelp title="Lost your authenticator?">
                   If you registered a passkey, go back and sign in with it. Otherwise, contact the
                   server administrator to reset your authenticator.
@@ -212,7 +212,7 @@ export function Login({
             </>
           ) : (
             <>
-              <div className="flex flex-col gap-[18px]">
+              <div className="flex flex-col gap-4">
                 <AuthField
                   {...register("username")}
                   label="Username"

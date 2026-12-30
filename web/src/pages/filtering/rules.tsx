@@ -80,7 +80,7 @@ function MatchOrderPopover() {
         Match order
       </PopoverTrigger>
       <PopoverContent align="end" className="w-88 max-w-[calc(100vw-2rem)] p-0">
-        <p className="border-b border-border px-3 py-2.5 font-mono text-xs font-semibold tracking-widest text-muted-foreground uppercase">
+        <p className="border-b border-border px-3 py-2 font-mono text-xs font-semibold tracking-widest text-muted-foreground uppercase">
           First match wins
         </p>
         <ol className="flex flex-col">
@@ -88,7 +88,7 @@ function MatchOrderPopover() {
             <li
               key={stage.label}
               className={cn(
-                "grid grid-cols-[22px_1fr] items-center gap-2.5 border-b border-border-muted px-3 py-1.5",
+                "grid grid-cols-[22px_1fr] items-center gap-2 border-b border-border-muted px-3 py-2",
                 stage.rule && "bg-accent",
               )}
             >
@@ -196,7 +196,7 @@ function AddRuleRow({
             : `Matches ${pattern || "this domain"} and all its subdomains.`
         }
       >
-        <label className="grid gap-1.5 font-medium leading-4">Group{groupPicker}</label>
+        <label className="grid gap-1 font-medium">Group{groupPicker}</label>
         <FormField
           control={form.control}
           name="action"
@@ -348,6 +348,7 @@ export function RulesTab() {
           type="button"
           variant="link"
           size="sm"
+          className="text-sm"
           onClick={() => {
             setSearch("");
             setActionFilter("");
@@ -366,7 +367,7 @@ export function RulesTab() {
           data-slot="rule-row"
           className={cn(
             grid,
-            "grid min-h-[74px] grid-cols-[auto_minmax(0,1fr)_44px] gap-x-3 gap-y-1 border-b py-3 text-[13px] sm:min-h-[58px] sm:py-1.5 sm:text-sm",
+            "grid min-h-[74px] grid-cols-[auto_minmax(0,1fr)_44px] gap-x-3 gap-y-1 border-b py-3 text-sm sm:min-h-[58px] sm:py-2",
           )}
         >
           <span className="font-mono text-sm [overflow-wrap:anywhere] max-sm:col-span-2 max-sm:self-end">

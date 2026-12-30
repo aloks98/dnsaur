@@ -30,6 +30,16 @@
   --color-warning-solid-foreground: var(--warning-solid-foreground);
 }
 
+/* Keep rnui's single-line defaults on the same baseline as adjacent fields. */
+label.leading-none,
+[data-slot="alert-description"] p {
+  line-height: var(--text-sm--line-height);
+}
+[data-slot="dialog-title"] {
+  @apply text-xl font-bold tracking-tight;
+  line-height: var(--text-xl--line-height);
+}
+
 /* Allow the top navigation to scroll on narrow screens. */
 .dnsaur-scroll-x {
   overflow-x: auto;
@@ -43,7 +53,7 @@
 /* System and DHCP editors share the same touch targets. */
 :is(.system-form, .dhcp-form)
   :is(input:not([type="checkbox"], [type="radio"], [type="hidden"], [data-input-otp]), select) {
-  @apply h-11 border-input bg-white text-[15px] focus-visible:border-ring aria-invalid:border-destructive dark:bg-card;
+  @apply h-11 border-input bg-white text-base focus-visible:border-ring aria-invalid:border-destructive dark:bg-card;
 }
 :is(.system-form, .dhcp-form) [data-slot="native-select-wrapper"] {
   @apply w-full min-w-0;
@@ -55,7 +65,7 @@
   @apply border-input bg-white text-primary hover:bg-accent dark:bg-card;
 }
 .system-dialog [data-slot="dialog-title"] {
-  @apply pr-8 text-xl font-bold tracking-tight wrap-anywhere;
+  @apply pr-8 wrap-anywhere;
 }
 .system-dialog [data-slot="dialog-close"].absolute {
   @apply top-3 right-2 size-11;
@@ -79,8 +89,7 @@
   @apply min-w-0 flex-1 p-0;
 }
 .page-search [data-slot="input-group"] {
-  min-height: 44px;
-  @apply border-none bg-transparent shadow-none ring-0! sm:min-h-14;
+  @apply min-h-11 border-none bg-transparent shadow-none ring-0! sm:min-h-14;
 }
 .page-search [data-slot="input-group-addon"] {
   @apply pl-0! text-primary;

@@ -188,7 +188,7 @@ function OIDCForm({ data, close }: { data: OIDCSettings; close: () => void }) {
             {sso ? (
               <RecentAuth />
             ) : (
-              <label className="grid gap-1.5 font-medium" htmlFor="oidc-password">
+              <label className="grid gap-1 font-medium" htmlFor="oidc-password">
                 Current local password
                 <Input
                   id="oidc-password"
@@ -231,7 +231,7 @@ function OIDCForm({ data, close }: { data: OIDCSettings; close: () => void }) {
     const secret = key === "client_secret";
     const error = problem?.key === key ? problem.message : undefined;
     return (
-      <div key={key} className="flex min-w-0 flex-col gap-1.5 text-sm">
+      <div key={key} className="flex min-w-0 flex-col gap-1 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-1">
           <label htmlFor={"oidc-" + key} className="font-medium">
             {label}
@@ -279,7 +279,7 @@ function OIDCForm({ data, close }: { data: OIDCSettings; close: () => void }) {
     );
   }
   const provider = (
-    <div className="grid gap-3.5">
+    <div className="grid gap-3">
       <SettingSwitch
         title="Enable OpenID Connect"
         description="Manage multi-factor authentication at your provider."
@@ -288,12 +288,12 @@ function OIDCForm({ data, close }: { data: OIDCSettings; close: () => void }) {
         change={(on) => change("enabled", String(on))}
       />
       {providerFields.slice(0, 2).map(field)}
-      <div className="grid gap-3.5 sm:grid-cols-2">{providerFields.slice(2, 4).map(field)}</div>
-      <div className="grid gap-3.5 sm:grid-cols-3">{providerFields.slice(4).map(field)}</div>
+      <div className="grid gap-3 sm:grid-cols-2">{providerFields.slice(2, 4).map(field)}</div>
+      <div className="grid gap-3 sm:grid-cols-3">{providerFields.slice(4).map(field)}</div>
       <div className="flex min-w-0 items-center justify-between gap-2 bg-card py-2 pr-1 pl-3">
         <div className="grid min-w-0 gap-1 text-sm font-medium">
           Register this redirect URI at your provider
-          <code className="text-[13px] font-normal wrap-anywhere select-all">{callback}</code>
+          <code className="text-sm font-normal wrap-anywhere select-all">{callback}</code>
         </div>
         <CopyValue value={callback} label="Copy redirect URI" />
       </div>
@@ -312,7 +312,7 @@ function OIDCForm({ data, close }: { data: OIDCSettings; close: () => void }) {
     </div>
   );
   const access = (
-    <div className="grid gap-3.5">
+    <div className="grid gap-3">
       <SettingSwitch
         title="Create accounts on first sign-in"
         locked={locked("auto_provision")}
@@ -323,7 +323,7 @@ function OIDCForm({ data, close }: { data: OIDCSettings; close: () => void }) {
         Separate entries with commas. A match on any allowed list grants access. Leave all three
         blank for admins only.
       </p>
-      <div className="grid gap-3.5 sm:grid-cols-2">{accessFields.map(field)}</div>
+      <div className="grid gap-3 sm:grid-cols-2">{accessFields.map(field)}</div>
     </div>
   );
   return (

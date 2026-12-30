@@ -88,7 +88,7 @@ function Connection({
   return (
     <div className="grid min-w-0 gap-4">
       <div className="grid gap-4 sm:grid-cols-2">
-        <label htmlFor="mcp-client" className="grid min-w-0 gap-1.5 text-sm font-medium">
+        <label htmlFor="mcp-client" className="grid min-w-0 gap-1 text-sm font-medium">
           Client
           <NativeSelect
             id="mcp-client"
@@ -102,7 +102,7 @@ function Connection({
           </NativeSelect>
         </label>
         {allowOAuth && (
-          <label htmlFor="mcp-method" className="grid min-w-0 gap-1.5 text-sm font-medium">
+          <label htmlFor="mcp-method" className="grid min-w-0 gap-1 text-sm font-medium">
             Authentication
             <NativeSelect
               id="mcp-method"
@@ -140,7 +140,7 @@ function Connection({
           {clients[client]}
           <CopyValue key={config} value={config} label="Copy configuration" showLabel />
         </div>
-        <pre className="max-w-full bg-card p-3 text-[13px] wrap-anywhere whitespace-pre-wrap select-all">
+        <pre className="max-w-full bg-card p-3 text-sm wrap-anywhere whitespace-pre-wrap select-all">
           {config}
         </pre>
       </div>
@@ -155,7 +155,7 @@ function Connection({
           </p>
           {client === "Codex" && (
             <div className="flex items-center justify-between bg-card pl-3">
-              <code className="text-[13px] wrap-anywhere">codex mcp login dnsaur</code>
+              <code className="text-sm wrap-anywhere">codex mcp login dnsaur</code>
               <CopyValue value="codex mcp login dnsaur" label="Copy sign-in command" />
             </div>
           )}
@@ -243,7 +243,7 @@ export function MCPSettings({ close }: { close: () => void }) {
       <div className="mb-1 flex items-center justify-between gap-2 bg-card py-2 pr-1 pl-3">
         <div className="grid min-w-0 gap-1 text-sm font-medium">
           Server endpoint
-          <code className="text-[13px] font-normal wrap-anywhere select-all">{endpoint}</code>
+          <code className="text-sm font-normal wrap-anywhere select-all">{endpoint}</code>
         </div>
         <CopyValue value={endpoint} label="Copy endpoint" />
       </div>
@@ -281,7 +281,7 @@ export function MCPSettings({ close }: { close: () => void }) {
         <summary className="cursor-pointer py-3 font-medium text-primary">
           Available tools ({tools.length})
         </summary>
-        <ul className="grid gap-2 font-mono text-[13px] sm:grid-cols-2">
+        <ul className="grid gap-2 font-mono text-sm sm:grid-cols-2">
           {tools.map((name) => (
             <li className="wrap-anywhere" key={name}>
               {name}

@@ -68,7 +68,7 @@ function ProtocolRow({
     <fieldset aria-label={name} className={cn(settingsRow, "border-b py-4 first:pt-0 lg:py-7")}>
       <div>
         <h3 className="text-base font-bold">{name}</h3>
-        <label className="relative flex min-h-11 w-fit cursor-pointer items-center gap-2.5 text-sm font-medium lg:mt-2">
+        <label className="relative flex min-h-11 w-fit cursor-pointer items-center gap-2 text-sm font-medium lg:mt-2">
           <input
             {...enabledRest}
             type="checkbox"
@@ -79,7 +79,7 @@ function ProtocolRow({
           />
           <span
             aria-hidden
-            className="flex h-5 w-9 items-center bg-muted-foreground p-0.5 rounded-full! peer-checked:justify-end peer-checked:bg-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring"
+            className="flex h-5 w-9 items-center bg-muted-foreground p-1 rounded-full! peer-checked:justify-end peer-checked:bg-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring"
           >
             <span className="size-4 rounded-full! bg-background" />
           </span>

@@ -154,7 +154,7 @@ function ReservationForm({
             </div>
             <fieldset
               disabled={managed || isPending}
-              className="grid min-h-0 flex-1 content-start gap-6 max-sm:overflow-y-auto max-sm:px-4.5 max-sm:py-4 sm:gap-4"
+              className="grid min-h-0 flex-1 content-start gap-6 max-sm:overflow-y-auto max-sm:px-4 max-sm:py-4 sm:gap-4"
             >
               {target ? (
                 <div className="flex items-center gap-3 border-b pb-4 sm:pt-3">
@@ -316,7 +316,7 @@ export function DHCPReservations() {
               key={r.id}
               className={cn(row, GRID, "min-h-16", r.id === formFor?.id && "bg-accent")}
             >
-              <span className="text-[15px] font-medium">{name}</span>
+              <span className="text-base font-medium">{name}</span>
               <span className={address}>{r.ip}</span>
               <span className={address}>{r.mac}</span>
               <span>{scopeName}</span>

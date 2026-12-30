@@ -139,7 +139,7 @@ export function DHCPLeases() {
             return (
               <PhoneRow key={l.ip} onClick={open}>
                 <span className="flex items-center justify-between gap-3">
-                  <span className="grid gap-1.5">
+                  <span className="grid gap-1">
                     <span
                       className={cn(
                         "text-base font-semibold",
@@ -155,9 +155,7 @@ export function DHCPLeases() {
                   </span>
                   <span className="grid shrink-0 gap-1 text-right">
                     {expires}
-                    {l.reserved && (
-                      <span className="text-[13px] text-muted-foreground">Reserved</span>
-                    )}
+                    {l.reserved && <span className="text-xs text-muted-foreground">Reserved</span>}
                   </span>
                 </span>
               </PhoneRow>
@@ -173,12 +171,10 @@ export function DHCPLeases() {
                 selected === l && "bg-accent",
               )}
             >
-              <span
-                className={cn("text-[15px] font-medium", !l.hostname && "text-muted-foreground")}
-              >
+              <span className={cn("text-base font-medium", !l.hostname && "text-muted-foreground")}>
                 {name}
               </span>
-              <span className="font-mono max-lg:col-start-1 max-lg:row-start-2 max-lg:pb-2 max-lg:text-[13px]">
+              <span className="font-mono max-lg:col-start-1 max-lg:row-start-2 max-lg:pb-2 max-lg:text-xs">
                 {l.ip}
               </span>
               <span className={cn(address, "text-muted-foreground max-lg:row-span-2")}>
@@ -188,7 +184,7 @@ export function DHCPLeases() {
               <span className="max-lg:row-span-2">{expires}</span>
               <span className="max-lg:row-span-2">
                 {l.reserved ? (
-                  <span className="flex items-center gap-1.5">
+                  <span className="flex items-center gap-2">
                     <Check size={15} className="text-success" />
                     Reserved
                   </span>
@@ -227,7 +223,7 @@ export function DHCPLeases() {
               "gap-0 p-0 sm:p-0 max-sm:top-auto max-sm:bottom-0 max-sm:max-w-full max-sm:translate-y-0",
             )}
           >
-            <DialogTitle className="border-b px-4.5 py-5">
+            <DialogTitle className="border-b px-4 py-5">
               {!selected
                 ? "Lease changed"
                 : confirm
@@ -270,7 +266,7 @@ export function DHCPLeases() {
                   ].map(([key, value]) => (
                     <div
                       key={key}
-                      className="flex min-h-13 items-center justify-between gap-3 border-b px-4.5 text-sm"
+                      className="flex min-h-13 items-center justify-between gap-3 border-b px-4 text-sm"
                     >
                       <dt className="shrink-0 text-muted-foreground">{key}</dt>
                       <dd

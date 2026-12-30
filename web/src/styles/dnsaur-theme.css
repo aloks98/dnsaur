@@ -1,5 +1,44 @@
 /* Shared dashboard palette and typography. */
 
+/* Figma Foundations. Keep the same rem-based scale for both themes and
+   for rnui components. One spacing unit is 4px at the default root size. */
+@theme {
+  --spacing: 0.25rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.5rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 2rem;
+  --text-3xl: 1.75rem;
+  --text-3xl--line-height: 2.25rem;
+}
+
+/* rnui uses fractional Tailwind steps for control padding and gaps.
+   Map only those utility namespaces so icon sizes and hairlines stay intact.
+   Tailwind resolves a decimal in a utility name to an underscore here. */
+@theme inline {
+  --gap-0_5: --spacing(1);
+  --gap-1_5: --spacing(2);
+  --gap-2_5: --spacing(2);
+  --padding-0_5: --spacing(1);
+  --padding-1_25: --spacing(1);
+  --padding-1_5: --spacing(2);
+  --padding-2_5: --spacing(3);
+}
+
+@layer base {
+  body {
+    @apply text-sm;
+  }
+}
+
 [data-theme="dnsaur"] {
   --font-sans: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, "Liberation Mono", Menlo, monospace;

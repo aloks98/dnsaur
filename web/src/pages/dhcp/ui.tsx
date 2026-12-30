@@ -21,8 +21,8 @@ import { StaleDataAlert } from "../../components/stale-data-alert";
 
 export const columns =
   "sticky top-0 z-20 hidden min-h-10.5 items-center gap-4 border-b bg-card px-6 text-sm font-medium text-muted-foreground sm:grid";
-export const row = "grid min-w-0 items-center gap-4 border-b px-6 py-2.5 text-sm wrap-anywhere";
-export const address = "font-mono text-[13px]";
+export const row = "grid min-w-0 items-center gap-4 border-b px-6 py-2 text-sm wrap-anywhere";
+export const address = "font-mono text-sm";
 export const action =
   "inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary hover:underline";
 
@@ -52,15 +52,15 @@ export function ListHeader({
     <>
       {phone && (
         <header className="shrink-0">
-          <div className="flex h-16 items-center gap-1 px-2.5">
+          <div className="flex h-16 items-center gap-1 px-2">
             <PhoneMenu />
-            <h1 className="flex-1 text-[22px] font-bold tracking-tight">DHCP</h1>
+            <h1 className="flex-1 text-xl font-bold tracking-tight">DHCP</h1>
             {button}
           </div>
           <SectionTabs group={findActiveGroup(DHCP_BASE)} />
         </header>
       )}
-      <div className="dhcp-form flex shrink-0 flex-wrap items-center gap-2.5 border-b px-4 py-2.5 sm:min-h-18 sm:gap-3 sm:px-6">
+      <div className="dhcp-form flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2 sm:min-h-18 sm:gap-3 sm:px-6">
         {children}
         {status}
         {managed && <ManagedNotice />}
@@ -150,7 +150,7 @@ export function useFilters(scopes?: DHCPScope[]) {
         />
         <Input
           type="search"
-          className="pl-10 max-sm:pr-1 max-sm:placeholder:text-sm max-[380px]:pl-8 max-[380px]:placeholder:text-[13px]"
+          className="pl-10 max-sm:pr-1 max-sm:placeholder:text-sm max-[380px]:pl-8 max-[380px]:placeholder:text-xs"
           value={q}
           onChange={(e) => set("q", e.target.value)}
           placeholder={narrow && scopes ? "IP, MAC, name" : placeholder}
@@ -233,10 +233,10 @@ export function PhoneRow({ children, onClick }: { children: ReactNode; onClick: 
   return (
     <button
       type="button"
-      className="flex min-h-21.5 w-full items-center gap-3 border-b px-4.5 py-4.5 text-left text-sm wrap-anywhere enabled:hover:bg-accent"
+      className="flex min-h-21.5 w-full items-center gap-3 border-b px-4 py-4 text-left text-sm wrap-anywhere enabled:hover:bg-accent"
       onClick={onClick}
     >
-      <span className="grid min-w-0 flex-1 gap-1.5">{children}</span>
+      <span className="grid min-w-0 flex-1 gap-1">{children}</span>
       <ChevronRight size={17} className="shrink-0 text-muted-foreground" />
     </button>
   );

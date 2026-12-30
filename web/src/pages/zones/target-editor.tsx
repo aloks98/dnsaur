@@ -98,7 +98,7 @@ export function TargetEditor({
       className="flex min-h-0 flex-1 flex-col sm:border-b sm:bg-card"
     >
       {phone && (
-        <div className="flex min-h-[68px] shrink-0 items-center gap-1.5 border-b px-1.5">
+        <div className="flex min-h-[68px] shrink-0 items-center gap-2 border-b px-2">
           <Button
             aria-label="Back to transfers"
             variant="ghost"
@@ -110,7 +110,7 @@ export function TargetEditor({
           >
             <ArrowLeft />
           </Button>
-          <DialogTitle className="text-[21px] font-bold tracking-tight">{title}</DialogTitle>
+          <DialogTitle className="text-xl font-bold tracking-tight">{title}</DialogTitle>
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto sm:overflow-visible">
@@ -128,7 +128,7 @@ export function TargetEditor({
             </div>
           )}
           <div className="grid items-start gap-4 sm:grid-cols-[1.22fr_1fr] lg:grid-cols-[minmax(0,1.22fr)_minmax(0,1fr)_auto]">
-            <div className="grid min-w-0 gap-1.5">
+            <div className="grid min-w-0 gap-1">
               <label className="text-sm font-medium" htmlFor="notify-address">
                 DNS address
               </label>
@@ -161,7 +161,7 @@ export function TargetEditor({
                 {error || "Use an IP address or host name. Default port 53."}
               </p>
             </div>
-            <div className="grid min-w-0 gap-1.5">
+            <div className="grid min-w-0 gap-1">
               <div className="flex justify-between gap-2 text-sm">
                 <label className="font-medium" htmlFor="notify-key">
                   TSIG key
@@ -192,7 +192,7 @@ export function TargetEditor({
               )}
             </div>
             {!phone && (
-              <div className="flex justify-end gap-4 sm:col-span-2 lg:col-span-1 lg:pt-[26px]">
+              <div className="flex justify-end gap-4 sm:col-span-2 lg:col-span-1 lg:pt-6">
                 {actions}
               </div>
             )}

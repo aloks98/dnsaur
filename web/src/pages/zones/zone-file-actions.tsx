@@ -110,31 +110,29 @@ function DiffGroup({
     <div>
       <div
         className={cn(
-          "sticky top-0 flex items-center gap-2.5 border-b border-border-muted bg-muted px-4 py-1.5",
+          "sticky top-0 flex items-center gap-2 border-b border-border-muted bg-muted px-4 py-2",
           mark,
         )}
       >
-        <span
-          className={cn("font-mono text-[9.5px] font-semibold tracking-[0.14em] uppercase", text)}
-        >
+        <span className={cn("font-mono text-xs font-semibold tracking-widest uppercase", text)}>
           {label}
         </span>
-        <span className="font-mono text-[11px] text-muted-foreground">
+        <span className="font-mono text-xs text-muted-foreground">
           {total} {total === 1 ? "record" : "records"}
         </span>
       </div>
       {rows.map((row) => (
         <div
           key={row.key}
-          className="grid grid-cols-[16px_minmax(0,1fr)_56px] sm:grid-cols-[16px_minmax(0,196px)_64px_minmax(0,1fr)] items-baseline gap-3 border-b border-border-muted px-4 py-[5px]"
+          className="grid grid-cols-[16px_minmax(0,1fr)_56px] sm:grid-cols-[16px_minmax(0,196px)_64px_minmax(0,1fr)] items-baseline gap-3 border-b border-border-muted px-4 py-1"
         >
-          <span className={cn("font-mono text-[12.5px] font-semibold", text)}>{sign}</span>
-          <span className="truncate font-mono text-[12.5px]" title={row.name}>
+          <span className={cn("font-mono text-xs font-semibold", text)}>{sign}</span>
+          <span className="truncate font-mono text-xs" title={row.name}>
             {row.name}
           </span>
-          <span className="font-mono text-[11.5px] text-muted-foreground">{row.type}</span>
+          <span className="font-mono text-xs text-muted-foreground">{row.type}</span>
           <span
-            className="wrap-anywhere font-mono text-[12.5px] max-sm:col-span-2 max-sm:col-start-2"
+            className="wrap-anywhere font-mono text-xs max-sm:col-span-2 max-sm:col-start-2"
             title={row.rdata}
           >
             <span className="text-muted-foreground">{row.rdata}</span>
@@ -143,7 +141,7 @@ function DiffGroup({
         </div>
       ))}
       {hidden > 0 && (
-        <div className="border-b border-border-muted py-1.5 pr-4 pl-11 font-mono text-[11px] text-muted-foreground">
+        <div className="border-b border-border-muted py-2 pr-4 pl-11 font-mono text-xs text-muted-foreground">
           + {hidden} more
         </div>
       )}
@@ -165,17 +163,18 @@ function ImportFooter({
 }) {
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-3 border-t border-border px-4 py-3">
-      <span className="flex items-center gap-1.5 text-[12.5px] text-destructive-foreground">
+      <span className="flex items-center gap-2 text-xs text-destructive-foreground">
         <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
         Anything not in the file is deleted.
       </span>
       <div className="ml-auto flex items-center gap-2">
-        <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+        <Button type="button" size="sm" className="text-sm" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
         <Button
           type="button"
           size="sm"
+          className="text-sm"
           variant="destructive"
           onClick={onApply}
           disabled={applyDisabled}
@@ -402,7 +401,7 @@ export function ZoneActions({ zone, children }: { zone: Zone; children: ReactNod
 
           {phase.kind === "diff" && (
             <>
-              <div className="flex shrink-0 items-center gap-3.5 border-b border-border px-4 py-2.5 font-mono text-xs">
+              <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-2 font-mono text-xs">
                 <span className="text-success-foreground">+{phase.diff.add.length} added</span>
                 <span className="text-warning-foreground">~{phase.diff.change.length} changed</span>
                 <span className="text-destructive-foreground">
@@ -466,11 +465,11 @@ export function ZoneActions({ zone, children }: { zone: Zone; children: ReactNod
 
           {phase.kind === "rejected" && (
             <>
-              <div className="flex shrink-0 items-center gap-2.5 border-b border-border px-4 py-2.5 shadow-[inset_3px_0_0_var(--destructive)]">
-                <span className="text-[12.5px] font-medium text-destructive-foreground">
+              <div className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-2 shadow-[inset_3px_0_0_var(--destructive)]">
+                <span className="text-xs font-medium text-destructive-foreground">
                   File rejected — nothing was written.
                 </span>
-                <span className="font-mono text-[11.5px] text-muted-foreground">
+                <span className="font-mono text-xs text-muted-foreground">
                   {phase.errors.length} {phase.errors.length === 1 ? "problem" : "problems"}
                 </span>
               </div>
@@ -479,19 +478,26 @@ export function ZoneActions({ zone, children }: { zone: Zone; children: ReactNod
                 {phase.errors.map((message, i) => (
                   <p
                     key={`${i}-${message}`}
-                    className="border-b border-border-muted px-4 py-[5px] font-mono text-[12.5px] leading-[1.35] text-destructive-foreground"
+                    className="border-b border-border-muted px-4 py-1 font-mono text-xs text-destructive-foreground"
                   >
                     {message}
                   </p>
                 ))}
               </div>
               <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-4 py-3">
-                <Button type="button" size="sm" variant="ghost" onClick={closeDialog}>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="text-sm"
+                  variant="ghost"
+                  onClick={closeDialog}
+                >
                   Close
                 </Button>
                 <Button
                   type="button"
                   size="sm"
+                  className="text-sm"
                   variant="outline"
                   onClick={() => fileInput.current?.click()}
                 >

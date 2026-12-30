@@ -11,7 +11,7 @@ export function ThemeToggle() {
     <DropdownMenuItem
       closeOnClick={false}
       onClick={toggleTheme}
-      className="min-h-10.5 gap-2.5 px-4 font-medium whitespace-normal"
+      className="min-h-10.5 gap-2 px-4 font-medium whitespace-normal"
     >
       {isDark ? <Sun /> : <Moon />}
       {label}

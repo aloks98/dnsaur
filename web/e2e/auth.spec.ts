@@ -15,10 +15,16 @@ for (const colorScheme of ["light", "dark"] as const) {
         firstRun = setup;
         await page.goto("/");
         if (setup) await page.getByRole("button", { name: "Set up admin account" }).click();
-        await expect(
-          page.getByRole("heading", { name: setup ? "Create an admin account" : "Sign in" }),
-        ).toBeVisible();
+        const title = page.getByRole("heading", {
+          name: setup ? "Create an admin account" : "Sign in",
+        });
+        await expect(title).toBeVisible();
+        await expect(title).toHaveCSS("font-size", "28px");
+        await expect(title).toHaveCSS("line-height", "36px");
         const panel = page.locator("main > div");
+        await expect(panel).toHaveCSS("row-gap", "24px");
+        await expect(page.getByLabel("Username")).toHaveCSS("font-size", "16px");
+        await expect(page.getByLabel("Username")).toHaveCSS("line-height", "24px");
         await expect(panel).toHaveCSS("padding-left", width === 1280 ? "32px" : "0px");
         await expect(page.getByLabel("Username")).toHaveCSS(
           "width",

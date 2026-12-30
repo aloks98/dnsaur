@@ -4,8 +4,8 @@ import { cn } from "@e412/rnui-react";
 /** Keep warning emphasis consistent across pages. */
 
 const WARNING_STRIP_PADDING = {
-  roomy: "px-5 py-2.5",
-  tight: "px-2.5 py-1.5",
+  roomy: "px-5 py-2",
+  tight: "px-2 py-1",
 } as const;
 
 export type WarningStripSize = keyof typeof WARNING_STRIP_PADDING;

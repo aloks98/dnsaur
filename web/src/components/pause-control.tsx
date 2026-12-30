@@ -154,7 +154,7 @@ export function PauseControl({
               : cn(
                   "flex shrink-0 items-center text-sm font-medium",
                   menu
-                    ? "h-14 w-full gap-2.5 px-3.5 text-base"
+                    ? "h-14 w-full gap-2 px-3 text-base"
                     : "h-9 justify-center gap-2 px-2 max-sm:min-h-11",
                   variant === "monitor" &&
                     "min-w-[174px] whitespace-nowrap max-lg:min-w-[136px] max-lg:gap-1 max-lg:px-1 max-lg:text-xs",
@@ -163,7 +163,12 @@ export function PauseControl({
         }
         render={
           variant !== "button" ? undefined : (
-            <Button type="button" variant="outline" size="sm" className={buttonTone} />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className={cn("text-sm", buttonTone)}
+            />
           )
         }
       >
@@ -178,7 +183,7 @@ export function PauseControl({
         {menu && isPaused ? (
           <>
             Blocking paused
-            <span className="ml-auto font-mono text-[15px]">{formatCountdown(remainingMs)}</span>
+            <span className="ml-auto font-mono text-base">{formatCountdown(remainingMs)}</span>
           </>
         ) : (
           <span className="tabular-nums">{compact && healthy ? "Active" : label}</span>
@@ -194,7 +199,7 @@ export function PauseControl({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
-        className="w-[390px] max-w-[calc(100vw-1.5rem)] border bg-background p-0 text-[15px] shadow-lg ring-0"
+        className="w-[390px] max-w-[calc(100vw-1.5rem)] border bg-background p-0 text-sm shadow-lg ring-0"
       >
         <DropdownMenuGroup>
           <DropdownMenuLabel className="flex min-h-16 items-center gap-3 px-4 py-3 text-base text-foreground">
@@ -239,7 +244,7 @@ export function PauseControl({
           {[5, 30, 60].map((minutes) => (
             <DropdownMenuItem
               key={minutes}
-              className="min-h-12 justify-between border-t px-4 text-[15px] font-medium"
+              className="min-h-12 justify-between border-t px-4 text-sm font-medium"
               disabled={busy}
               onClick={() => onPause(minutes)}
             >

@@ -29,7 +29,7 @@ export function AuthLayout({
         )}
       >
         <div className="flex h-9 items-center justify-between">
-          <div className="flex items-center gap-[9px] text-[22px]/7 font-bold tracking-[-0.85px] text-primary">
+          <div className="flex items-center gap-2 text-xl font-bold tracking-tight text-primary">
             <span aria-hidden>
               <DnsaurLogo size={32} />
             </span>
@@ -37,16 +37,16 @@ export function AuthLayout({
           </div>
           {step && <span className="text-sm text-muted-foreground">Step {step} of 2</span>}
         </div>
-        <header className="space-y-2 sm:space-y-1.5">
+        <header className="space-y-2">
           <h1
             ref={headingRef}
             tabIndex={-1}
-            className="font-heading text-[28px]/[34px] font-bold tracking-[-0.96px] outline-none sm:leading-9 sm:tracking-[-0.85px]"
+            className="font-heading text-3xl font-bold tracking-tight outline-none"
           >
             {title}
           </h1>
           {description && (
-            <p className="text-[15px]/[22px] wrap-anywhere text-muted-foreground">{description}</p>
+            <p className="text-sm wrap-anywhere text-muted-foreground">{description}</p>
           )}
         </header>
         <div className="flex flex-col gap-6 sm:gap-5">{children}</div>
@@ -55,20 +55,16 @@ export function AuthLayout({
   );
 }
 
-export const primaryAction = "h-[46px] w-full text-base font-medium tracking-[-0.15px]";
-export const secondaryAction = "h-11 w-full text-[15px] font-medium text-primary";
+export const primaryAction = "h-[46px] w-full text-base font-medium";
+export const secondaryAction = "h-11 w-full text-base font-medium text-primary";
 export const alternativeAction =
-  "h-[46px] w-full gap-2.5 border-input bg-white text-[15px] font-medium text-primary dark:bg-card [&_svg]:size-[19px]";
+  "h-[46px] w-full gap-2 border-input bg-white text-base font-medium text-primary dark:bg-card [&_svg]:size-[19px]";
 export const authLink = "text-sm font-medium text-primary underline underline-offset-4";
 
 export function AuthError({ id, children }: { id?: string; children: ReactNode }) {
   return (
-    <p
-      id={id}
-      role="alert"
-      className="flex items-start gap-[7px] text-sm text-destructive-foreground"
-    >
-      <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+    <p id={id} role="alert" className="flex items-start gap-2 text-sm text-destructive-foreground">
+      <CircleAlert className="mt-1 size-4 shrink-0" aria-hidden />
       {children}
     </p>
   );
@@ -86,14 +82,9 @@ export function AuthField({ label, hint, error, type, className, ...props }: Aut
   const password = type === "password";
   const VisibilityIcon = revealed ? EyeOff : Eye;
   return (
-    <div
-      className={cn(
-        "flex flex-col",
-        props.autoComplete === "one-time-code" ? "gap-2.5" : "gap-[7px]",
-      )}
-    >
+    <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-x-2">
-        <label htmlFor={id} className="text-[15px]/[22px] font-medium">
+        <label htmlFor={id} className="text-base font-medium">
           {label}
         </label>
         {hint && (
@@ -146,7 +137,7 @@ export function AuthHelp({ title, children }: { title: string; children: ReactNo
         {title}
         <ChevronDown className="size-4 group-open:rotate-180" aria-hidden />
       </summary>
-      <p className="mt-1.5 text-[15px]/[22px] text-muted-foreground">{children}</p>
+      <p className="mt-2 text-sm text-muted-foreground">{children}</p>
     </details>
   );
 }

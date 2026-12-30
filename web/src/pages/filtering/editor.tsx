@@ -45,9 +45,7 @@ export function PhoneForm({
         className="flex h-dvh w-screen max-w-none flex-col gap-0 rounded-none border-0 bg-background p-0 ring-0"
       >
         <div className="flex min-h-[68px] shrink-0 items-center justify-between gap-2 border-b px-4">
-          <DialogTitle className="truncate text-[22px] font-bold tracking-tight">
-            {title}
-          </DialogTitle>
+          <DialogTitle className="truncate text-xl font-bold tracking-tight">{title}</DialogTitle>
           <Button
             type="button"
             variant="ghost"
@@ -145,7 +143,7 @@ export function Editor({
       >
         {children}
         {!phone && (
-          <div className="flex justify-end gap-3 sm:pt-[22px]">
+          <div className="flex justify-end gap-3 sm:pt-6">
             <Button
               type="button"
               variant="ghost"
@@ -160,7 +158,7 @@ export function Editor({
         )}
       </div>
       {hint && (
-        <div className="mt-9 sm:mt-3.5">
+        <div className="mt-9 sm:mt-3">
           <Hint>{hint}</Hint>
         </div>
       )}
@@ -204,7 +202,7 @@ export function RenameEditor({
       onSubmit={handleSubmit(({ name }) => onSave(name.trim()))}
       hint={list ? `Blank goes back to ${listDefault}.` : undefined}
     >
-      <label className="grid gap-1.5 font-medium leading-4">
+      <label className="grid gap-1 font-medium">
         Name
         <Input
           className={inputStyle}

@@ -139,7 +139,7 @@ export function Editor({
       noValidate
       className="dhcp-form mx-auto flex min-h-0 w-full max-w-[1072px] flex-1 flex-col sm:px-6"
     >
-      <div className="flex min-h-16 shrink-0 items-center gap-2.5 px-2 sm:h-24 sm:px-0">
+      <div className="flex min-h-16 shrink-0 items-center gap-2 px-2 sm:h-24 sm:px-0">
         <Button
           type="button"
           variant="ghost"
@@ -151,7 +151,7 @@ export function Editor({
         >
           <ArrowLeft />
         </Button>
-        <h1 className="min-w-0 flex-1 truncate text-[22px] font-bold tracking-tight sm:text-[26px]">
+        <h1 className="min-w-0 flex-1 truncate text-xl font-bold tracking-tight sm:text-2xl">
           {phone && name && noun === "scope" ? (managed ? "" : "Edit ") + name : title}
         </h1>
         {!phone && actions}
@@ -179,7 +179,7 @@ export function Editor({
           )}
         </div>
         {tabs.map((t) => (
-          <TabsContent value={t.id} key={t.id} className="min-h-0 overflow-y-auto px-4.5 sm:px-0">
+          <TabsContent value={t.id} key={t.id} className="min-h-0 overflow-y-auto px-4 sm:px-0">
             <fieldset disabled={pending} className="min-w-0">
               {t.content}
             </fieldset>
@@ -227,7 +227,7 @@ export function Section({
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <FormItem className="min-w-0 gap-1.5">
+    <FormItem className="min-w-0 gap-1">
       <FormLabel className="text-sm font-medium">{label}</FormLabel>
       <FormControl>{children}</FormControl>
       <FormMessage />
@@ -294,7 +294,7 @@ export function MiniTable({
                 <div key={columns[i]} className={cn("min-w-0", i === 2 && "max-sm:col-span-full")}>
                   <span
                     className={cn(
-                      "mb-1.5 block font-medium sm:hidden",
+                      "mb-2 block font-medium sm:hidden",
                       noun === "matcher" && "hidden",
                     )}
                     aria-hidden

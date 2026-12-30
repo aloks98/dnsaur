@@ -108,7 +108,7 @@ export function ListAssignments({
               !locked && "cursor-pointer hover:bg-card",
             )}
           >
-            <span className="flex min-w-0 items-center gap-3.5">
+            <span className="flex min-w-0 items-center gap-3">
               <Checkbox
                 checked={selected.has(list.id)}
                 aria-labelledby={`assigned-list-${list.id}`}
@@ -117,13 +117,13 @@ export function ListAssignments({
                 onCheckedChange={(checked) => toggle(list.id, checked)}
               />
               <span className="[overflow-wrap:anywhere]">
-                <span id={`assigned-list-${list.id}`} className="block text-[15px] font-medium">
+                <span id={`assigned-list-${list.id}`} className="block text-sm font-medium">
                   {list.name}
                 </span>
                 {phone && (
                   <span
                     className={cn(
-                      "text-[13px] text-muted-foreground",
+                      "text-xs text-muted-foreground",
                       needsAttention(list) &&
                         (list.last_status === "stale" ? "text-foreground" : "text-destructive"),
                     )}

@@ -115,24 +115,22 @@ function AdditionalOptions({
   const expanded = open || invalid;
   const id = useId();
   return (
-    <section className="border-b">
+    <section className="border-b lg:grid lg:grid-cols-4">
       <button
         type="button"
-        className="flex min-h-14.5 w-full items-center gap-3 text-left sm:min-h-16 sm:gap-4"
+        className="flex min-h-14.5 w-full items-center gap-3 text-left sm:min-h-16 sm:gap-4 lg:col-span-full"
         aria-controls={id}
         aria-expanded={expanded}
         onClick={() => setOpen(!open)}
         disabled={invalid}
       >
-        <span className="text-[15px] font-semibold sm:text-base sm:font-bold lg:w-[calc(25%-1rem)]">
-          {head}
-        </span>
+        <span className="text-base font-semibold sm:font-bold lg:w-[calc(25%-1rem)]">{head}</span>
         <span className="min-w-0 flex-1 wrap-anywhere text-muted-foreground max-sm:text-right">
           {summary}
         </span>
         <ChevronDown size={18} className={expanded ? "rotate-180" : "max-sm:-rotate-90"} />
       </button>
-      <div id={id} hidden={!expanded} className="pb-5 lg:pl-[25%]">
+      <div id={id} hidden={!expanded} className="pb-5 lg:col-span-3 lg:col-start-2">
         {children}
       </div>
     </section>
@@ -159,7 +157,7 @@ export function ClientOptionSections({
   return (
     <>
       <Section head="DNS and time">
-        <div className="grid gap-4.5 gap-x-6 sm:grid-cols-2">
+        <div className="grid gap-4 gap-x-6 sm:grid-cols-2">
           {children}
           <FormField
             control={form.control}
@@ -246,7 +244,7 @@ export function ClientOptionSections({
         invalid={!!(errors.next_server || errors.server_hostname || errors.boot_file)}
         summary={boot.filter(Boolean).join(" · ") || empty}
       >
-        <div className="grid gap-3.5 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-3">
           <FormField
             control={form.control}
             name="next_server"

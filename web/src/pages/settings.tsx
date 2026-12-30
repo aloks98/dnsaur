@@ -783,7 +783,7 @@ function SettingRow({
         return (
           <FormItem className={compact ? "min-w-0" : settingsRow}>
             <div className={compact ? "" : "lg:pt-2"}>
-              <FormLabel className={cn("text-[15px]", !compact && "lg:text-base lg:font-bold")}>
+              <FormLabel className={cn("text-base", !compact && "lg:font-bold")}>
                 {compact
                   ? field.key === "qlog.retention_days"
                     ? "Query log"
@@ -933,7 +933,7 @@ function SaveBar({
 }) {
   if (!total) return null;
   return (
-    <div className="flex shrink-0 flex-col gap-3 border-t bg-card px-4.5 py-3 sm:min-h-20 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-12">
+    <div className="flex shrink-0 flex-col gap-3 border-t bg-card px-4 py-3 sm:min-h-20 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-12">
       <output className="flex flex-wrap items-baseline gap-x-3 text-sm">
         <span className="font-medium">
           {total} unsaved {total === 1 ? "change" : "changes"}
@@ -1160,7 +1160,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
     <Form {...form}>
       {showIndex && <SystemHeader />}
       {phone && active && (
-        <div className="flex min-h-16 shrink-0 items-center gap-1.5 border-b px-2.5">
+        <div className="flex min-h-16 shrink-0 items-center gap-2 border-b px-2">
           <button
             type="button"
             aria-label="Back to settings"
@@ -1169,7 +1169,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
           >
             <ArrowLeft size={19} />
           </button>
-          <h1 className="text-[22px] font-bold tracking-tight">{active.title}</h1>
+          <h1 className="text-xl font-bold tracking-tight">{active.title}</h1>
         </div>
       )}
       <div className="flex min-h-0 flex-1 max-sm:flex-col">
@@ -1186,7 +1186,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
               if (!items.length) return null;
               return (
                 <div key={category}>
-                  <h2 className="px-4.5 pt-4.5 pb-2 text-[13px] font-bold text-muted-foreground sm:px-3 sm:pt-7">
+                  <h2 className="px-4 pt-4 pb-2 text-xs font-bold text-muted-foreground sm:px-3 sm:pt-7">
                     {category}
                   </h2>
                   {items.map(({ id, title, icon: Icon }) => {
@@ -1198,7 +1198,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
                         aria-current={current ? "page" : undefined}
                         aria-label={title}
                         className={cn(
-                          "flex min-h-13 w-full items-center gap-3 px-4.5 text-left text-[15px] font-medium hover:bg-accent max-sm:border-b sm:min-h-10.5 sm:px-3",
+                          "flex min-h-13 w-full items-center gap-3 px-4 text-left text-sm font-medium hover:bg-accent max-sm:border-b sm:min-h-10.5 sm:px-3",
                           current && "bg-foreground/3 font-bold text-primary",
                         )}
                         onClick={() =>
@@ -1230,7 +1230,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
         )}
         <form
           className={cn(
-            "system-form flex min-h-0 min-w-0 flex-1 flex-col text-[15px]",
+            "system-form flex min-h-0 min-w-0 flex-1 flex-col text-base",
             showIndex && "flex-none",
           )}
           onSubmit={save}
@@ -1239,7 +1239,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
           <div
             className={cn(
               "relative min-h-0 flex-1 overflow-y-auto",
-              showIndex ? "hidden" : "px-4.5 py-6 sm:px-6 sm:py-8 lg:px-12",
+              showIndex ? "hidden" : "px-4 py-6 sm:px-6 sm:py-8 lg:px-12",
             )}
             ref={panel}
           >
@@ -1255,7 +1255,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
                     <>
                       {!phone && (
                         <div className="mb-6">
-                          <h1 className="text-[26px] font-bold tracking-tight">{group.title}</h1>
+                          <h1 className="text-2xl font-bold tracking-tight">{group.title}</h1>
                           <p className="mt-1 text-muted-foreground">{group.description}</p>
                         </div>
                       )}
@@ -1399,9 +1399,7 @@ function BackupDialog({ close }: { close: () => void }) {
           <div className="grid min-w-0 gap-1 text-sm">
             <output className="text-muted-foreground">Saved on this server</output>
             <div className="flex min-w-0 items-center justify-between gap-2">
-              <code className="min-w-0 text-[13px] wrap-anywhere select-all">
-                {backup.data.path}
-              </code>
+              <code className="min-w-0 text-sm wrap-anywhere select-all">{backup.data.path}</code>
               <CopyValue value={backup.data.path} label="Copy backup path" />
             </div>
             <span className="text-muted-foreground">{formatBytes(backup.data.bytes)}</span>

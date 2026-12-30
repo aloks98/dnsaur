@@ -46,7 +46,7 @@ export function ZoneEditor({
     >
       {phone && (
         <div className="flex min-h-[68px] shrink-0 items-center justify-between border-b px-5">
-          <DialogTitle className="text-[22px] font-bold tracking-tight">{title}</DialogTitle>
+          <DialogTitle className="text-xl font-bold tracking-tight">{title}</DialogTitle>
           <Button
             type="button"
             aria-label="Close"
@@ -62,7 +62,7 @@ export function ZoneEditor({
       )}
       <div
         className={cn(
-          "grid min-h-0 flex-1 content-start items-start gap-5 overflow-y-auto px-5 py-6 sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:px-6 sm:py-[18px]",
+          "grid min-h-0 flex-1 content-start items-start gap-5 overflow-y-auto px-5 py-6 sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:px-6 sm:py-4",
           single
             ? "lg:grid-cols-[minmax(0,2fr)_minmax(180px,1fr)_228px]"
             : record
@@ -85,7 +85,7 @@ export function ZoneEditor({
         {!phone && (
           <div
             className={cn(
-              "col-span-2 flex justify-end gap-4 lg:col-span-1 lg:row-start-1 lg:pt-[26px]",
+              "col-span-2 flex justify-end gap-4 lg:col-span-1 lg:row-start-1 lg:pt-6",
               single ? "lg:col-start-3" : "lg:col-start-5",
             )}
           >

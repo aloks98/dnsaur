@@ -219,20 +219,20 @@ function ListRow({
       )}
     >
       <div className="min-w-0">
-        <p className="text-[15px] font-medium [overflow-wrap:anywhere]">{list.name}</p>
+        <p className="text-sm font-medium [overflow-wrap:anywhere]">{list.name}</p>
         <p
-          className="mt-0.5 truncate font-mono text-[13px] text-muted-foreground max-lg:hidden"
+          className="mt-1 truncate font-mono text-xs text-muted-foreground max-lg:hidden"
           title={list.url}
         >
           {list.url}
         </p>
-        <p className="text-[13px] text-muted-foreground lg:hidden">
+        <p className="text-xs text-muted-foreground lg:hidden">
           {kind} · {entries} {list.entry_count === 1 ? "entry" : "entries"}
         </p>
       </div>
       <span className="max-lg:hidden">{kind}</span>
       <span className="text-right font-mono max-lg:hidden lg:pr-4">{entries}</span>
-      <div className="flex items-start justify-between gap-2 max-lg:col-span-3 max-lg:row-start-2 max-lg:text-[13px] lg:items-center">
+      <div className="flex items-start justify-between gap-2 max-lg:col-span-3 max-lg:row-start-2 max-lg:text-xs lg:items-center">
         <ListHealth list={list} />
         {retry ? (
           <Button
@@ -364,6 +364,7 @@ export function ListsTab() {
           type="button"
           variant="link"
           size="sm"
+          className="text-sm"
           onClick={() => {
             setSearch("");
             setKindFilter("");

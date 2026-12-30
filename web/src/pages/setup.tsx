@@ -144,7 +144,7 @@ function AdminForm({
         onSubmit={handleSubmit(createAccount)}
         noValidate
       >
-        <div className="flex flex-col gap-[18px]">
+        <div className="flex flex-col gap-4">
           <AuthField
             {...register("username")}
             label="Username"
@@ -265,7 +265,7 @@ function Blocklists({ onDone }: { onDone: (outcome: ListOutcome) => void }) {
             <label
               htmlFor={"starter-" + list.key}
               key={list.key}
-              className="flex cursor-pointer items-center gap-3.5 py-[13px]"
+              className="flex cursor-pointer items-center gap-3 py-3"
             >
               <Checkbox
                 id={"starter-" + list.key}
@@ -275,14 +275,14 @@ function Blocklists({ onDone }: { onDone: (outcome: ListOutcome) => void }) {
                   setSelected((prev) => ({ ...prev, [list.key]: next === true }))
                 }
               />
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-[15px]/[22px] font-medium">{list.name}</span>
+              <span className="flex min-w-0 flex-col gap-1">
+                <span className="text-base font-medium">{list.name}</span>
                 <span className="text-sm text-muted-foreground">{list.description}</span>
               </span>
             </label>
           ))}
         </fieldset>
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1">
           <Button type="submit" className={primaryAction} disabled={applying}>
             {applying
               ? "Adding…"
@@ -310,8 +310,8 @@ function Blocklists({ onDone }: { onDone: (outcome: ListOutcome) => void }) {
 function BlocklistStatus({ outcome }: { outcome: ListOutcome }) {
   const manageGroups = outcome.status === "failed" && outcome.saved > 0;
   return (
-    <div className="flex flex-col items-start gap-[7px] text-sm text-muted-foreground">
-      <h2 className="flex items-center gap-2 text-[15px]/[22px] font-medium text-foreground">
+    <div className="flex flex-col items-start gap-2 text-sm text-muted-foreground">
+      <h2 className="flex items-center gap-2 text-base font-medium text-foreground">
         {outcome.status === "skipped" ? (
           "No blocklists selected"
         ) : outcome.status === "assigned" ? (
@@ -375,8 +375,8 @@ export function Setup() {
           title="Set up dnsaur"
           description="Create an admin account, then choose whether to block ads and trackers."
         >
-          <section className="space-y-2.5 text-[15px]/[22px]">
-            <h2 className="flex min-h-6 items-center gap-[9px] font-medium">
+          <section className="space-y-2 text-base">
+            <h2 className="flex min-h-6 items-center gap-2 font-medium">
               <Router aria-hidden className="size-5" />
               Connecting your network
             </h2>
@@ -426,8 +426,8 @@ export function Setup() {
           <BlocklistStatus outcome={stage.outcome} />
           <hr className="border-border" />
           <section className="space-y-2">
-            <h2 className="text-xl/[26px] font-bold tracking-tight">Connect your network</h2>
-            <p className="text-[15px]/[22px]">
+            <h2 className="text-xl font-bold tracking-tight">Connect your network</h2>
+            <p className="text-base">
               In your router’s DNS settings, enter the local IP address of the server running
               dnsaur.
             </p>

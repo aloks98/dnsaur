@@ -360,7 +360,7 @@ function SwitchRow({
     formState: { disabled },
   } = useFormContext();
   return (
-    <span className="flex min-h-11 items-center gap-2.5 max-sm:flex-row-reverse max-sm:justify-between">
+    <span className="flex min-h-11 items-center gap-2 max-sm:flex-row-reverse max-sm:justify-between">
       <Switch
         disabled={disabled}
         checked={checked}
@@ -462,7 +462,7 @@ function PoolsTable({
   const { errorId, describedBy } = useRowErrorIds(rowError);
 
   return (
-    <div className="flex min-w-0 flex-col gap-1.5 sm:col-span-2">
+    <div className="flex min-w-0 flex-col gap-1 sm:col-span-2">
       <MiniTable
         columns={["Start address", "End address", "Client class"]}
         template="sm:grid-cols-[1fr_1fr_1fr_44px]"
@@ -652,7 +652,7 @@ function ScopeEditor({
         />
       }
     >
-      <div className="grid gap-x-6 gap-y-4.5 sm:grid-cols-2">
+      <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
         {(
           [
             ["name", "Name", "Office"],
@@ -773,7 +773,7 @@ function Usage({ usage }: { usage?: { pool_size: number; leased: number } }) {
   return (
     <span className="grid w-full max-w-31 gap-2">
       <span className="sr-only">Leased</span>
-      <span className="flex flex-wrap items-center gap-1.5 font-mono text-sm font-medium">
+      <span className="flex flex-wrap items-center gap-2 font-mono text-sm font-medium">
         <span>{usage.leased}</span>
         <span>/ {usage.pool_size}</span>
         {warning && (
@@ -815,7 +815,7 @@ function ScopeRow({
       <span className="text-base font-semibold">
         {scope.name} {isNew && <span className="text-sm text-success-foreground">New</span>}
       </span>
-      <span className={cn(address, "text-muted-foreground")}>{scope.cidr}</span>
+      <span className={cn(address, "text-xs text-muted-foreground")}>{scope.cidr}</span>
     </span>
   );
   if (phone)
@@ -842,7 +842,7 @@ function ScopeRow({
       <div className="hidden lg:grid">
         {scope.pools.length ? (
           scope.pools.map((p) => (
-            <span key={p.id} className={cn(address, "leading-[22px]")}>
+            <span key={p.id} className={address}>
               {p.start} – {p.end}
             </span>
           ))
@@ -853,7 +853,7 @@ function ScopeRow({
       <Usage usage={usage} />
       <div className="hidden xl:grid">
         <span className={address}>{scope.gateway || "—"}</span>
-        <span className="text-muted-foreground">{scope.domain || "—"}</span>
+        <span className="text-xs text-muted-foreground">{scope.domain || "—"}</span>
       </div>
       <Link className={action} to={DHCP_RESERVATIONS_PATH + "?scope=" + scope.id}>
         {reservations === undefined
@@ -932,7 +932,7 @@ export function DHCPScopes() {
             <span>Reservations</span>
             <span>Enabled</span>
           </div>
-          <div className="sticky top-0 flex min-h-10 items-center justify-between border-b bg-background px-4.5 text-sm font-medium text-muted-foreground sm:hidden">
+          <div className="sticky top-0 flex min-h-10 items-center justify-between border-b bg-background px-4 text-sm font-medium text-muted-foreground sm:hidden">
             <span>Scope / Subnet</span>
             <span className="w-[129px]">Leased</span>
           </div>

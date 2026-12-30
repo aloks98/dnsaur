@@ -186,7 +186,7 @@ function KeyEditor({
         onSubmit={form.handleSubmit(submit)}
         noValidate
       >
-        <div className="flex items-center justify-between max-sm:min-h-16 max-sm:border-b max-sm:px-4.5">
+        <div className="flex items-center justify-between max-sm:min-h-16 max-sm:border-b max-sm:px-4">
           <h2 className="text-xl font-bold tracking-tight">{item ? "Edit" : "New"} TSIG key</h2>
           <Button
             variant="ghost"
@@ -200,7 +200,7 @@ function KeyEditor({
             <X />
           </Button>
         </div>
-        <div className="max-sm:min-h-0 max-sm:flex-1 max-sm:overflow-y-auto max-sm:px-4.5 max-sm:pb-6">
+        <div className="max-sm:min-h-0 max-sm:flex-1 max-sm:overflow-y-auto max-sm:px-4 max-sm:pb-6">
           <fieldset
             disabled={pending}
             className="grid min-w-0 grid-cols-1 items-start gap-5 pt-5 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_2.2fr]"
@@ -329,7 +329,7 @@ function KeyEditor({
               : "Use the same name, algorithm and secret on the other DNS server."}
           </p>
         </div>
-        <div className="flex items-center gap-3 max-sm:border-t max-sm:bg-card max-sm:px-4.5 max-sm:py-3 sm:mt-3">
+        <div className="flex items-center gap-3 max-sm:border-t max-sm:bg-card max-sm:px-4 max-sm:py-3 sm:mt-3">
           <p className="mr-auto hidden text-sm text-muted-foreground sm:block">
             {item
               ? "Changing the secret also requires updating the peer."
@@ -488,7 +488,7 @@ export function TSIGKeys() {
       {!fullscreen && <SystemHeader action={sharedReadOnly ? <ManagedNotice /> : newKey} />}
       <div
         className={cn(
-          "system-form min-h-0 flex-1 overflow-y-auto text-[15px]",
+          "system-form min-h-0 flex-1 overflow-y-auto text-base",
           fullscreen && "flex flex-col",
         )}
         ref={scroller}
@@ -530,7 +530,7 @@ export function TSIGKeys() {
                   <div
                     className={cn(
                       GRID,
-                      "min-h-10 border-y bg-card text-[13px] font-medium text-muted-foreground",
+                      "min-h-10 border-y bg-card text-xs font-medium text-muted-foreground",
                     )}
                   >
                     <span>Key name</span>
@@ -548,7 +548,7 @@ export function TSIGKeys() {
                         "border-b",
                         !phone
                           ? GRID + " min-h-16.5 py-2"
-                          : "grid min-h-22 grid-cols-[minmax(0,1fr)_44px] items-center px-4.5 py-4",
+                          : "grid min-h-22 grid-cols-[minmax(0,1fr)_44px] items-center px-4 py-4",
                         saved === item.id && "bg-accent",
                       )}
                     >

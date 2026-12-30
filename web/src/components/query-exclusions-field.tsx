@@ -54,6 +54,7 @@ export function QueryExclusionsField({
           type="button"
           variant="outline"
           size="sm"
+          className="text-sm"
           onClick={() => setRules([...rules, { rcode: "NOERROR" }])}
         >
           <Plus aria-hidden /> Add exclusion
@@ -100,7 +101,7 @@ export function QueryExclusionsField({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="ml-auto"
+                className="ml-auto text-sm"
                 aria-label={`Delete exclusion ${index + 1}`}
                 onClick={() => setRules(rules.filter((_, i) => i !== index))}
               >
@@ -109,7 +110,7 @@ export function QueryExclusionsField({
             </div>
             <div className="grid gap-3 p-3 lg:grid-cols-2 xl:grid-cols-[1.6fr_2fr_1fr_1fr]">
               {fields.map(({ key, label, placeholder }) => (
-                <label key={key} className="grid min-w-0 gap-1.5 text-sm">
+                <label key={key} className="grid min-w-0 gap-1 text-sm">
                   {label}
                   <Input
                     className="font-mono"

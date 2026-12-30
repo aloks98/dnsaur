@@ -221,7 +221,7 @@ function MatchersTable({
   const { errorId, describedBy } = useRowErrorIds(rowError);
 
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-1">
       <MiniTable
         columns={["Match by", "Prefix"]}
         template="sm:grid-cols-[32%_1fr_44px]"

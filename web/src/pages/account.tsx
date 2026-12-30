@@ -180,7 +180,7 @@ function TotpEnrollment({
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-1">
             <p className="text-sm font-medium">Or enter this secret manually</p>
             <CopyableCode value={enrollment.secret} label="setup key" />
             <p className="text-xs text-muted-foreground">Confirm within five minutes.</p>
@@ -545,7 +545,7 @@ export function Account() {
   return (
     <>
       <SystemHeader />
-      <div className="system-form min-h-0 flex-1 overflow-y-auto text-[15px]">
+      <div className="system-form min-h-0 flex-1 overflow-y-auto text-base">
         {me.isPending && <AccountSkeleton />}
 
         {me.isError && me.data === undefined && (
@@ -588,7 +588,7 @@ export function Account() {
             ) : (
               <>
                 <section>
-                  <div className="flex min-h-17 items-center justify-between gap-3 px-4.5 sm:px-[5%]">
+                  <div className="flex min-h-17 items-center justify-between gap-3 px-4 sm:px-6 lg:px-16">
                     <h2 className="shrink-0 text-xl font-bold tracking-tight">Sign-in</h2>
                     <span className="text-right text-sm wrap-anywhere text-muted-foreground">
                       {me.data.username} · {me.data.role === "read" ? "Read-only" : "Administrator"}
