@@ -1,28 +1,18 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Info, Trash2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
-import { useForm, useWatch } from "react-hook-form";
+import { useForm, useWatch, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-  FormLabel,
-  Button,
-  cn,
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormMessage,
-  Input,
-  NativeSelect,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  Skeleton,
-} from "@e412/rnui-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Field, FieldLabel, FieldError } from "@/components/ui/field";
+import { controlProps } from "@/lib/field";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Skeleton } from "@/components/ui/skeleton";
 import { PHONE, useMediaQuery } from "../../hooks/use-media-query";
 import {
   COMPACT_TOOLBAR,
@@ -182,81 +172,86 @@ function AddRuleRow({
   }
 
   return (
-    <Form {...form}>
-      <Editor
-        title="Add rule"
-        columns="sm:max-lg:[&>div:last-child]:col-span-2 sm:max-lg:[&>div:last-child]:pt-0 lg:grid-cols-[minmax(110px,0.8fr)_minmax(96px,0.63fr)_minmax(210px,1.1fr)_minmax(0,1.8fr)_214px]"
-        pending={addRule.isPending}
-        onClose={onClose}
-        onSubmit={form.handleSubmit(onSubmit)}
-        disabled={disabled}
-        hint={
-          isRegex
-            ? "RE2 syntax, unanchored, matched against the lowercased query name. Max 512 bytes."
-            : `Matches ${pattern || "this domain"} and all its subdomains.`
-        }
-      >
-        <label className="grid gap-1 font-medium">Group{groupPicker}</label>
-        <FormField
-          control={form.control}
-          name="action"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Action</FormLabel>
-              <FormControl>
-                <NativeSelect {...field} aria-label="Rule action" className={editorSelect}>
-                  <option value="block">Block</option>
-                  <option value="allow">Allow</option>
-                </NativeSelect>
-              </FormControl>
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="is_regex"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Match</FormLabel>
-              <FormControl>
-                <NativeSelect
-                  {...field}
-                  value={field.value ? "regex" : "domain"}
-                  className={editorSelect}
-                  onChange={(e) => {
-                    field.onChange(e.target.value === "regex");
-                    if (form.getFieldState("pattern").invalid) void form.trigger("pattern");
-                  }}
-                >
-                  <option value="domain">Domain and subdomains</option>
-                  <option value="regex">Regex</option>
-                </NativeSelect>
-              </FormControl>
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="pattern"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Pattern</FormLabel>
-              <FormControl>
-                <Input
-                  {...field}
-                  autoComplete="off"
-                  autoCapitalize="off"
-                  spellCheck={false}
-                  placeholder={isRegex ? "^ads?[0-9]*\\." : "example.net"}
-                  className={cn(inputStyle, "font-mono")}
-                />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      </Editor>
-    </Form>
+    <Editor
+      title="Add rule"
+      columns="sm:max-lg:[&>div:last-child]:col-span-2 sm:max-lg:[&>div:last-child]:pt-0 lg:grid-cols-[minmax(110px,0.8fr)_minmax(96px,0.63fr)_minmax(210px,1.1fr)_minmax(0,1.8fr)_214px]"
+      pending={addRule.isPending}
+      onClose={onClose}
+      onSubmit={form.handleSubmit(onSubmit)}
+      disabled={disabled}
+      hint={
+        isRegex
+          ? "RE2 syntax, unanchored, matched against the lowercased query name. Max 512 bytes."
+          : `Matches ${pattern || "this domain"} and all its subdomains.`
+      }
+    >
+      <label className="grid gap-1 font-medium">Group{groupPicker}</label>
+      <Controller
+        control={form.control}
+        name="action"
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid}>
+            <FieldLabel htmlFor={field.name}>Action</FieldLabel>
+
+            <NativeSelect
+              {...field}
+              {...controlProps(field.name, fieldState)}
+              aria-label="Rule action"
+              className={editorSelect}
+            >
+              <option value="block">Block</option>
+              <option value="allow">Allow</option>
+            </NativeSelect>
+          </Field>
+        )}
+      />
+      <Controller
+        control={form.control}
+        name="is_regex"
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid}>
+            <FieldLabel htmlFor={field.name}>Match</FieldLabel>
+
+            <NativeSelect
+              {...field}
+              {...controlProps(field.name, fieldState)}
+              value={field.value ? "regex" : "domain"}
+              className={editorSelect}
+              onChange={(e) => {
+                field.onChange(e.target.value === "regex");
+                if (form.getFieldState("pattern").invalid) void form.trigger("pattern");
+              }}
+            >
+              <option value="domain">Domain and subdomains</option>
+              <option value="regex">Regex</option>
+            </NativeSelect>
+          </Field>
+        )}
+      />
+      <Controller
+        control={form.control}
+        name="pattern"
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid}>
+            <FieldLabel htmlFor={field.name}>Pattern</FieldLabel>
+
+            <Input
+              {...field}
+              {...controlProps(field.name, fieldState)}
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              placeholder={isRegex ? "^ads?[0-9]*\\." : "example.net"}
+              className={cn(inputStyle, "font-mono")}
+            />
+
+            {fieldState.error && (
+              <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+            )}
+          </Field>
+        )}
+      />
+    </Editor>
   );
 }
 

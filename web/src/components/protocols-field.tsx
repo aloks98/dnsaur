@@ -1,7 +1,9 @@
 import { useId } from "react";
 import { settingsRow } from "./system-ui";
 import { useController, type Control } from "react-hook-form";
-import { Input, Label, cn } from "@e412/rnui-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 import type { CertificateStatus, ProtocolStatus } from "../api/types";
 import { useResolverStatus } from "../hooks/use-settings";
 import { rhfName } from "../lib/rhf-name";

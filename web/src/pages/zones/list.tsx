@@ -3,12 +3,11 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { ArrowDownToLine, ChevronRight, Ellipsis, Lock, Plus, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
-import { useForm, useWatch, type Control } from "react-hook-form";
+import { useForm, useWatch, type Control, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
-  Alert,
-  AlertDescription,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -17,32 +16,23 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertTitle,
-  FormLabel,
-  FormDescription,
-  Button,
-  cn,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
+} from "@/components/ui/alert-dialog";
+import { Field, FieldLabel, FieldError, FieldDescription } from "@/components/ui/field";
+import { controlProps } from "@/lib/field";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormMessage,
-  Input,
-  NativeSelect,
-  NativeSelectOption,
-  Skeleton,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@e412/rnui-react";
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ApiError } from "../../api/client";
 import type { Zone } from "../../api/types";
 import {
@@ -307,30 +297,35 @@ export function UpstreamField({
   const forwarder = type === "forwarder";
   if (!forwarder && !pullsFromAMaster(type)) return null;
   return (
-    <FormField
+    <Controller
       control={control}
       name={forwarder ? "forward_to" : "primaries"}
       render={({ field, fieldState }) => (
-        <FormItem className="min-w-0 gap-1">
-          <FormLabel>{forwarder ? "Forward to" : "Primary servers"}</FormLabel>
-          <FormControl>
-            <Input
-              {...field}
-              aria-label={forwarder ? "Forward to" : "Primary servers"}
-              placeholder={forwarder ? "10.0.0.1, 10.0.0.2:5353" : "192.168.150.1:53"}
-              autoComplete="off"
-              className={cn(fieldStyle, "font-mono")}
-            />
-          </FormControl>
-          <FormMessage />
+        <Field data-invalid={fieldState.invalid} className="min-w-0 gap-1">
+          <FieldLabel htmlFor={field.name}>
+            {forwarder ? "Forward to" : "Primary servers"}
+          </FieldLabel>
+
+          <Input
+            {...field}
+            {...controlProps(field.name, fieldState, !fieldState.error)}
+            aria-label={forwarder ? "Forward to" : "Primary servers"}
+            placeholder={forwarder ? "10.0.0.1, 10.0.0.2:5353" : "192.168.150.1:53"}
+            autoComplete="off"
+            className={cn(fieldStyle, "font-mono")}
+          />
+
+          {fieldState.error && (
+            <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+          )}
           {!fieldState.error && (
-            <FormDescription className="text-xs lg:sr-only">
+            <FieldDescription id={field.name + "-hint"} className="text-xs lg:sr-only">
               {forwarder
                 ? "Upstream servers, comma separated."
                 : "Primary servers, comma separated."}
-            </FormDescription>
+            </FieldDescription>
           )}
-        </FormItem>
+        </Field>
       )}
     />
   );
@@ -354,23 +349,27 @@ export function TSIGKeyField({
 function TSIGKeySelect({ control }: { control: Control<AddZoneValues> }) {
   const keys = useTSIGKeys();
   return (
-    <FormField
+    <Controller
       control={control}
       name="tsig_key_id"
-      render={({ field }) => (
-        <FormItem className="min-w-0 gap-1">
-          <FormLabel>TSIG key (optional)</FormLabel>
-          <FormControl>
-            <NativeSelect {...field} aria-label="TSIG key" className={selectStyle}>
-              <NativeSelectOption value="">No key</NativeSelectOption>
-              {(keys.data ?? []).map((key) => (
-                <NativeSelectOption key={key.id} value={String(key.id)}>
-                  {key.name}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </FormControl>
-        </FormItem>
+      render={({ field, fieldState }) => (
+        <Field data-invalid={fieldState.invalid} className="min-w-0 gap-1">
+          <FieldLabel htmlFor={field.name}>TSIG key (optional)</FieldLabel>
+
+          <NativeSelect
+            {...field}
+            {...controlProps(field.name, fieldState)}
+            aria-label="TSIG key"
+            className={selectStyle}
+          >
+            <NativeSelectOption value="">No key</NativeSelectOption>
+            {(keys.data ?? []).map((key) => (
+              <NativeSelectOption key={key.id} value={String(key.id)}>
+                {key.name}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </Field>
       )}
     />
   );
@@ -423,74 +422,76 @@ function AddZoneRow({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Form {...form}>
-      <ZoneEditor
-        title="New zone"
-        submit="Create zone"
-        pending={createZone.isPending}
-        onClose={onClose}
-        onSubmit={form.handleSubmit(onSubmit)}
-      >
-        <FormField
-          control={form.control}
-          name="name"
-          render={({ field }) => (
-            <FormItem className="min-w-0 gap-1">
-              <FormLabel>Zone name</FormLabel>
-              <FormControl>
-                <Input
-                  {...field}
-                  aria-label="Zone name"
-                  placeholder="home.lan"
-                  autoComplete="off"
-                  className={cn(fieldStyle, "font-mono")}
-                />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="type"
-          render={({ field }) => (
-            <FormItem className="min-w-0 gap-1">
-              <FormLabel>Zone type</FormLabel>
-              <FormControl>
-                <NativeSelect
-                  {...field}
-                  aria-label="Zone type"
-                  className={cn(selectStyle, "[&>select]:capitalize")}
-                >
-                  {CREATABLE_TYPES.map((t) => (
-                    <NativeSelectOption key={t} value={t}>
-                      {t}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              </FormControl>
-              <FormDescription className="text-xs lg:sr-only">
-                {
-                  {
-                    primary: "Manage records on this server.",
-                    secondary: "Copy records from a primary server.",
-                    stub: "Fetch name servers and their addresses.",
-                    forwarder: "Forward queries to the servers below.",
-                  }[type]
-                }
-              </FormDescription>
-            </FormItem>
-          )}
-        />
-        <UpstreamField type={type} control={form.control} />
-        <TSIGKeyField type={type} control={form.control} />
-        {type === "forwarder" && (
-          <p className="text-sm text-muted-foreground">
-            Queries return SERVFAIL if no upstream responds.
-          </p>
+    <ZoneEditor
+      title="New zone"
+      submit="Create zone"
+      pending={createZone.isPending}
+      onClose={onClose}
+      onSubmit={form.handleSubmit(onSubmit)}
+    >
+      <Controller
+        control={form.control}
+        name="name"
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid} className="min-w-0 gap-1">
+            <FieldLabel htmlFor={field.name}>Zone name</FieldLabel>
+
+            <Input
+              {...field}
+              {...controlProps(field.name, fieldState)}
+              aria-label="Zone name"
+              placeholder="home.lan"
+              autoComplete="off"
+              className={cn(fieldStyle, "font-mono")}
+            />
+
+            {fieldState.error && (
+              <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+            )}
+          </Field>
         )}
-      </ZoneEditor>
-    </Form>
+      />
+      <Controller
+        control={form.control}
+        name="type"
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid} className="min-w-0 gap-1">
+            <FieldLabel htmlFor={field.name}>Zone type</FieldLabel>
+
+            <NativeSelect
+              {...field}
+              {...controlProps(field.name, fieldState, true)}
+              aria-label="Zone type"
+              className={cn(selectStyle, "[&>select]:capitalize")}
+            >
+              {CREATABLE_TYPES.map((t) => (
+                <NativeSelectOption key={t} value={t}>
+                  {t}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+
+            <FieldDescription id={field.name + "-hint"} className="text-xs lg:sr-only">
+              {
+                {
+                  primary: "Manage records on this server.",
+                  secondary: "Copy records from a primary server.",
+                  stub: "Fetch name servers and their addresses.",
+                  forwarder: "Forward queries to the servers below.",
+                }[type]
+              }
+            </FieldDescription>
+          </Field>
+        )}
+      />
+      <UpstreamField type={type} control={form.control} />
+      <TSIGKeyField type={type} control={form.control} />
+      {type === "forwarder" && (
+        <p className="text-sm text-muted-foreground">
+          Queries return SERVFAIL if no upstream responds.
+        </p>
+      )}
+    </ZoneEditor>
   );
 }
 

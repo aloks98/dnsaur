@@ -1,24 +1,20 @@
-import { useForm, useWatch } from "react-hook-form";
+import { useForm, useWatch, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
-  Button,
-  cn,
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuTrigger,
-  Form,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormControl,
-  FormMessage,
-  Input,
-  NativeSelect,
-  Switch,
-} from "@e412/rnui-react";
+} from "@/components/ui/dropdown-menu";
+import { Field, FieldLabel, FieldError } from "@/components/ui/field";
+import { controlProps } from "@/lib/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Switch } from "@/components/ui/switch";
 import { ApiError } from "../../api/client";
 import type { Group, List } from "../../api/types";
 import { useAddClient } from "../../hooks/use-clients";
@@ -70,84 +66,91 @@ export function AddGroupRow({ allLists, onClose }: { allLists: List[]; onClose: 
   }
 
   return (
-    <Form {...form}>
-      <Editor
-        title="Add group"
-        slot="add-group-row"
-        pending={addGroup.isPending}
-        onClose={onClose}
-        onSubmit={form.handleSubmit(onSubmit)}
-        columns="xl:grid-cols-[minmax(0,1fr)_100px_minmax(152px,0.7fr)_214px]"
-        hint="New groups start with all lists selected. You can change these assignments later."
-      >
-        <FormField
-          control={form.control}
-          name="name"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Group name</FormLabel>
-              <FormControl>
-                <Input {...field} autoComplete="off" placeholder="Office" className={inputStyle} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="enabled"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Enabled</FormLabel>
-              <div className="flex h-[42px] items-center">
-                <FormControl>
-                  <Switch
-                    className={toggleStyle}
-                    checked={field.value}
-                    onCheckedChange={field.onChange}
-                  />
-                </FormControl>
-              </div>
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="listIds"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Filter lists</FormLabel>
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  disabled={!allLists.length}
-                  render={<Button type="button" variant="outline" className={inputStyle} />}
-                >
-                  {`Lists (${chosen.length})`}
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="start"
-                  className="max-h-72 max-w-[calc(100vw-2rem)] overflow-y-auto"
-                >
-                  {allLists.map((list) => (
-                    <DropdownMenuCheckboxItem
-                      key={list.id}
-                      checked={chosen.includes(list.id)}
-                      onCheckedChange={(checked) =>
-                        field.onChange(
-                          checked ? [...chosen, list.id] : chosen.filter((id) => id !== list.id),
-                        )
-                      }
-                    >
-                      {list.name}
-                    </DropdownMenuCheckboxItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </FormItem>
-          )}
-        />
-      </Editor>
-    </Form>
+    <Editor
+      title="Add group"
+      slot="add-group-row"
+      pending={addGroup.isPending}
+      onClose={onClose}
+      onSubmit={form.handleSubmit(onSubmit)}
+      columns="xl:grid-cols-[minmax(0,1fr)_100px_minmax(152px,0.7fr)_214px]"
+      hint="New groups start with all lists selected. You can change these assignments later."
+    >
+      <Controller
+        control={form.control}
+        name="name"
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid}>
+            <FieldLabel htmlFor={field.name}>Group name</FieldLabel>
+
+            <Input
+              {...field}
+              {...controlProps(field.name, fieldState)}
+              autoComplete="off"
+              placeholder="Office"
+              className={inputStyle}
+            />
+
+            {fieldState.error && (
+              <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+            )}
+          </Field>
+        )}
+      />
+      <Controller
+        control={form.control}
+        name="enabled"
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid}>
+            <FieldLabel htmlFor={field.name}>Enabled</FieldLabel>
+            <div className="flex h-[42px] items-center">
+              <Switch
+                {...controlProps(field.name, fieldState)}
+                className={toggleStyle}
+                checked={field.value}
+                onCheckedChange={field.onChange}
+              />
+            </div>
+          </Field>
+        )}
+      />
+      <Controller
+        control={form.control}
+        name="listIds"
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid}>
+            <FieldLabel htmlFor={field.name}>Filter lists</FieldLabel>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                {...controlProps(field.name, fieldState)}
+                aria-label={`Filter lists (${chosen.length})`}
+                disabled={!allLists.length}
+                render={<Button type="button" variant="outline" className={inputStyle} />}
+              >
+                {`Lists (${chosen.length})`}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="start"
+                className="max-h-72 max-w-[calc(100vw-2rem)] overflow-y-auto"
+              >
+                {allLists.map((list) => (
+                  <DropdownMenuCheckboxItem
+                    key={list.id}
+                    checked={chosen.includes(list.id)}
+                    onCheckedChange={(checked) =>
+                      field.onChange(
+                        checked ? [...chosen, list.id] : chosen.filter((id) => id !== list.id),
+                      )
+                    }
+                  >
+                    {list.name}
+                  </DropdownMenuCheckboxItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </Field>
+        )}
+      />
+    </Editor>
   );
 }
 
@@ -250,81 +253,86 @@ export function AddClientRow({
   }
 
   return (
-    <Form {...form}>
-      <Editor
-        title="Add client"
-        slot="add-client-row"
-        pending={addClient.isPending}
-        onClose={onClose}
-        onSubmit={form.handleSubmit(onSubmit)}
-        columns="xl:grid-cols-[1fr_1.32fr_0.76fr_214px]"
-        disabled={!target}
-        hint={
-          !target
-            ? "Select a group."
-            : target.enabled
-              ? `This address will use the lists and rules assigned to ${target.name}.`
-              : `${target.name} is disabled. This address won’t be filtered.`
-        }
-      >
-        <FormField
-          control={form.control}
-          name="name"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Name (optional)</FormLabel>
-              <FormControl>
-                <Input
-                  {...field}
-                  aria-label="Client name"
-                  autoComplete="off"
-                  placeholder="Studio printer"
-                  className={inputStyle}
-                />
-              </FormControl>
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="matcher"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>IP, CIDR or MAC address</FormLabel>
-              <FormControl>
-                <Input
-                  {...field}
-                  autoComplete="off"
-                  autoCapitalize="off"
-                  spellCheck={false}
-                  placeholder="192.168.1.50"
-                  className={cn(inputStyle, "font-mono")}
-                />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="groupId"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Group</FormLabel>
-              <FormControl>
-                <NativeSelect {...field} aria-label="Client group" className={editorSelect}>
-                  {!target && <option value={selected}>Select a group</option>}
-                  {groups.map((group) => (
-                    <option key={group.id} value={String(group.id)}>
-                      {group.name}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </FormControl>
-            </FormItem>
-          )}
-        />
-      </Editor>
-    </Form>
+    <Editor
+      title="Add client"
+      slot="add-client-row"
+      pending={addClient.isPending}
+      onClose={onClose}
+      onSubmit={form.handleSubmit(onSubmit)}
+      columns="xl:grid-cols-[1fr_1.32fr_0.76fr_214px]"
+      disabled={!target}
+      hint={
+        !target
+          ? "Select a group."
+          : target.enabled
+            ? `This address will use the lists and rules assigned to ${target.name}.`
+            : `${target.name} is disabled. This address won’t be filtered.`
+      }
+    >
+      <Controller
+        control={form.control}
+        name="name"
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid}>
+            <FieldLabel htmlFor={field.name}>Name (optional)</FieldLabel>
+
+            <Input
+              {...field}
+              {...controlProps(field.name, fieldState)}
+              aria-label="Client name"
+              autoComplete="off"
+              placeholder="Studio printer"
+              className={inputStyle}
+            />
+          </Field>
+        )}
+      />
+      <Controller
+        control={form.control}
+        name="matcher"
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid}>
+            <FieldLabel htmlFor={field.name}>IP, CIDR or MAC address</FieldLabel>
+
+            <Input
+              {...field}
+              {...controlProps(field.name, fieldState)}
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              placeholder="192.168.1.50"
+              className={cn(inputStyle, "font-mono")}
+            />
+
+            {fieldState.error && (
+              <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+            )}
+          </Field>
+        )}
+      />
+      <Controller
+        control={form.control}
+        name="groupId"
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid}>
+            <FieldLabel htmlFor={field.name}>Group</FieldLabel>
+
+            <NativeSelect
+              {...field}
+              {...controlProps(field.name, fieldState)}
+              aria-label="Client group"
+              className={editorSelect}
+            >
+              {!target && <option value={selected}>Select a group</option>}
+              {groups.map((group) => (
+                <option key={group.id} value={String(group.id)}>
+                  {group.name}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+        )}
+      />
+    </Editor>
   );
 }

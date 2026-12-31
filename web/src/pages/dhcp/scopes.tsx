@@ -9,19 +9,18 @@ import {
   useWatch,
   type FieldErrors,
   type UseFormReturn,
+  Controller,
+  FormProvider,
 } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import {
-  Button,
-  cn,
-  Form,
-  FormField,
-  Input,
-  NativeSelect,
-  NativeSelectOption,
-  Switch,
-} from "@e412/rnui-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Field, FieldLabel, FieldError } from "@/components/ui/field";
+import { controlProps } from "@/lib/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Switch } from "@/components/ui/switch";
 import { ApiError } from "../../api/client";
 import type { DHCPClass, DHCPScope, DHCPStatus } from "../../api/types";
 import {
@@ -52,7 +51,6 @@ import {
   type ClientOptionFields,
 } from "./client-options";
 import {
-  Field,
   MiniTable,
   useRowErrorIds,
   Editor,
@@ -414,7 +412,7 @@ function ScopeOptions({ form }: { form: UseFormReturn<ScopeFormValues> }) {
               of the stored column: `match_client_id` false is what cloned
               VMs sharing a client id need, and "Match client identifier ·
               off" is a double negative on screen. */}
-          <FormField
+          <Controller
             control={form.control}
             name="match_client_id"
             render={({ field }) => (
@@ -425,7 +423,7 @@ function ScopeOptions({ form }: { form: UseFormReturn<ScopeFormValues> }) {
               />
             )}
           />
-          <FormField
+          <Controller
             control={form.control}
             name="reservations_only"
             render={({ field }) => (
@@ -471,7 +469,7 @@ function PoolsTable({
         errorId={errorId}
         rows={pools.fields.map((row, index) => (
           <Fragment key={row.id}>
-            <FormField
+            <Controller
               control={form.control}
               name={`pools.${index}.start`}
               render={({ field, fieldState }) => (
@@ -486,7 +484,7 @@ function PoolsTable({
                 />
               )}
             />
-            <FormField
+            <Controller
               control={form.control}
               name={`pools.${index}.end`}
               render={({ field, fieldState }) => (
@@ -501,7 +499,7 @@ function PoolsTable({
                 />
               )}
             />
-            <FormField
+            <Controller
               control={form.control}
               name={`pools.${index}.class_id`}
               render={({ field }) => {
@@ -643,7 +641,7 @@ function ScopeEditor({
     <Section
       head="Network"
       aside={
-        <FormField
+        <Controller
           control={form.control}
           name="enabled"
           render={({ field }) => (
@@ -663,14 +661,18 @@ function ScopeEditor({
             ["dns_servers", "DNS servers", "Automatic"],
           ] as const
         ).map(([key, label, placeholder]) => (
-          <FormField
+          <Controller
             key={key}
             control={form.control}
             name={key}
-            render={({ field }) => (
-              <Field label={label}>
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid} className="min-w-0 gap-1">
+                <FieldLabel htmlFor={field.name} className="text-sm font-medium">
+                  {label}
+                </FieldLabel>
                 <Input
                   {...field}
+                  {...controlProps(field.name, fieldState)}
                   placeholder={placeholder}
                   autoComplete="off"
                   inputMode={key === "lease_seconds" ? "numeric" : undefined}
@@ -678,6 +680,9 @@ function ScopeEditor({
                     key !== "name" && key !== "domain" && "font-mono placeholder:font-sans",
                   )}
                 />
+                {fieldState.error && (
+                  <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+                )}
               </Field>
             )}
           />
@@ -707,7 +712,7 @@ function ScopeEditor({
     </Section>
   );
   return (
-    <Form {...form}>
+    <FormProvider {...form}>
       <Editor
         noun="scope"
         name={scope?.name}
@@ -758,7 +763,7 @@ function ScopeEditor({
         }
       />
       {prompt}
-    </Form>
+    </FormProvider>
   );
 }
 

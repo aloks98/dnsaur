@@ -559,8 +559,7 @@ test("a replica says who manages it, stops the list writes and keeps refresh", a
   expect(screen.getByRole("button", { name: "Add list" })).toBeDisabled();
   await openActions();
   expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
-  // rnui's Switch is a base-ui <span role="switch">, not a native control,
-  // so its disabled state is the ARIA one.
+  // Base UI exposes the switch disabled state via ARIA.
   expect(screen.getByRole("switch", { name: /^Disable / })).toHaveAttribute(
     "aria-disabled",
     "true",

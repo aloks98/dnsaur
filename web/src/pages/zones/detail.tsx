@@ -12,12 +12,11 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useForm, useWatch, type Control, type UseFormReturn } from "react-hook-form";
+import { useForm, useWatch, type Control, type UseFormReturn, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
-  Alert,
-  AlertDescription,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -26,29 +25,23 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertTitle,
+} from "@/components/ui/alert-dialog";
+import {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
-  FormLabel,
-  Button,
-  cn,
-  CopyButton,
-  Form,
-  FormControl,
-  FormDescription,
-  FormField,
-  FormItem,
-  FormMessage,
-  Input,
-  Kbd,
-  NativeSelect,
-  NativeSelectOption,
-  Skeleton,
-  Textarea,
-  useFormField,
-} from "@e412/rnui-react";
+} from "@/components/ui/dropdown-menu";
+import { CopyButton } from "@/components/copy-button";
+import { Field, FieldLabel, FieldError, FieldDescription } from "@/components/ui/field";
+import { controlProps } from "@/lib/field";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
+import { Kbd } from "@/components/ui/kbd";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "../../api/client";
 import type { Zone, ZoneRecord } from "../../api/types";
 import { parseACL } from "../../lib/acl";
@@ -144,8 +137,7 @@ const FIELD_SHELL = cn(
   "focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-card",
 );
 
-/** The invalid state moves to the shell with the border — same tones rnui's
- * Input uses for `aria-invalid`, so an errored Data field looks unchanged. */
+/** Apply the input error style to the shared border around the field. */
 const FIELD_SHELL_INVALID =
   "border-destructive ring-3 ring-destructive/20 dark:border-destructive/50 dark:ring-destructive/40";
 
@@ -230,13 +222,12 @@ function RecordName({ name, dimmed = false }: { name: string; dimmed?: boolean }
 
 /**
  * The rejected rdata, in the DNS parser's own words — mono, with an alert-circle,
- * rather than the plain FormMessage every other column gets.
+ * rather than the plain FieldError every other column gets.
  */
-function RdataErrorLine({ message }: { message: string }) {
-  const { formMessageId } = useFormField();
+function RdataErrorLine({ id, message }: { id: string; message: string }) {
   return (
     <span
-      id={formMessageId}
+      id={id}
       className="flex items-start gap-2 text-xs text-pretty text-destructive-foreground"
     >
       <AlertCircle className="mt-1 size-3.5 shrink-0" aria-hidden="true" />
@@ -341,181 +332,199 @@ function RecordFormRow({
   const rdataError = form.formState.errors.rdata?.message;
 
   return (
-    <Form {...form}>
-      <ZoneEditor
-        record
-        title={isEdit ? "Edit record" : "Add record"}
-        submit={isEdit ? "Save changes" : "Add record"}
-        pending={busy}
-        onClose={onDone}
-        onDelete={onDelete}
-        onSubmit={form.handleSubmit(onSubmit)}
-      >
-        <FormField
-          control={form.control}
-          name="name"
-          render={({ field }) => (
-            <FormItem className="min-w-0 gap-1">
-              <FormLabel>Name</FormLabel>
-              {/* The shell sits inside FormItem rather than replacing it,
-                    so FormControl still slots onto the input itself — the
-                    id, the label association and aria-invalid all stay
-                    where a form control's belong. */}
-              <div className={FIELD_SHELL}>
-                <FormControl>
-                  <Input
-                    {...field}
-                    aria-label="Zone record name"
-                    placeholder="@ or bifrost"
-                    autoComplete="off"
-                    className={cn(
-                      FIELD_INPUT,
-                      "w-auto flex-initial field-sizing-content pr-0",
-                      atApex && "text-muted-foreground",
-                    )}
-                  />
-                </FormControl>
-                {/* Hidden from assistive tech because what it shows may be clipped;
+    <ZoneEditor
+      record
+      title={isEdit ? "Edit record" : "Add record"}
+      submit={isEdit ? "Save changes" : "Add record"}
+      pending={busy}
+      onClose={onDone}
+      onDelete={onDelete}
+      onSubmit={form.handleSubmit(onSubmit)}
+    >
+      <Controller
+        control={form.control}
+        name="name"
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid} className="min-w-0 gap-1">
+            <FieldLabel htmlFor={field.name}>Name</FieldLabel>
+
+            <div className={FIELD_SHELL}>
+              <Input
+                {...field}
+                {...controlProps(field.name, fieldState, true)}
+                aria-label="Zone record name"
+                placeholder="@ or bifrost"
+                autoComplete="off"
+                className={cn(
+                  FIELD_INPUT,
+                  "w-auto flex-initial field-sizing-content pr-0",
+                  atApex && "text-muted-foreground",
+                )}
+              />
+
+              {/* Hidden from assistive tech because what it shows may be clipped;
                       the unclipped apex is next to it, and that is what gets
                       announced. */}
-                <FormLabel
-                  data-testid="zone-name-suffix"
-                  aria-hidden="true"
-                  title={suffixFull}
-                  className="flex min-w-fit flex-1 cursor-text items-center pr-2 font-mono text-sm font-normal whitespace-nowrap text-muted-foreground max-sm:text-base"
-                >
-                  {suffixShown}
-                </FormLabel>
-
-                <FormDescription className="sr-only">{suffixFull}</FormDescription>
-              </div>
-              {phone && !isEdit && (
-                <span className="text-xs text-muted-foreground">Use @ for the zone root.</span>
-              )}
-              <FormMessage className="text-xs" />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="type"
-          render={({ field }) => (
-            <FormItem className="min-w-0 gap-1">
-              <FormLabel>Type</FormLabel>
-              <FormControl>
-                <NativeSelect {...field} aria-label="Record type" className={selectStyle}>
-                  {recordTypeOptions(editing?.type).map((t) => (
-                    <NativeSelectOption key={t} value={t}>
-                      {t}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              </FormControl>
-              <FormMessage className="text-xs" />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="rdata"
-          render={({ field }) => (
-            <FormItem className="min-w-0 gap-1">
-              <FormLabel>
-                {(phone || isEdit) && type === "A"
-                  ? "IPv4 address"
-                  : (phone || isEdit) && type === "AAAA"
-                    ? "IPv6 address"
-                    : "Value"}
-              </FormLabel>
-              <div
-                className={cn(
-                  FIELD_SHELL,
-                  longRdata && "h-auto",
-                  rdataError && FIELD_SHELL_INVALID,
-                )}
+              <FieldLabel
+                htmlFor={field.name}
+                data-testid="zone-name-suffix"
+                aria-hidden="true"
+                title={suffixFull}
+                className="flex min-w-fit flex-1 cursor-text items-center pr-2 font-mono text-sm font-normal whitespace-nowrap text-muted-foreground max-sm:text-base"
               >
-                <FormControl>
-                  {longRdata ? (
-                    <Textarea
-                      {...field}
-                      rows={1}
-                      onChange={(e) => {
-                        field.onChange(e);
-                        if (form.formState.errors.rdata) form.clearErrors("rdata");
-                      }}
-                      aria-label="Data"
-                      placeholder={DATA_PLACEHOLDER[type as RecordType]}
-                      autoComplete="off"
-                      spellCheck={false}
-                      // field-sizing-content comes with rnui's Textarea, so
-                      // the box grows with a DKIM key instead of scrolling
-                      // it; min-h-16 does not belong on a grid row.
-                      className={cn(FIELD_INPUT, "min-h-16 py-2 text-sm")}
-                    />
-                  ) : (
-                    <Input
-                      {...field}
-                      onChange={(e) => {
-                        field.onChange(e);
-                        // A fresh attempt deserves a fresh read of the parser,
-                        // not last submit's stale rejection sitting under it.
-                        if (form.formState.errors.rdata) form.clearErrors("rdata");
-                      }}
-                      aria-label="Data"
-                      placeholder={DATA_PLACEHOLDER[type as RecordType]}
-                      autoComplete="off"
-                      className={FIELD_INPUT}
-                    />
-                  )}
-                </FormControl>
-                {dataIsName && (
-                  // Described by the chip itself, not a hidden twin: this one is
-                  // never clipped, so its own text is the whole of what it says.
-                  <FormDescription
-                    data-testid="record-data-suffix"
-                    className="self-center px-2 text-xs text-muted-foreground"
-                  >
-                    Full name
-                  </FormDescription>
-                )}
-              </div>
-              {/* Keep the DNS parser's message next to the record data. */}
-              {phone && editing && (
-                <span className="wrap-anywhere text-xs text-muted-foreground">
-                  Current value {editing.rdata}
-                </span>
-              )}
-              {rdataError && <RdataErrorLine message={rdataError} />}
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="ttl"
-          render={({ field }) => (
-            <FormItem className="min-w-0 gap-1">
-              <FormLabel>TTL (seconds)</FormLabel>
-              <FormControl>
+                {suffixShown}
+              </FieldLabel>
+
+              <FieldDescription id={field.name + "-hint"} className="sr-only">
+                {suffixFull}
+              </FieldDescription>
+            </div>
+            {phone && !isEdit && (
+              <span className="text-xs text-muted-foreground">Use @ for the zone root.</span>
+            )}
+            {fieldState.error && (
+              <FieldError
+                id={field.name + "-error"}
+                errors={[fieldState.error]}
+                className="text-xs"
+              />
+            )}
+          </Field>
+        )}
+      />
+      <Controller
+        control={form.control}
+        name="type"
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid} className="min-w-0 gap-1">
+            <FieldLabel htmlFor={field.name}>Type</FieldLabel>
+
+            <NativeSelect
+              {...field}
+              {...controlProps(field.name, fieldState)}
+              aria-label="Record type"
+              className={selectStyle}
+            >
+              {recordTypeOptions(editing?.type).map((t) => (
+                <NativeSelectOption key={t} value={t}>
+                  {t}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+
+            {fieldState.error && (
+              <FieldError
+                id={field.name + "-error"}
+                errors={[fieldState.error]}
+                className="text-xs"
+              />
+            )}
+          </Field>
+        )}
+      />
+      <Controller
+        control={form.control}
+        name="rdata"
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid} className="min-w-0 gap-1">
+            <FieldLabel htmlFor={field.name}>
+              {(phone || isEdit) && type === "A"
+                ? "IPv4 address"
+                : (phone || isEdit) && type === "AAAA"
+                  ? "IPv6 address"
+                  : "Value"}
+            </FieldLabel>
+            <div
+              className={cn(FIELD_SHELL, longRdata && "h-auto", rdataError && FIELD_SHELL_INVALID)}
+            >
+              {longRdata ? (
+                <Textarea
+                  {...field}
+                  {...controlProps(field.name, fieldState, dataIsName)}
+                  rows={1}
+                  onChange={(e) => {
+                    field.onChange(e);
+                    if (form.formState.errors.rdata) form.clearErrors("rdata");
+                  }}
+                  aria-label="Data"
+                  placeholder={DATA_PLACEHOLDER[type as RecordType]}
+                  autoComplete="off"
+                  spellCheck={false}
+                  // Grow the textarea for long DKIM keys without enlarging a single-line row.
+                  className={cn(FIELD_INPUT, "min-h-16 py-2 text-sm")}
+                />
+              ) : (
                 <Input
                   {...field}
-                  aria-label="TTL"
-                  className={cn(fieldStyle, "font-mono")}
-                  inputMode="numeric"
+                  {...controlProps(field.name, fieldState, dataIsName)}
+                  onChange={(e) => {
+                    field.onChange(e);
+                    // A fresh attempt deserves a fresh read of the parser,
+                    // not last submit's stale rejection sitting under it.
+                    if (form.formState.errors.rdata) form.clearErrors("rdata");
+                  }}
+                  aria-label="Data"
+                  placeholder={DATA_PLACEHOLDER[type as RecordType]}
+                  autoComplete="off"
+                  className={FIELD_INPUT}
                 />
-              </FormControl>
-              {phone && /^\d+$/.test(ttl) && Number(ttl) > 0 && Number(ttl) <= MAX_TTL && (
-                <span className="text-xs text-muted-foreground">
-                  {Number(ttl) % 60 === 0 && Number(ttl) < 3600
-                    ? Number(ttl) / 60 + " minute" + (Number(ttl) === 60 ? "" : "s")
-                    : formatDuration(Number(ttl) * 1000)}
-                </span>
               )}
-              <FormMessage className="text-xs" />
-            </FormItem>
-          )}
-        />
-      </ZoneEditor>
-    </Form>
+
+              {dataIsName && (
+                // Described by the chip itself, not a hidden twin: this one is
+                // never clipped, so its own text is the whole of what it says.
+                <FieldDescription
+                  id={field.name + "-hint"}
+                  data-testid="record-data-suffix"
+                  className="self-center px-2 text-xs text-muted-foreground"
+                >
+                  Full name
+                </FieldDescription>
+              )}
+            </div>
+            {/* Keep the DNS parser's message next to the record data. */}
+            {phone && editing && (
+              <span className="wrap-anywhere text-xs text-muted-foreground">
+                Current value {editing.rdata}
+              </span>
+            )}
+            {rdataError && <RdataErrorLine id={field.name + "-error"} message={rdataError} />}
+          </Field>
+        )}
+      />
+      <Controller
+        control={form.control}
+        name="ttl"
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid} className="min-w-0 gap-1">
+            <FieldLabel htmlFor={field.name}>TTL (seconds)</FieldLabel>
+
+            <Input
+              {...field}
+              {...controlProps(field.name, fieldState)}
+              aria-label="TTL"
+              className={cn(fieldStyle, "font-mono")}
+              inputMode="numeric"
+            />
+
+            {phone && /^\d+$/.test(ttl) && Number(ttl) > 0 && Number(ttl) <= MAX_TTL && (
+              <span className="text-xs text-muted-foreground">
+                {Number(ttl) % 60 === 0 && Number(ttl) < 3600
+                  ? Number(ttl) / 60 + " minute" + (Number(ttl) === 60 ? "" : "s")
+                  : formatDuration(Number(ttl) * 1000)}
+              </span>
+            )}
+            {fieldState.error && (
+              <FieldError
+                id={field.name + "-error"}
+                errors={[fieldState.error]}
+                className="text-xs"
+              />
+            )}
+          </Field>
+        )}
+      />
+    </ZoneEditor>
   );
 }
 
@@ -671,31 +680,31 @@ function SoaField({
   readOnly: boolean;
 }) {
   return (
-    <FormField
+    <Controller
       control={control}
       name={name}
-      render={({ field }) => (
-        <FormItem className="min-w-0 gap-1">
+      render={({ field, fieldState }) => (
+        <Field data-invalid={fieldState.invalid} className="min-w-0 gap-1">
           <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-            <FormLabel className="text-sm font-medium">
+            <FieldLabel htmlFor={field.name} className="text-sm font-medium">
               {label}
               {unit && <span className="sr-only"> (seconds)</span>}
-            </FormLabel>
+            </FieldLabel>
             {unit && (
               <span className="text-xs text-muted-foreground">{timerHint(field.value)}</span>
             )}
           </div>
           <div className="relative flex min-w-0 items-center gap-1">
-            <FormControl>
-              <Input
-                {...field}
-                aria-label={label}
-                readOnly={readOnly}
-                inputMode={unit === undefined ? undefined : "numeric"}
-                className={cn(fieldStyle, "h-11 sm:h-11 font-mono", copyable ? "pr-9" : "pr-7")}
-                aria-description={unit ? "Seconds" : undefined}
-              />
-            </FormControl>
+            <Input
+              {...field}
+              {...controlProps(field.name, fieldState)}
+              aria-label={label}
+              readOnly={readOnly}
+              inputMode={unit === undefined ? undefined : "numeric"}
+              className={cn(fieldStyle, "h-11 sm:h-11 font-mono", copyable ? "pr-9" : "pr-7")}
+              aria-description={unit ? "Seconds" : undefined}
+            />
+
             {unit && (
               <span
                 aria-hidden
@@ -713,8 +722,10 @@ function SoaField({
               </span>
             )}
           </div>
-          <FormMessage />
-        </FormItem>
+          {fieldState.error && (
+            <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+          )}
+        </Field>
       )}
     />
   );
@@ -768,58 +779,56 @@ function SoaBand({ zone }: { zone: Zone }) {
   const changed = Object.keys(form.formState.dirtyFields).length;
   const fields = { control: form.control, readOnly: readOnly || updateZone.isPending };
   return (
-    <Form {...form}>
-      <form className="flex min-h-full flex-col" onSubmit={form.handleSubmit(onSubmit)} noValidate>
-        <div className="grid gap-5 px-4 py-5 sm:px-6 sm:py-7 lg:grid-cols-2 lg:gap-0">
-          <section className="grid min-w-0 content-start gap-4 lg:border-r lg:pr-8">
-            <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-3">
-              <h2 className="text-lg font-bold tracking-tight">Start of authority</h2>
-              <span className="flex items-center gap-2 text-sm">
-                <span className="text-muted-foreground">Serial</span>
-                <span className="font-mono">{zone.soa_serial}</span>
-                <CopyButton value={String(zone.soa_serial)} label="Copy serial" />
-              </span>
-            </div>
-            <SoaField {...fields} name="soa_ns" label="Primary name server" copyable />
-            <SoaField {...fields} name="soa_mbox" label="Responsible mailbox" copyable />
-          </section>
-          <section className="grid min-w-0 grid-cols-2 content-start items-start gap-4 lg:pl-8">
-            <h2 className="col-span-2 flex min-h-9 items-center text-lg font-bold tracking-tight">
-              Timers
-            </h2>
-            <SoaField {...fields} name="soa_refresh" label="Refresh" unit="s" />
-            <SoaField {...fields} name="soa_retry" label="Retry" unit="s" />
-            <SoaField {...fields} name="soa_expire" label="Expire" unit="s" />
-            <SoaField {...fields} name="soa_minimum" label="Minimum TTL" unit="s" />
-          </section>
-        </div>
-        {!readOnly && (
-          <div className="sticky bottom-0 z-10 mt-auto flex flex-wrap items-center gap-3 border-t bg-card px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:mt-0 sm:min-h-20 sm:px-6">
-            <output className="mr-auto text-sm max-sm:w-full">
-              {changed
-                ? `${changed} unsaved ${changed === 1 ? "change" : "changes"}`
-                : "No unsaved changes"}
-            </output>
-            <Button
-              variant="ghost"
-              type="button"
-              className="h-11 text-primary max-sm:flex-1 max-sm:border"
-              disabled={!changed || updateZone.isPending}
-              onClick={() => form.reset()}
-            >
-              Discard
-            </Button>
-            <Button
-              className="h-11 max-sm:flex-[2] sm:w-[142px]"
-              type="submit"
-              disabled={!changed || updateZone.isPending}
-            >
-              {updateZone.isPending ? "Saving…" : "Save changes"}
-            </Button>
+    <form className="flex min-h-full flex-col" onSubmit={form.handleSubmit(onSubmit)} noValidate>
+      <div className="grid gap-5 px-4 py-5 sm:px-6 sm:py-7 lg:grid-cols-2 lg:gap-0">
+        <section className="grid min-w-0 content-start gap-4 lg:border-r lg:pr-8">
+          <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-3">
+            <h2 className="text-lg font-bold tracking-tight">Start of authority</h2>
+            <span className="flex items-center gap-2 text-sm">
+              <span className="text-muted-foreground">Serial</span>
+              <span className="font-mono">{zone.soa_serial}</span>
+              <CopyButton value={String(zone.soa_serial)} label="Copy serial" />
+            </span>
           </div>
-        )}
-      </form>
-    </Form>
+          <SoaField {...fields} name="soa_ns" label="Primary name server" copyable />
+          <SoaField {...fields} name="soa_mbox" label="Responsible mailbox" copyable />
+        </section>
+        <section className="grid min-w-0 grid-cols-2 content-start items-start gap-4 lg:pl-8">
+          <h2 className="col-span-2 flex min-h-9 items-center text-lg font-bold tracking-tight">
+            Timers
+          </h2>
+          <SoaField {...fields} name="soa_refresh" label="Refresh" unit="s" />
+          <SoaField {...fields} name="soa_retry" label="Retry" unit="s" />
+          <SoaField {...fields} name="soa_expire" label="Expire" unit="s" />
+          <SoaField {...fields} name="soa_minimum" label="Minimum TTL" unit="s" />
+        </section>
+      </div>
+      {!readOnly && (
+        <div className="sticky bottom-0 z-10 mt-auto flex flex-wrap items-center gap-3 border-t bg-card px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:mt-0 sm:min-h-20 sm:px-6">
+          <output className="mr-auto text-sm max-sm:w-full">
+            {changed
+              ? `${changed} unsaved ${changed === 1 ? "change" : "changes"}`
+              : "No unsaved changes"}
+          </output>
+          <Button
+            variant="ghost"
+            type="button"
+            className="h-11 text-primary max-sm:flex-1 max-sm:border"
+            disabled={!changed || updateZone.isPending}
+            onClick={() => form.reset()}
+          >
+            Discard
+          </Button>
+          <Button
+            className="h-11 max-sm:flex-[2] sm:w-[142px]"
+            type="submit"
+            disabled={!changed || updateZone.isPending}
+          >
+            {updateZone.isPending ? "Saving…" : "Save changes"}
+          </Button>
+        </div>
+      )}
+    </form>
   );
 }
 
@@ -1135,44 +1144,45 @@ function InlineValueRow({
         )}
       </div>
       {edit.editing && !readOnly ? (
-        <Form {...edit.form}>
-          <ZoneEditor
-            single
-            title={editLabel}
-            submit="Save"
-            pending={edit.pending}
-            onClose={edit.cancel}
-            cancelLabel={cancelLabel}
-            onSubmit={edit.onSubmit}
-          >
-            <FormField
-              control={edit.form.control}
-              name="value"
-              render={({ field }) => (
-                <FormItem className="min-w-0 gap-1">
-                  <FormLabel>{inputLabel}</FormLabel>
-                  <FormControl>
-                    <Input
-                      {...field}
-                      aria-label={inputLabel}
-                      placeholder={placeholder}
-                      autoComplete="off"
-                      spellCheck={false}
-                      className={cn(fieldStyle, "font-mono")}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            {editExtra && (
-              <div className="grid min-w-0 gap-1">
-                <span className="text-sm font-medium">TSIG key</span>
-                {editExtra}
-              </div>
+        <ZoneEditor
+          single
+          title={editLabel}
+          submit="Save"
+          pending={edit.pending}
+          onClose={edit.cancel}
+          cancelLabel={cancelLabel}
+          onSubmit={edit.onSubmit}
+        >
+          <Controller
+            control={edit.form.control}
+            name="value"
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid} className="min-w-0 gap-1">
+                <FieldLabel htmlFor={field.name}>{inputLabel}</FieldLabel>
+
+                <Input
+                  {...field}
+                  {...controlProps(field.name, fieldState)}
+                  aria-label={inputLabel}
+                  placeholder={placeholder}
+                  autoComplete="off"
+                  spellCheck={false}
+                  className={cn(fieldStyle, "font-mono")}
+                />
+
+                {fieldState.error && (
+                  <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+                )}
+              </Field>
             )}
-          </ZoneEditor>
-        </Form>
+          />
+          {editExtra && (
+            <div className="grid min-w-0 gap-1">
+              <span className="text-sm font-medium">TSIG key</span>
+              {editExtra}
+            </div>
+          )}
+        </ZoneEditor>
       ) : (
         read
       )}

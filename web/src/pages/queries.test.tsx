@@ -274,8 +274,6 @@ test("a fresh install is told the tail is waiting rather than shown an empty tab
   const source = await firstSource();
   act(() => source.emitOpen());
 
-  // DataGridTableVirtual has its own empty branch, separate from the plain
-  // grid's — the exact path that regressed twice on this branch.
   expect(await screen.findByText(/waiting for traffic/i)).toBeInTheDocument();
 });
 
@@ -618,8 +616,7 @@ test("the rows scroll inside a bounded box rather than growing the box to fit th
   act(() => source.emit(entry({ q_name: "bounded.example.com" })));
   await screen.findByText("bounded.example.com");
 
-  // The container rnui renders as a plain block div has to be made to take
-  // the height its parent chain resolves...
+  // Both the grid and its scroll viewport must fill the available height.
   const container = document.querySelector('[data-slot="data-grid"]');
   expect(container).not.toBeNull();
   expect(container!.className).toContain("flex-1");
@@ -1044,9 +1041,26 @@ test("a half-finished 'between' is an open-ended range, not the previous one", a
   expect(lastRange(urls)?.has("to")).toBe(false);
 });
 
-// The defect behind "if I select the time filter, I see only few rows". rnui's
-// useDateSelector calls clearSelection() from setFilterType, so changing the
-// operator tells this page "nothing is picked".
+test("selecting months in reverse order includes both full months", async () => {
+  const user = userEvent.setup();
+  const urls: string[] = [];
+  collectQueryUrls(urls);
+  renderQueryLog();
+  await firstSource();
+  await openTimeRange(user);
+  await user.click(screen.getByRole("tab", { name: "Month" }));
+  await user.click(screen.getByRole("tab", { name: "between" }));
+  await user.click(screen.getByRole("button", { name: "Mar" }));
+  await user.click(screen.getByRole("button", { name: "Feb" }));
+
+  const year = new Date().getFullYear();
+  await waitFor(() => {
+    expect(lastRange(urls)?.get("from")).toBe(String(new Date(year, 1, 1).getTime()));
+    expect(lastRange(urls)?.get("to")).toBe(String(new Date(year, 3, 1).getTime() - 1));
+  });
+});
+
+// Switching operators clears the selection and restores the live query stream.
 test("changing the operator releases the bounds instead of applying them invisibly", async () => {
   const user = userEvent.setup();
   const urls: string[] = [];

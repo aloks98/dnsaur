@@ -10,18 +10,10 @@ import {
 } from "react";
 import { useBlocker, useLocation, useNavigate, useSearchParams } from "react-router";
 import { Plus, Trash2, ArrowLeft, TriangleAlert } from "lucide-react";
-import {
-  cn,
-  FormControl,
-  FormItem,
-  FormLabel,
-  FormMessage,
-  Button,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@e412/rnui-react";
+import { cn } from "@/lib/utils";
+
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PHONE, useMediaQuery } from "../../hooks/use-media-query";
 import { ManagedNotice } from "../../components/managed-notice";
 import { ConfirmDestructiveDialog } from "../dialogs";
@@ -222,16 +214,6 @@ export function Section({
       </div>
       <div className="min-w-0">{children}</div>
     </section>
-  );
-}
-
-export function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <FormItem className="min-w-0 gap-1">
-      <FormLabel className="text-sm font-medium">{label}</FormLabel>
-      <FormControl>{children}</FormControl>
-      <FormMessage />
-    </FormItem>
   );
 }
 

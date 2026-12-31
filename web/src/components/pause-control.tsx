@@ -2,16 +2,16 @@ import { useEffect, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { ChevronDown, ChevronRight, CircleAlert, Pause, Play, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
-  Button,
-  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
-} from "@e412/rnui-react";
+} from "@/components/ui/dropdown-menu";
 import { useBlockingStatus, usePauseBlocking, useResumeBlocking } from "../hooks/use-blocking";
 import { useSharedReadOnly } from "../hooks/use-sync";
 import { formatCountdown } from "../lib/format";

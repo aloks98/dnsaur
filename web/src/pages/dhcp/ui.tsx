@@ -1,17 +1,16 @@
 import { type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { ChevronRight, Ellipsis, Plus, Search, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
-  Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  Input,
-  NativeSelect,
-  NativeSelectOption,
-  Skeleton,
-} from "@e412/rnui-react";
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { DHCPScope } from "../../api/types";
 import { PHONE, useMediaQuery } from "../../hooks/use-media-query";
 import { findActiveGroup, DHCP_BASE } from "../../lib/nav";

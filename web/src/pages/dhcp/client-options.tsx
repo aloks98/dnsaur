@@ -1,10 +1,12 @@
 import { Fragment, useId, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
-import { useFieldArray, useFormContext, useWatch } from "react-hook-form";
+import { useFieldArray, useFormContext, useWatch, Controller } from "react-hook-form";
 import { z } from "zod";
-import { FormField, Input } from "@e412/rnui-react";
+import { Field, FieldLabel, FieldError } from "@/components/ui/field";
+import { controlProps } from "@/lib/field";
+import { Input } from "@/components/ui/input";
 import type { DHCPScope } from "../../api/types";
-import { Section, Field, MiniTable } from "./editor";
+import { Section, MiniTable } from "./editor";
 
 /** The Client options fields a scope and a class share, as form strings. */
 export interface ClientOptionFields {
@@ -159,31 +161,45 @@ export function ClientOptionSections({
       <Section head="DNS and time">
         <div className="grid gap-4 gap-x-6 sm:grid-cols-2">
           {children}
-          <FormField
+          <Controller
             control={form.control}
             name="domain_search"
-            render={({ field }) => (
-              <Field label="Search domains">
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid} className="min-w-0 gap-1">
+                <FieldLabel htmlFor={field.name} className="text-sm font-medium">
+                  Search domains
+                </FieldLabel>
                 <Input
                   {...field}
+                  {...controlProps(field.name, fieldState)}
                   placeholder={hint("office.e412.in, e412.in")}
                   autoComplete="off"
                   className="font-mono"
                 />
+                {fieldState.error && (
+                  <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+                )}
               </Field>
             )}
           />
-          <FormField
+          <Controller
             control={form.control}
             name="ntp_servers"
-            render={({ field }) => (
-              <Field label="NTP servers">
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid} className="min-w-0 gap-1">
+                <FieldLabel htmlFor={field.name} className="text-sm font-medium">
+                  NTP servers
+                </FieldLabel>
                 <Input
                   {...field}
+                  {...controlProps(field.name, fieldState)}
                   placeholder={hint("192.168.151.1")}
                   autoComplete="off"
                   className="font-mono"
                 />
+                {fieldState.error && (
+                  <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+                )}
               </Field>
             )}
           />
@@ -205,7 +221,7 @@ export function ClientOptionSections({
           }
           rows={routes.fields.map((row, index) => (
             <Fragment key={row.id}>
-              <FormField
+              <Controller
                 control={form.control}
                 name={`static_routes.${index}.destination`}
                 render={({ field, fieldState }) => (
@@ -218,7 +234,7 @@ export function ClientOptionSections({
                   />
                 )}
               />
-              <FormField
+              <Controller
                 control={form.control}
                 name={`static_routes.${index}.router`}
                 render={({ field, fieldState }) => (
@@ -245,45 +261,66 @@ export function ClientOptionSections({
         summary={boot.filter(Boolean).join(" · ") || empty}
       >
         <div className="grid gap-3 sm:grid-cols-3">
-          <FormField
+          <Controller
             control={form.control}
             name="next_server"
-            render={({ field }) => (
-              <Field label="Next server">
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid} className="min-w-0 gap-1">
+                <FieldLabel htmlFor={field.name} className="text-sm font-medium">
+                  Next server
+                </FieldLabel>
                 <Input
                   {...field}
+                  {...controlProps(field.name, fieldState)}
                   placeholder={hint("192.168.151.5")}
                   autoComplete="off"
                   className="font-mono"
                 />
+                {fieldState.error && (
+                  <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+                )}
               </Field>
             )}
           />
-          <FormField
+          <Controller
             control={form.control}
             name="server_hostname"
-            render={({ field }) => (
-              <Field label="Server hostname">
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid} className="min-w-0 gap-1">
+                <FieldLabel htmlFor={field.name} className="text-sm font-medium">
+                  Server hostname
+                </FieldLabel>
                 <Input
                   {...field}
+                  {...controlProps(field.name, fieldState)}
                   placeholder={hint("pxe.office.e412.in")}
                   autoComplete="off"
                   className="font-mono"
                 />
+                {fieldState.error && (
+                  <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+                )}
               </Field>
             )}
           />
-          <FormField
+          <Controller
             control={form.control}
             name="boot_file"
-            render={({ field }) => (
-              <Field label="Boot file">
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid} className="min-w-0 gap-1">
+                <FieldLabel htmlFor={field.name} className="text-sm font-medium">
+                  Boot file
+                </FieldLabel>
                 <Input
                   {...field}
+                  {...controlProps(field.name, fieldState)}
                   placeholder={hint("pxelinux.0")}
                   autoComplete="off"
                   className="font-mono"
                 />
+                {fieldState.error && (
+                  <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+                )}
               </Field>
             )}
           />
@@ -304,7 +341,7 @@ export function ClientOptionSections({
           }
           rows={options.fields.map((row, index) => (
             <Fragment key={row.id}>
-              <FormField
+              <Controller
                 control={form.control}
                 name={`options.${index}.code`}
                 render={({ field, fieldState }) => (
@@ -317,7 +354,7 @@ export function ClientOptionSections({
                   />
                 )}
               />
-              <FormField
+              <Controller
                 control={form.control}
                 name={`options.${index}.hex`}
                 render={({ field, fieldState }) => (

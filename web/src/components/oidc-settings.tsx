@@ -4,7 +4,9 @@ import { dialogActions, systemDialog } from "./system-ui";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Button, Dialog, DialogContent, DialogTitle, Input } from "@e412/rnui-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { api, ApiError } from "../api/client";
 import { authKeys, useMe } from "../hooks/use-auth";
 

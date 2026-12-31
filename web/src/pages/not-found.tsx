@@ -1,6 +1,6 @@
 import { PhoneBrandHeader } from "../components/top-nav";
 import { Link } from "react-router";
-import { Button } from "@e412/rnui-react";
+import { Button } from "@/components/ui/button";
 
 export function NotFound() {
   return (

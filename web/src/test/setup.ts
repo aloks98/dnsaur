@@ -61,9 +61,7 @@ if (typeof window.IntersectionObserver !== "function") {
   } as unknown as typeof window.IntersectionObserver;
 }
 
-// jsdom does not implement ResizeObserver. rnui's InputOTP (via the
-// input-otp library) observes its container to size itself, so stub it out
-// under test.
+// input-otp observes its container size. jsdom needs a ResizeObserver stub.
 if (typeof window.ResizeObserver !== "function") {
   window.ResizeObserver = class ResizeObserver {
     observe() {}

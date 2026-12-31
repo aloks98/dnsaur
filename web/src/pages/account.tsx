@@ -10,14 +10,12 @@ import {
 } from "../components/system-ui";
 import { ApiTokens } from "./api-tokens";
 import { toast } from "sonner";
-import { useForm, type Control } from "react-hook-form";
+import { useForm, type Control, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-  Button,
   Dialog,
   DialogClose,
   DialogContent,
@@ -25,17 +23,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  CopyButton,
-  Form,
-  FormControl,
-  FormDescription,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-  Input,
-  Skeleton,
-} from "@e412/rnui-react";
+} from "@/components/ui/dialog";
+import { CopyButton } from "@/components/copy-button";
+import { Field, FieldLabel, FieldError, FieldDescription } from "@/components/ui/field";
+import { controlProps } from "@/lib/field";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { PasskeyList } from "../components/passkeys";
 import { ApiError } from "../api/client";
 import { useChangePassword, useMe, useRevokeSessions } from "../hooks/use-auth";
@@ -77,17 +70,24 @@ type CodeFormValues = z.infer<typeof codeFormSchema>;
 
 function FactorPassword({ control }: { control: Control<CodeFormValues> }) {
   return (
-    <FormField
+    <Controller
       control={control}
       name="current_password"
-      render={({ field }) => (
-        <FormItem>
-          <FormLabel>Current password</FormLabel>
-          <FormControl>
-            <Input {...field} type="password" autoComplete="current-password" />
-          </FormControl>
-          <FormMessage />
-        </FormItem>
+      render={({ field, fieldState }) => (
+        <Field data-invalid={fieldState.invalid}>
+          <FieldLabel htmlFor={field.name}>Current password</FieldLabel>
+
+          <Input
+            {...field}
+            {...controlProps(field.name, fieldState)}
+            type="password"
+            autoComplete="current-password"
+          />
+
+          {fieldState.error && (
+            <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+          )}
+        </Field>
       )}
     />
   );
@@ -101,18 +101,22 @@ function CodeField({
   description?: string;
 }) {
   return (
-    <FormField
+    <Controller
       control={control}
       name="code"
-      render={({ field }) => (
-        <FormItem>
-          <FormLabel>Authenticator code</FormLabel>
-          <FormControl>
-            <AuthenticatorCode {...field} />
-          </FormControl>
-          {description && <FormDescription>{description}</FormDescription>}
-          <FormMessage />
-        </FormItem>
+      render={({ field, fieldState }) => (
+        <Field data-invalid={fieldState.invalid}>
+          <FieldLabel htmlFor={field.name}>Authenticator code</FieldLabel>
+
+          <AuthenticatorCode {...field} {...controlProps(field.name, fieldState, !!description)} />
+
+          {description && (
+            <FieldDescription id={field.name + "-hint"}>{description}</FieldDescription>
+          )}
+          {fieldState.error && (
+            <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+          )}
+        </Field>
       )}
     />
   );
@@ -158,54 +162,52 @@ function TotpEnrollment({
   }
 
   return (
-    <Form {...form}>
-      <form
-        className="grid min-w-0 gap-4"
-        onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
-        noValidate
-      >
-        <div className="flex flex-col items-center gap-2">
-          {/* A fixed white surface regardless of theme — an inverted
+    <form
+      className="grid min-w-0 gap-4"
+      onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
+      noValidate
+    >
+      <div className="flex flex-col items-center gap-2">
+        {/* A fixed white surface regardless of theme — an inverted
               (light-on-dark) QR isn't reliably scannable by every reader, so
               this deliberately does not follow the app's dark background.
               Sized to the 160px image plus its 12px padding each side. */}
-          <div className="flex size-[184px] items-center justify-center border border-border bg-white p-3">
-            <img
-              src={`data:image/png;base64,${enrollment.qr_png}`}
-              alt="QR code for two-factor setup — scan with your authenticator app"
-              className="size-40"
-            />
-          </div>
-          <span className="text-sm text-muted-foreground">Scan in your app</span>
+        <div className="flex size-[184px] items-center justify-center border border-border bg-white p-3">
+          <img
+            src={`data:image/png;base64,${enrollment.qr_png}`}
+            alt="QR code for two-factor setup — scan with your authenticator app"
+            className="size-40"
+          />
+        </div>
+        <span className="text-sm text-muted-foreground">Scan in your app</span>
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <p className="text-sm font-medium">Or enter this secret manually</p>
+          <CopyableCode value={enrollment.secret} label="setup key" />
+          <p className="text-xs text-muted-foreground">Confirm within five minutes.</p>
         </div>
 
-        <div className="flex min-w-0 flex-col gap-4">
-          <div className="flex flex-col gap-1">
-            <p className="text-sm font-medium">Or enter this secret manually</p>
-            <CopyableCode value={enrollment.secret} label="setup key" />
-            <p className="text-xs text-muted-foreground">Confirm within five minutes.</p>
-          </div>
-
-          <div className="grid min-w-0 gap-4">
-            <FactorPassword control={form.control} />
-            <CodeField control={form.control} />
-            <div className={dialogActions}>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={totpConfirm.isPending}
-                onClick={onDone}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={totpConfirm.isPending}>
-                {totpConfirm.isPending ? "Confirming…" : "Turn on 2FA"}
-              </Button>
-            </div>
+        <div className="grid min-w-0 gap-4">
+          <FactorPassword control={form.control} />
+          <CodeField control={form.control} />
+          <div className={dialogActions}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={totpConfirm.isPending}
+              onClick={onDone}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={totpConfirm.isPending}>
+              {totpConfirm.isPending ? "Confirming…" : "Turn on 2FA"}
+            </Button>
           </div>
         </div>
-      </form>
-    </Form>
+      </div>
+    </form>
   );
 }
 
@@ -265,27 +267,26 @@ function TotpDisableDialog({
             again afterward.
           </DialogDescription>
         </DialogHeader>
-        <Form {...form}>
-          <form
-            className="flex flex-col gap-4"
-            onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
-            noValidate
-          >
-            <FactorPassword control={form.control} />
-            <CodeField control={form.control} />
-            <DialogFooter className="m-0 flex-row flex-wrap justify-end border-0 bg-transparent p-0">
-              <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
-              {/* Use a solid background for this destructive action. */}
-              <Button
-                type="submit"
-                className="bg-destructive text-destructive-solid-foreground hover:bg-destructive/90"
-                disabled={totpDisable.isPending}
-              >
-                {totpDisable.isPending ? "Disabling…" : "Disable 2FA"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
+
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
+          noValidate
+        >
+          <FactorPassword control={form.control} />
+          <CodeField control={form.control} />
+          <DialogFooter className="m-0 flex-row flex-wrap justify-end border-0 bg-transparent p-0">
+            <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
+            {/* Use a solid background for this destructive action. */}
+            <Button
+              type="submit"
+              className="bg-destructive text-destructive-solid-foreground hover:bg-destructive/90"
+              disabled={totpDisable.isPending}
+            >
+              {totpDisable.isPending ? "Disabling…" : "Disable 2FA"}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );
@@ -455,67 +456,89 @@ function PasswordCard() {
         <DialogContent className={systemDialog}>
           <DialogTitle>Change password</DialogTitle>
           <DialogDescription>Changing your password signs out other browsers.</DialogDescription>
-          <Form {...form}>
-            <form
-              className="grid gap-4"
-              onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
-              noValidate
-            >
-              <FormField
-                control={form.control}
-                name="current"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Current password</FormLabel>
-                    <FormControl>
-                      <Input {...field} type="password" autoComplete="current-password" />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="next"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>New password</FormLabel>
-                    <FormControl>
-                      <Input {...field} type="password" autoComplete="new-password" />
-                    </FormControl>
-                    <FormDescription>At least 8 characters.</FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="confirm"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Confirm new password</FormLabel>
-                    <FormControl>
-                      <Input {...field} type="password" autoComplete="new-password" />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <div className={dialogActions}>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={close}
-                  disabled={changePassword.isPending}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={changePassword.isPending}>
-                  {changePassword.isPending ? "Changing…" : "Change password"}
-                </Button>
-              </div>
-            </form>
-          </Form>
+
+          <form
+            className="grid gap-4"
+            onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
+            noValidate
+          >
+            <Controller
+              control={form.control}
+              name="current"
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor={field.name}>Current password</FieldLabel>
+
+                  <Input
+                    {...field}
+                    {...controlProps(field.name, fieldState)}
+                    type="password"
+                    autoComplete="current-password"
+                  />
+
+                  {fieldState.error && (
+                    <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+                  )}
+                </Field>
+              )}
+            />
+            <Controller
+              control={form.control}
+              name="next"
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor={field.name}>New password</FieldLabel>
+
+                  <Input
+                    {...field}
+                    {...controlProps(field.name, fieldState, true)}
+                    type="password"
+                    autoComplete="new-password"
+                  />
+
+                  <FieldDescription id={field.name + "-hint"}>
+                    At least 8 characters.
+                  </FieldDescription>
+                  {fieldState.error && (
+                    <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+                  )}
+                </Field>
+              )}
+            />
+            <Controller
+              control={form.control}
+              name="confirm"
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor={field.name}>Confirm new password</FieldLabel>
+
+                  <Input
+                    {...field}
+                    {...controlProps(field.name, fieldState)}
+                    type="password"
+                    autoComplete="new-password"
+                  />
+
+                  {fieldState.error && (
+                    <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+                  )}
+                </Field>
+              )}
+            />
+            <div className={dialogActions}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={close}
+                disabled={changePassword.isPending}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={changePassword.isPending}>
+                {changePassword.isPending ? "Changing…" : "Change password"}
+              </Button>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
       <SignInRow title="Browser sessions" icon={LogOut}>

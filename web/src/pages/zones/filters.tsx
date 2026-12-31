@@ -1,4 +1,6 @@
-import { Input, NativeSelect, NativeSelectOption, cn } from "@e412/rnui-react";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { cn } from "@/lib/utils";
 import { Search } from "lucide-react";
 import type { Ref } from "react";
 import { useSearchParams } from "react-router";

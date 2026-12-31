@@ -1,15 +1,15 @@
 import { AuthenticatorCode } from "./authenticator-code";
 import { useState, type FormEvent, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import {
-  Button,
   Dialog,
   DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  Input,
-} from "@e412/rnui-react";
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { dialogActions, systemDialog } from "./system-ui";
 import { ApiError } from "../api/client";
 import { useMe } from "../hooks/use-auth";

@@ -8,18 +8,17 @@ import {
   useWatch,
   type FieldErrors,
   type UseFormReturn,
+  Controller,
+  FormProvider,
 } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import {
-  Button,
-  cn,
-  Form,
-  FormField,
-  Input,
-  NativeSelect,
-  NativeSelectOption,
-} from "@e412/rnui-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Field, FieldLabel, FieldError } from "@/components/ui/field";
+import { controlProps } from "@/lib/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { ApiError } from "../../api/client";
 import type { DHCPClass, DHCPScope } from "../../api/types";
 import {
@@ -45,7 +44,6 @@ import {
 import { PHONE, useMediaQuery } from "../../hooks/use-media-query";
 import { DHCP_BASE } from "../../lib/nav";
 import {
-  Field,
   MiniTable,
   useRowErrorIds,
   Editor,
@@ -230,7 +228,7 @@ function MatchersTable({
         errorId={errorId}
         rows={matchers.fields.map((row, index) => (
           <Fragment key={row.id}>
-            <FormField
+            <Controller
               control={form.control}
               name={`matchers.${index}.kind`}
               render={({ field }) => (
@@ -245,7 +243,7 @@ function MatchersTable({
                 </NativeSelect>
               )}
             />
-            <FormField
+            <Controller
               control={form.control}
               name={`matchers.${index}.value`}
               render={({ field, fieldState }) => (
@@ -346,12 +344,23 @@ function ClassEditor({
     <>
       <Section compact head="General">
         <div className="grid sm:grid-cols-2 sm:gap-6">
-          <FormField
+          <Controller
             control={form.control}
             name="name"
-            render={({ field }) => (
-              <Field label="Class name">
-                <Input {...field} autoComplete="off" placeholder="printers" />
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid} className="min-w-0 gap-1">
+                <FieldLabel htmlFor={field.name} className="text-sm font-medium">
+                  Class name
+                </FieldLabel>
+                <Input
+                  {...field}
+                  {...controlProps(field.name, fieldState)}
+                  autoComplete="off"
+                  placeholder="printers"
+                />
+                {fieldState.error && (
+                  <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+                )}
               </Field>
             )}
           />
@@ -377,21 +386,44 @@ function ClassEditor({
   );
   const options = (
     <ClientOptionSections inherit>
-      <FormField
+      <Controller
         control={form.control}
         name="dns_servers"
-        render={({ field }) => (
-          <Field label="DNS servers">
-            <Input {...field} placeholder="Inherit" autoComplete="off" className="font-mono" />
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid} className="min-w-0 gap-1">
+            <FieldLabel htmlFor={field.name} className="text-sm font-medium">
+              DNS servers
+            </FieldLabel>
+            <Input
+              {...field}
+              {...controlProps(field.name, fieldState)}
+              placeholder="Inherit"
+              autoComplete="off"
+              className="font-mono"
+            />
+            {fieldState.error && (
+              <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+            )}
           </Field>
         )}
       />
-      <FormField
+      <Controller
         control={form.control}
         name="domain"
-        render={({ field }) => (
-          <Field label="DNS suffix">
-            <Input {...field} placeholder="Inherit" autoComplete="off" />
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid} className="min-w-0 gap-1">
+            <FieldLabel htmlFor={field.name} className="text-sm font-medium">
+              DNS suffix
+            </FieldLabel>
+            <Input
+              {...field}
+              {...controlProps(field.name, fieldState)}
+              placeholder="Inherit"
+              autoComplete="off"
+            />
+            {fieldState.error && (
+              <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+            )}
           </Field>
         )}
       />
@@ -399,7 +431,7 @@ function ClassEditor({
   );
   const invalid = live.some(Boolean);
   return (
-    <Form {...form}>
+    <FormProvider {...form}>
       <Editor
         noun="class"
         name={target?.name}
@@ -431,7 +463,7 @@ function ClassEditor({
         }
       />
       {prompt}
-    </Form>
+    </FormProvider>
   );
 }
 

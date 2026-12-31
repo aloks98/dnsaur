@@ -1,26 +1,18 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Pencil, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
-import { useForm, useWatch } from "react-hook-form";
+import { useForm, useWatch, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-  Button,
-  cn,
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-  Input,
-  NativeSelect,
-  Skeleton,
-  Switch,
-} from "@e412/rnui-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Field, FieldLabel, FieldError } from "@/components/ui/field";
+import { controlProps } from "@/lib/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { useReadOnly } from "../../hooks/use-auth";
 import { PHONE, useMediaQuery } from "../../hooks/use-media-query";
 import {
@@ -104,78 +96,85 @@ function AddList({ onClose }: { onClose: () => void }) {
   const url = useWatch({ control: form.control, name: "url" }).trim();
 
   return (
-    <Form {...form}>
-      <Editor
-        title="Add list"
-        columns="lg:grid-cols-[1.45fr_1fr_0.77fr_214px]"
-        onClose={onClose}
-        pending={add.isPending}
-        hint="Applies to all existing groups. Change assignments in Groups & clients."
-        onSubmit={form.handleSubmit((values) =>
-          add.mutate(values, {
-            onSuccess: () => {
-              toast.success("List added — refreshing now");
-              onClose();
-            },
-            onError: (err) =>
-              toast.error(err instanceof ApiError ? err.message : "Couldn't add the list"),
-          }),
+    <Editor
+      title="Add list"
+      columns="lg:grid-cols-[1.45fr_1fr_0.77fr_214px]"
+      onClose={onClose}
+      pending={add.isPending}
+      hint="Applies to all existing groups. Change assignments in Groups & clients."
+      onSubmit={form.handleSubmit((values) =>
+        add.mutate(values, {
+          onSuccess: () => {
+            toast.success("List added — refreshing now");
+            onClose();
+          },
+          onError: (err) =>
+            toast.error(err instanceof ApiError ? err.message : "Couldn't add the list"),
+        }),
+      )}
+    >
+      <Controller
+        control={form.control}
+        name="url"
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid}>
+            <FieldLabel htmlFor={field.name}>List URL</FieldLabel>
+
+            <Input
+              {...field}
+              {...controlProps(field.name, fieldState)}
+              inputMode="url"
+              autoComplete="off"
+              placeholder="https://example.com/hosts"
+              className={cn(inputStyle, "font-mono")}
+            />
+
+            {fieldState.error && (
+              <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+            )}
+          </Field>
         )}
-      >
-        <FormField
-          control={form.control}
-          name="url"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>List URL</FormLabel>
-              <FormControl>
-                <Input
-                  {...field}
-                  inputMode="url"
-                  autoComplete="off"
-                  placeholder="https://example.com/hosts"
-                  className={cn(inputStyle, "font-mono")}
-                />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="name"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Name (optional)</FormLabel>
-              <FormControl>
-                <Input
-                  {...field}
-                  autoComplete="off"
-                  placeholder={url ? deriveListName(url) : "Use name from URL"}
-                  className={inputStyle}
-                />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="kind"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Kind</FormLabel>
-              <FormControl>
-                <NativeSelect {...field} className={editorSelect}>
-                  <option value="block">Block</option>
-                  <option value="allow">Allow</option>
-                </NativeSelect>
-              </FormControl>
-            </FormItem>
-          )}
-        />
-      </Editor>
-    </Form>
+      />
+      <Controller
+        control={form.control}
+        name="name"
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid}>
+            <FieldLabel htmlFor={field.name}>Name (optional)</FieldLabel>
+
+            <Input
+              {...field}
+              {...controlProps(field.name, fieldState)}
+              autoComplete="off"
+              placeholder={url ? deriveListName(url) : "Use name from URL"}
+              className={inputStyle}
+            />
+
+            {fieldState.error && (
+              <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+            )}
+          </Field>
+        )}
+      />
+      <Controller
+        control={form.control}
+        name="kind"
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid}>
+            <FieldLabel htmlFor={field.name}>Kind</FieldLabel>
+
+            <NativeSelect
+              {...field}
+              {...controlProps(field.name, fieldState)}
+              className={editorSelect}
+            >
+              <option value="block">Block</option>
+              <option value="allow">Allow</option>
+            </NativeSelect>
+          </Field>
+        )}
+      />
+    </Editor>
   );
 }
 

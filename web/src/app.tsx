@@ -1,7 +1,10 @@
 import { lazy, Suspense, type ComponentType } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Button, Spinner, Toaster, TooltipProvider } from "@e412/rnui-react";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthLayout, primaryAction } from "./components/auth-layout";
 import { ErrorBoundary, PageLoadError } from "./components/error-boundary";
 import { authKeys, isUnauthorized, useMe, useSetupState } from "./hooks/use-auth";

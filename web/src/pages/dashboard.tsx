@@ -4,23 +4,19 @@ import { ArrowRight, ChevronRight, CircleAlert, Ellipsis, Radio, RefreshCw, X } 
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import type { UseQueryResult } from "@tanstack/react-query";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { VolumePlot } from "@/components/volume-plot";
+import { cn } from "@/lib/utils";
 import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-  BarChart,
-  cn,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Skeleton,
-  Popover,
-  PopoverTrigger,
-  PopoverContent,
-  Button,
-} from "@e412/rnui-react";
+} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+import { Button } from "@/components/ui/button";
 import type { Group, QueryEntry, StatsOverview, TimelineBucket, TopEntry } from "../api/types";
 import { CompactQuery, Decision } from "../components/query-row";
 import { PHONE, useMediaQuery } from "../hooks/use-media-query";
@@ -177,6 +173,8 @@ const CHART_TOKENS = {
   other: "--chart-5",
   gridline: "--border-muted",
   axis: "--muted-foreground",
+  tooltip: "--tooltip",
+  tooltipText: "--tooltip-foreground",
 } as const;
 
 const CHART_FALLBACKS: Record<Theme, Record<keyof typeof CHART_TOKENS, string>> = {
@@ -186,6 +184,8 @@ const CHART_FALLBACKS: Record<Theme, Record<keyof typeof CHART_TOKENS, string>> 
     other: "oklch(0.55 0.11 265)",
     gridline: "oklch(0.9507 0.0108 158.84)",
     axis: "oklch(0.511 0.0259 155.36)",
+    tooltip: "#07140c",
+    tooltipText: "#f7faf8",
   },
   dark: {
     blocked: "oklch(0.8014 0.1844 155.96)",
@@ -193,6 +193,8 @@ const CHART_FALLBACKS: Record<Theme, Record<keyof typeof CHART_TOKENS, string>> 
     other: "oklch(0.68 0.13 300)",
     gridline: "oklch(0.2138 0.006 156.68)",
     axis: "oklch(0.6441 0.0137 156.83)",
+    tooltip: "#111312",
+    tooltipText: "#e6e8e4",
   },
 };
 
@@ -217,6 +219,8 @@ function useChartColors(): ChartColors {
       other: readColorToken(CHART_TOKENS.other, fallback.other),
       gridline: readColorToken(CHART_TOKENS.gridline, fallback.gridline),
       axis: readColorToken(CHART_TOKENS.axis, fallback.axis),
+      tooltip: readColorToken(CHART_TOKENS.tooltip, fallback.tooltip),
+      tooltipText: readColorToken(CHART_TOKENS.tooltipText, fallback.tooltipText),
     };
   }, [theme]);
 }
@@ -312,7 +316,12 @@ function Swatch({ tone, label }: { tone: string; label: string }) {
 }
 
 // ECharts draws the caption style on a canvas and needs numeric pixel values.
-const axisCaption = { fontSize: 12, lineHeight: 16, fontFamily: "Space Grotesk, sans-serif" };
+const axisCaption = {
+  margin: 10,
+  fontSize: 12,
+  lineHeight: 16,
+  fontFamily: "Space Grotesk, sans-serif",
+};
 
 /** The plot itself, isolated and memoised. */
 const VolumeChart = memo(function VolumeChart({
@@ -328,8 +337,6 @@ const VolumeChart = memo(function VolumeChart({
   other: number[];
   colors: ChartColors;
 }) {
-  // Passed explicitly rather than left to BarChart's default series, which sets
-  // itemStyle.borderRadius to [4,4,0,0].
   const series = useMemo(
     () => [
       {
@@ -362,12 +369,13 @@ const VolumeChart = memo(function VolumeChart({
 
   const option = useMemo(
     () => ({
+      series,
       grid: { left: 0, right: 0, top: 8, bottom: 0, containLabel: true },
       xAxis: {
         type: "category" as const,
         data: categories,
         axisTick: { show: false },
-        axisLine: { lineStyle: { color: colors.gridline } },
+        axisLine: { show: false, lineStyle: { color: colors.gridline } },
         axisLabel: { ...axisCaption, color: colors.axis, hideOverlap: true },
         splitLine: { show: false },
       },
@@ -380,27 +388,25 @@ const VolumeChart = memo(function VolumeChart({
         // tone, so the bars are the only ink with any weight.
         splitLine: { lineStyle: { color: colors.gridline, type: "solid" as const } },
       },
-      tooltip: { trigger: "axis" as const },
+      tooltip: {
+        trigger: "axis" as const,
+        confine: true,
+        padding: [8, 12],
+        backgroundColor: colors.tooltip,
+        borderColor: colors.gridline,
+        borderRadius: 0,
+        textStyle: {
+          color: colors.tooltipText,
+          fontFamily: axisCaption.fontFamily,
+          fontSize: 14,
+          lineHeight: 20,
+        },
+      },
     }),
-    [categories, colors],
+    [categories, colors, series],
   );
 
-  return (
-    // The plot needs a real pixel height — ECharts measures its container —
-    // and PlotFrame is where that height is decided, so the chart fills it.
-    <div className="h-full">
-      <BarChart
-        // `categories` + `series` supersede it; BarChart's prop type still
-        // requires the field.
-        data={[]}
-        categories={categories}
-        stacked
-        height="100%"
-        series={series}
-        option={option}
-      />
-    </div>
-  );
+  return <VolumePlot option={option} />;
 });
 
 /** The box every state of this section renders into. */

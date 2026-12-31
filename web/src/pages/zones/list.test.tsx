@@ -5,7 +5,6 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import { useForm } from "react-hook-form";
-import { Form } from "@e412/rnui-react";
 import { server } from "../../test/msw-server";
 import { replicaHandlers } from "../../test/msw-handlers";
 import { renderWithProviders } from "../../test/render";
@@ -115,10 +114,10 @@ function TypeAwareFieldsHarness({
     if (fieldError) form.setError(fieldError.name, { message: fieldError.message });
   }, [fieldError, form]);
   return (
-    <Form {...form}>
+    <>
       <UpstreamField type={type} control={form.control} />
       <TSIGKeyField type={type} control={form.control} />
-    </Form>
+    </>
   );
 }
 

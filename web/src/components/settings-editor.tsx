@@ -1,16 +1,9 @@
 import { useId, useState, type ReactNode } from "react";
-import {
-  Button,
-  cn,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  Switch,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@e412/rnui-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Copy, Check, LockKeyhole } from "lucide-react";
 import { systemDialog } from "./system-ui";
 

@@ -1,5 +1,10 @@
 import type { ComponentProps } from "react";
-import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from "@e412/rnui-react";
+import {
+  InputOTP,
+  InputOTPGroup,
+  InputOTPSeparator,
+  InputOTPSlot,
+} from "@/components/ui/input-otp";
 
 export function AuthenticatorCode(
   props: Omit<ComponentProps<typeof InputOTP>, "maxLength" | "render">,

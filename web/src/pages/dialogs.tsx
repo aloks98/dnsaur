@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { z } from "zod";
 import {
@@ -11,8 +11,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  Button,
-  cn,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import {
   Dialog,
   DialogClose,
   DialogContent,
@@ -20,15 +22,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  Form,
-  FormControl,
-  FormDescription,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-  Input,
-} from "@e412/rnui-react";
+} from "@/components/ui/dialog";
+import { Field, FieldLabel, FieldError, FieldDescription } from "@/components/ui/field";
+import { controlProps } from "@/lib/field";
+import { Input } from "@/components/ui/input";
 
 /** The two dialogs every list-shaped screen needs, in one place. */
 
@@ -101,45 +98,49 @@ export function RenameDialog({
           <DialogTitle>{title}</DialogTitle>
           {description !== undefined && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
-        <Form {...form}>
-          <form
-            className={cn("flex flex-col gap-4", fullScreenOnPhone && "max-sm:flex-1")}
-            onSubmit={(e) => void form.handleSubmit((values) => onSubmit(values.name.trim()))(e)}
-            noValidate
+
+        <form
+          className={cn("flex flex-col gap-4", fullScreenOnPhone && "max-sm:flex-1")}
+          onSubmit={(e) => void form.handleSubmit((values) => onSubmit(values.name.trim()))(e)}
+          noValidate
+        >
+          <Controller
+            control={form.control}
+            name="name"
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid}>
+                <FieldLabel htmlFor={field.name}>{label}</FieldLabel>
+
+                <Input
+                  {...field}
+                  {...controlProps(field.name, fieldState, hint !== undefined)}
+                  placeholder={placeholder}
+                  autoComplete="off"
+                  className={
+                    fullScreenOnPhone
+                      ? "max-sm:h-12 max-sm:rounded-none max-sm:text-base"
+                      : undefined
+                  }
+                />
+
+                {hint !== undefined && (
+                  <FieldDescription id={field.name + "-hint"}>{hint}</FieldDescription>
+                )}
+                {fieldState.error && (
+                  <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+                )}
+              </Field>
+            )}
+          />
+          <DialogFooter
+            className={fullScreenOnPhone ? "max-sm:mt-auto max-sm:[&_button]:h-12" : undefined}
           >
-            <FormField
-              control={form.control}
-              name="name"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{label}</FormLabel>
-                  <FormControl>
-                    <Input
-                      {...field}
-                      placeholder={placeholder}
-                      autoComplete="off"
-                      className={
-                        fullScreenOnPhone
-                          ? "max-sm:h-12 max-sm:rounded-none max-sm:text-base"
-                          : undefined
-                      }
-                    />
-                  </FormControl>
-                  {hint !== undefined && <FormDescription>{hint}</FormDescription>}
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <DialogFooter
-              className={fullScreenOnPhone ? "max-sm:mt-auto max-sm:[&_button]:h-12" : undefined}
-            >
-              <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
-              <Button type="submit" disabled={isPending}>
-                {isPending ? pendingLabel : submitLabel}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
+            <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
+            <Button type="submit" disabled={isPending}>
+              {isPending ? pendingLabel : submitLabel}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

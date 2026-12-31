@@ -7,31 +7,40 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
-import { getCoreRowModel, useReactTable, type ColumnDef, type Table } from "@tanstack/react-table";
-import { toast } from "sonner";
 import {
-  Sheet,
-  SheetContent,
-  SheetTitle,
-  SheetTrigger,
-  Button,
-  cn,
-  DataGrid,
-  DataGridContainer,
-  DataGridScrollArea,
-  DataGridTableVirtual,
-  DateSelector,
-  formatDateValue,
-  NativeSelect,
-  NativeSelectOption,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  Skeleton,
-  type DateSelectorPeriodType,
-  type DateSelectorValue,
-} from "@e412/rnui-react";
+  flexRender,
+  getCoreRowModel,
+  useReactTable,
+  type RowData,
+  type ColumnDef,
+  type Table,
+} from "@tanstack/react-table";
+import { toast } from "sonner";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  Table as QueryLogTable,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  QueryTimeRange,
+  queryBounds,
+  emptyRange,
+  rangeSummary,
+  type QueryRange,
+} from "@/components/query-time-range";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   ArrowLeft,
   CircleAlert,
@@ -119,7 +128,7 @@ interface FilterState {
   decision: string;
   type: string;
   client: string;
-  /** Inclusive epoch-ms bounds, straight from the DateSelector — the shape
+  /** Inclusive epoch-ms bounds, from the time range — the shape
    * `GET /queries` wants, applied only when set (internal/store/search.go). */
   from?: number;
   to?: number;
@@ -154,88 +163,6 @@ function toSearchFilter(filters: FilterState, q: string): QuerySearchFilter {
 
 function isFiltered(filter: QuerySearchFilter): boolean {
   return Object.values(filter).some((value) => value !== undefined);
-}
-
-// --- the time range ----------------------------------------------------------
-
-/** Only day and month. */
-const RANGE_PERIODS: DateSelectorPeriodType[] = ["day", "month"];
-
-const THIS_YEAR = new Date().getFullYear();
-
-/** ISO, not the component's `MM/dd/yyyy` default. */
-const DAY_FORMAT = "yyyy-MM-dd";
-const DAY_HINT = "YYYY-MM-DD";
-
-/** Midnight local on `d`, and the last millisecond of that same day. */
-function dayBounds(d: Date): [number, number] {
-  const start = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  return [start, new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() - 1];
-}
-
-/** Midnight local on the 1st, and the last millisecond of that month. */
-function monthBounds(year: number, month: number): [number, number] {
-  return [new Date(year, month, 1).getTime(), new Date(year, month + 1, 1).getTime() - 1];
-}
-
-/**
- * The bounds of the single period a DateSelectorValue names — the day it points at,
- * or the month.
- */
-function periodBounds(value: DateSelectorValue): [number, number] | null {
-  if (value.period === "month") {
-    if (value.year === undefined || value.month === undefined) return null;
-    return monthBounds(value.year, value.month);
-  }
-  return value.startDate ? dayBounds(value.startDate) : null;
-}
-
-/** The bounds of the *end* of a `between` selection, which is a second day or
- * a second month rather than a second copy of the first. */
-function rangeEndBounds(value: DateSelectorValue): [number, number] | null {
-  if (value.period === "month") {
-    return value.rangeEnd ? monthBounds(value.rangeEnd.year, value.rangeEnd.value) : null;
-  }
-  return value.endDate ? dayBounds(value.endDate) : null;
-}
-
-/** The start of a `between` selection — the range anchor for months, the
- * start date for days. */
-function rangeStartBounds(value: DateSelectorValue): [number, number] | null {
-  if (value.period === "month") {
-    return value.rangeStart ? monthBounds(value.rangeStart.year, value.rangeStart.value) : null;
-  }
-  return value.startDate ? dayBounds(value.startDate) : null;
-}
-
-/**
- * Convert the selected dates to inclusive Unix millisecond bounds for GET /queries.
- */
-function toEpochRange(value: DateSelectorValue): {
-  from: number | undefined;
-  to: number | undefined;
-} {
-  const none = { from: undefined, to: undefined };
-  if (value.operator === "between") {
-    const start = rangeStartBounds(value);
-    const end = rangeEndBounds(value);
-    if (start === null) return none;
-    return { from: start[0], to: end?.[1] };
-  }
-  const bounds = periodBounds(value);
-  if (bounds === null) return none;
-  if (value.operator === "after") return { from: bounds[0], to: undefined };
-  if (value.operator === "before") return { from: undefined, to: bounds[1] };
-  return { from: bounds[0], to: bounds[1] };
-}
-
-/** What the trigger says once something is picked: the operator plus the
- * period, because "08/06/2026" alone doesn't say whether it means that day,
- * everything before it, or everything after. */
-function rangeSummary(value: DateSelectorValue | null): string {
-  if (value === null) return "";
-  const formatted = formatDateValue(value, undefined, DAY_FORMAT);
-  return formatted === "" ? "" : `${value.operator} ${formatted}`;
 }
 
 // --- filter bar --------------------------------------------------------------
@@ -299,14 +226,12 @@ const FilterBar = memo(function FilterBar({
   /** `qlog.privacy` is not `full`, so a stored `client_ip` is masked or
    * absent and can never equal a client's exact-IP matcher. */
   clientIpsMasked: boolean;
-  /** Bumped when the filters are cleared, so the DateSelector — which keeps
-   * its own selection internally — is remounted empty rather than left
-   * showing a range the page is no longer filtering on. */
+  /** Reset uncommitted input and the displayed calendar page on clear. */
   resetToken: number;
-  range: DateSelectorValue | null;
+  range: QueryRange;
   clear: () => void;
   onChange: (patch: Partial<FilterState>) => void;
-  onTimeRange: (value: DateSelectorValue) => void;
+  onTimeRange: (value: QueryRange) => void;
 }) {
   useRenderCount("filterBar");
 
@@ -366,21 +291,7 @@ const FilterBar = memo(function FilterBar({
     </>
   );
   const dates = (
-    <DateSelector
-      key={resetToken}
-      label={compact ? "" : "Time range"}
-      value={range ?? undefined}
-      periodTypes={RANGE_PERIODS}
-      defaultPeriodType="day"
-      defaultFilterType="is"
-      minYear={THIS_YEAR - 1}
-      maxYear={THIS_YEAR}
-      showTwoMonths={false}
-      dayDateFormat={DAY_FORMAT}
-      inputHint={DAY_HINT}
-      onChange={onTimeRange}
-      className="w-full lg:w-80"
-    />
+    <QueryTimeRange key={resetToken} range={range} compact={compact} onChange={onTimeRange} />
   );
   return (
     <div className="flex min-w-0 items-center px-4 pb-3 sm:min-h-16 sm:gap-3 sm:border-b sm:px-6 sm:py-3">
@@ -476,6 +387,13 @@ const FilterBar = memo(function FilterBar({
 });
 
 // --- table -------------------------------------------------------------------
+
+declare module "@tanstack/react-table" {
+  interface ColumnMeta<TData extends RowData, TValue> {
+    headerClassName?: string;
+    cellClassName?: string;
+  }
+}
 
 type RowStatus = "pending" | "blocked" | "allowed";
 
@@ -666,6 +584,7 @@ const PHONE_COLUMNS: ColumnDef<QueryEntry>[] = [
 ];
 
 function QueryTable({
+  viewport,
   entries,
   isLoading,
   emptyMessage,
@@ -674,6 +593,7 @@ function QueryTable({
   isFetchingMore,
   hasMore,
 }: {
+  viewport: RefObject<HTMLDivElement | null>;
   entries: QueryEntry[];
   isLoading: boolean;
   emptyMessage: ReactNode;
@@ -687,7 +607,7 @@ function QueryTable({
   const tablet = useMediaQuery("(max-width: 1023px)");
   const smallScreen = useMediaQuery("(max-width: 1279px)");
   const rail = meta.selectedKey !== null && !smallScreen;
-  // oxlint-disable-next-line react/incompatible-library -- the DataGrid's table prop is TanStack's own API; this project does not run the React Compiler
+  // oxlint-disable-next-line react/incompatible-library -- TanStack Table exposes a mutable table instance
   const table = useReactTable({
     data: entries,
     columns: phone ? PHONE_COLUMNS : tablet ? TABLET_COLUMNS : rail ? RAIL_COLUMNS : QUERY_COLUMNS,
@@ -696,57 +616,114 @@ function QueryTable({
     getCoreRowModel: getCoreRowModel(),
   });
 
+  const rows = table.getRowModel().rows;
+  const rowHeight = phone ? 68 : 39;
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => viewport.current,
+    estimateSize: () => rowHeight,
+    overscan: 12,
+  });
+  useEffect(() => {
+    virtualizer.measure();
+  }, [virtualizer, rowHeight]);
+
+  const visible = virtualizer.getVirtualItems();
+  const last = visible.at(-1);
+  const atEnd = last?.index === rows.length - 1;
+  useEffect(() => {
+    if (atEnd && hasMore && !isFetchingMore) onFetchMore?.();
+  }, [atEnd, hasMore, isFetchingMore, onFetchMore]);
+
+  // Spacer rows keep the native table layout and sticky header while mounting
+  // only the visible window of the live tail or paged results.
+  const columns = table.getVisibleLeafColumns();
+  function spacer(height: number) {
+    return (
+      height > 0 && (
+        <tr aria-hidden="true">
+          <TableCell className="p-0" colSpan={columns.length} style={{ height }} />
+        </tr>
+      )
+    );
+  }
+
   return (
-    <DataGrid
-      table={table}
-      recordCount={entries.length}
-      isLoading={isLoading}
-      emptyMessage={emptyMessage}
-      onRowClick={meta.onSelect}
-      fetchingMoreMessage="Loading more matches…"
-      allRowsLoadedMessage="All matching queries loaded"
-      tableLayout={{
-        dense: true,
-        width: "fixed",
-        rowBorder: true,
-        headerBorder: true,
-        headerBackground: false,
-        headerSticky: true,
-      }}
-      tableClassNames={{
-        headerRow: phone ? "hidden" : "h-9 text-xs font-medium text-muted-foreground",
-        headerSticky: phone ? "hidden" : "sticky top-0 z-10 bg-card",
-        bodyRow: "text-sm hover:bg-accent/60 has-data-selected:bg-card sm:h-[39px]",
-      }}
-    >
-      {/* `flex min-h-0 flex-1 flex-col` on the container, not just on the
-          panes above it: DataGridContainer is a plain block `div`
-          (`w-full overflow-hidden`), so a height chain that stops at its
-          parent leaves everything below it sized by content. */}
-      <DataGridContainer border={false} className="flex min-h-0 flex-1 flex-col">
-        {isLoading ? (
-          <div className="flex flex-col gap-2 px-4 py-3" aria-hidden="true">
-            {Array.from({ length: 12 }).map((_, i) => (
-              <Skeleton key={i} className="h-5 w-full" />
-            ))}
-          </div>
-        ) : (
-          // Virtualize the 500-row live tail so each SSE batch only rerenders
-          // visible rows.
-          <div className="flex min-h-0 flex-1">
-            <DataGridScrollArea className="h-full min-w-0 flex-1">
-              <DataGridTableVirtual
-                estimateSize={phone ? 68 : 39}
-                overscan={12}
-                onFetchMore={onFetchMore}
-                isFetchingMore={isFetchingMore}
-                hasMore={hasMore}
-              />
-            </DataGridScrollArea>
-          </div>
-        )}
-      </DataGridContainer>
-    </DataGrid>
+    <div data-slot="data-grid" className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      {isLoading ? (
+        <div className="flex flex-col gap-2 px-4 py-3" aria-hidden="true">
+          {Array.from({ length: 12 }).map((_, i) => (
+            <Skeleton key={i} className="h-5 w-full" />
+          ))}
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1">
+          <ScrollArea
+            viewportRef={viewport}
+            data-slot="data-grid-scroll-area"
+            className="h-full min-w-0 flex-1"
+          >
+            <QueryLogTable
+              aria-label="Queries"
+              className="table-fixed border-separate border-spacing-0"
+              containerClassName="overflow-x-visible"
+            >
+              <TableHeader className={phone ? "hidden" : "sticky top-0 z-10 bg-card"}>
+                {table.getHeaderGroups().map((group) => (
+                  <TableRow key={group.id} className="h-9 text-xs hover:bg-card">
+                    {group.headers.map((header) => (
+                      <TableHead
+                        key={header.id}
+                        style={{ width: (header.getSize() / table.getTotalSize()) * 100 + "%" }}
+                        className={cn(
+                          "h-8 border-b font-normal text-secondary-foreground/80",
+                          header.column.columnDef.meta?.headerClassName,
+                        )}
+                      >
+                        {flexRender(header.column.columnDef.header, header.getContext())}
+                      </TableHead>
+                    ))}
+                  </TableRow>
+                ))}
+              </TableHeader>
+              <TableBody>
+                {spacer(visible[0]?.start ?? 0)}
+                {visible.map((item) => {
+                  const row = rows[item.index];
+                  return (
+                    <TableRow
+                      key={row.id}
+                      className="cursor-pointer text-sm hover:bg-accent/60 has-data-selected:bg-card sm:h-[39px]"
+                      onClick={(event) => {
+                        if (!(event.target as Element).closest("button"))
+                          meta.onSelect(row.original);
+                      }}
+                    >
+                      {row.getVisibleCells().map((cell) => (
+                        <TableCell
+                          key={cell.id}
+                          className={cn("border-b", cell.column.columnDef.meta?.cellClassName)}
+                        >
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  );
+                })}
+                {last && spacer(virtualizer.getTotalSize() - last.end)}
+              </TableBody>
+            </QueryLogTable>
+            {!rows.length ? (
+              <div className="p-6 text-center text-muted-foreground">{emptyMessage}</div>
+            ) : onFetchMore && (isFetchingMore || hasMore === false) ? (
+              <output className="block py-3 text-center text-sm text-muted-foreground">
+                {isFetchingMore ? "Loading more matches…" : "All matching queries loaded"}
+              </output>
+            ) : null}
+          </ScrollArea>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -1113,7 +1090,7 @@ const Inspector = memo(function Inspector({
   );
 });
 
-// // --- footer ------------------------------------------------------------------
+// --- footer ------------------------------------------------------------------
 
 function Footer({
   rows,
@@ -1172,11 +1149,8 @@ export function QueryLog() {
   // not a navigation, and typing eight characters into the search box is not
   // eight entries in the back stack.
   const [params, setParams] = useSearchParams();
-  const [range, setRange] = useState<DateSelectorValue | null>(null);
-  const filters = useMemo(
-    () => filtersFromParams(params, range ? toEpochRange(range) : {}),
-    [params, range],
-  );
+  const [range, setRange] = useState<QueryRange>(emptyRange);
+  const filters = useMemo(() => filtersFromParams(params, queryBounds(range)), [params, range]);
   // Light debounce so the domain box doesn't fire a LIKE query per keystroke.
   // The other four are discrete selections, so they apply immediately.
   const [debouncedQ, setDebouncedQ] = useState(filters.q);
@@ -1319,10 +1293,8 @@ export function QueryLog() {
       },
       { replace: true },
     );
-    setRange(null);
+    setRange(emptyRange);
     setDebouncedQ("");
-    // The DateSelector keeps its own selection; remount it so the trigger
-    // stops claiming a range the page is no longer filtering on.
     setResetToken((n) => n + 1);
   }, [setParams]);
 
@@ -1372,10 +1344,9 @@ export function QueryLog() {
     });
   }, []);
 
-  const tableRef = useRef<HTMLDivElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
   const scrollToNewest = useCallback(() => {
-    const viewport = tableRef.current?.querySelector('[data-slot="scroll-area-viewport"]');
-    if (viewport) viewport.scrollTop = 0;
+    if (viewport.current) viewport.current.scrollTop = 0;
   }, []);
 
   let emptyMessage: ReactNode;
@@ -1420,7 +1391,7 @@ export function QueryLog() {
         clear={clearFilters}
       />
       <div className="flex min-h-0 flex-1">
-        <div ref={tableRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {/* The one surface this page never had: a background or next-page
               fetch that fails with rows still in hand used to render
               nothing at all, leaving a stale table that looked live. Every
@@ -1435,11 +1406,12 @@ export function QueryLog() {
             </Prose>
           )}
           <QueryTable
+            viewport={viewport}
             entries={entries}
             isLoading={isLoading}
             emptyMessage={emptyMessage}
             meta={gridMeta}
-            onFetchMore={filtered ? fetchMore : undefined}
+            onFetchMore={filtered && !paged.isFetchNextPageError ? fetchMore : undefined}
             isFetchingMore={paged.isFetchingNextPage}
             hasMore={filtered ? paged.hasNextPage : undefined}
           />

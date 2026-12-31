@@ -1,5 +1,5 @@
 import type { ComponentPropsWithoutRef, ElementType, ReactNode } from "react";
-import { cn } from "@e412/rnui-react";
+import { cn } from "@/lib/utils";
 
 /** Keep warning emphasis consistent across pages. */
 

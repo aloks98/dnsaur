@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
-import { Button, cn, DialogTitle, Input, NativeSelect, NativeSelectOption } from "@e412/rnui-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { toast } from "sonner";
 import { ApiError } from "../../api/client";
 import type { Zone } from "../../api/types";

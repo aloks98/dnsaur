@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { TriangleAlert } from "lucide-react";
-import { Alert, AlertDescription, AlertTitle, Button } from "@e412/rnui-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 
 export function StaleDataAlert({
   what,

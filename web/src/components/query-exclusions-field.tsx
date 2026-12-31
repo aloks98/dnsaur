@@ -1,5 +1,6 @@
 import { Plus, Trash2 } from "lucide-react";
-import { Button, Input } from "@e412/rnui-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { z } from "zod";
 
 const rulesSchema = z.array(

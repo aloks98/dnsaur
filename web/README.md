@@ -7,10 +7,13 @@ served by `internal/api` alongside the REST API.
 
 - [Vite](https://vite.dev) 8 + React 19 + TypeScript (strict)
 - [Tailwind CSS](https://tailwindcss.com) 4 via `@tailwindcss/vite`
-- [`@e412/rnui-react`](https://www.npmjs.com/package/@e412/rnui-react) +
-  [`@e412/rnui-themes`](https://www.npmjs.com/package/@e412/rnui-themes) for
-  components, themed by `src/styles/dnsaur-theme.css` (a custom indigo/cyan
-  token set, see that file for the full contract)
+- [shadcn/ui](https://ui.shadcn.com) with [Base UI](https://base-ui.com).
+  Components live in `src/components/ui`. Both themes use the shared color,
+  typography and spacing tokens in `src/styles/dnsaur-theme.css`. Run
+  `pnpm exec shadcn add <component>` from `web` to add components. Review
+  diffs when updating existing components to preserve DNSaur styling.
+- React Hook Form controllers with shadcn fields, TanStack Table and Virtual
+  for the Query Log, and ECharts for Dashboard traffic
 - [TanStack Query](https://tanstack.com/query) for server state, React
   Router for client routing
 - [oxlint](https://oxc.rs/docs/guide/usage/linter.html) + `oxfmt` for

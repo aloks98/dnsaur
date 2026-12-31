@@ -15,7 +15,7 @@ import { useTheme } from "../lib/theme";
 import type { QueryEntry, TimelineBucket } from "../api/types";
 import { Dashboard } from "./dashboard";
 
-// ECharts (which rnui's BarChart wraps) needs a real 2D canvas context, which jsdom
+// ECharts needs a real 2D canvas context, which jsdom
 // does not provide.
 interface MockSeries {
   name: string;
@@ -27,45 +27,36 @@ interface MockSeries {
 /** Counts how often the chart is actually handed a new option to paint. */
 const chartRenders = vi.hoisted(() => ({ count: 0 }));
 
-vi.mock("@e412/rnui-react", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@e412/rnui-react")>();
-  return {
-    ...actual,
-    BarChart: ({
-      categories,
+vi.mock("@/components/volume-plot", () => ({
+  VolumePlot: ({ option }: { option: { series: MockSeries[]; xAxis: { data: string[] } } }) => {
+    const {
       series,
-      stacked,
-      option,
-    }: {
-      categories?: string[];
-      series?: unknown;
-      stacked?: boolean;
-      option?: unknown;
-    }) => {
-      chartRenders.count += 1;
-      return (
-        <div
-          data-testid="timeline-chart"
-          data-stacked={String(stacked)}
-          data-buckets={String(categories?.length ?? 0)}
-          data-option={JSON.stringify(option)}
-        >
-          {(series as MockSeries[]).map((s) => (
-            <div
-              key={s.name}
-              data-series={s.name}
-              data-color={s.itemStyle?.color}
-              data-radius={String(s.itemStyle?.borderRadius)}
-              data-stack={s.stack}
-            >
-              {s.name}: {s.data.join(",")}
-            </div>
-          ))}
-        </div>
-      );
-    },
-  };
-});
+      xAxis: { data: categories },
+    } = option;
+    const stacked = series.every((item) => item.stack === "volume");
+    chartRenders.count += 1;
+    return (
+      <div
+        data-testid="timeline-chart"
+        data-stacked={String(stacked)}
+        data-buckets={String(categories?.length ?? 0)}
+        data-option={JSON.stringify(option)}
+      >
+        {series.map((s) => (
+          <div
+            key={s.name}
+            data-series={s.name}
+            data-color={s.itemStyle?.color}
+            data-radius={String(s.itemStyle?.borderRadius)}
+            data-stack={s.stack}
+          >
+            {s.name}: {s.data.join(",")}
+          </div>
+        ))}
+      </div>
+    );
+  },
+}));
 
 beforeEach(() => {
   chartRenders.count = 0;
@@ -99,7 +90,7 @@ function seriesNames(): (string | null)[] {
   return [...chart().querySelectorAll("[data-series]")].map((el) => el.getAttribute("data-series"));
 }
 
-/** The ECharts `option` the page merged into BarChart, as JSON. */
+/** The ECharts option passed to the volume plot, as JSON. */
 function chartOption<T>(): T {
   return JSON.parse(chart().getAttribute("data-option") ?? "{}") as T;
 }
@@ -179,7 +170,6 @@ test("the percentages include the blocked and cached query counts", async () => 
   expect(metric("Cached + stale")).toHaveTextContent("(400)");
 });
 
-// rnui's StatCard is built on Card, and Card brings a card's chrome.
 test("the strip groups each metric with its label", async () => {
   renderWithProviders(<Dashboard />);
   await screen.findByText("1,000");
@@ -276,8 +266,7 @@ test("the chart stacks three bands bottom-up, in square bars", async () => {
   );
   expect(stacks.size).toBe(1);
 
-  // BarChart's own default is itemStyle.borderRadius [4,4,0,0]; --radius is
-  // 0 app-wide and a rounded cap inside a stack notches the band above it.
+  // A rounded cap inside a stack would notch the band above it.
   for (const name of [SERVED, BLOCKED, OTHER]) {
     expect(seriesEl(name).getAttribute("data-radius")).toBe("0");
   }
@@ -525,7 +514,6 @@ test("the live queries header shows the active stream", async () => {
   await emitAll(await firstSource(), [entry({ id: 1, q_name: "one.example" })]);
 
   const header = screen.getByText("Live queries").closest("div")!;
-  // rnui's StatusIndicator, live, rather than a second hand-rolled dot.
   const dot = header.querySelector('[data-slot="status-indicator"]');
   expect(dot).not.toBeNull();
   expect(dot).toHaveAttribute("data-state", "active");

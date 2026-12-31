@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { X, Plus } from "lucide-react";
 import { settingsRow } from "./system-ui";
-import { Button, cn, Input, NativeSelect, NativeSelectOption } from "@e412/rnui-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import {
   buildUpstream,
   defaultPortFor,

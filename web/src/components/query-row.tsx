@@ -1,5 +1,5 @@
 import { CircleAlert } from "lucide-react";
-import { cn } from "@e412/rnui-react";
+import { cn } from "@/lib/utils";
 import type { QueryEntry } from "../api/types";
 import { clockTime, decisionTone } from "../lib/query-rows";
 

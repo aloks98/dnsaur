@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { cn } from "@e412/rnui-react";
+import { cn } from "@/lib/utils";
 import type { LucideIcon } from "lucide-react";
 import { PHONE, useMediaQuery } from "../hooks/use-media-query";
 import { findActiveGroup } from "../lib/nav";

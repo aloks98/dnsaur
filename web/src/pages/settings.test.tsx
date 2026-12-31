@@ -234,11 +234,11 @@ test("statistics retention shows its stored value and PUTs its own key", async (
   await waitFor(() => expect(requestBody).toEqual({ key: "stats.retention_days", value: "30" }));
 });
 
-// The FormItem wrapping one labelled field — the badge, label, control, description
+// The Field wrapping one labelled field — the badge, label, control, description
 // and message for that setting and nothing else.
 function fieldItem(label: string): HTMLElement {
-  const item = screen.getByText(label).closest('[data-slot="form-item"]');
-  if (!(item instanceof HTMLElement)) throw new Error(`no FormItem found for "${label}"`);
+  const item = screen.getByText(label).closest('[data-slot="field"]');
+  if (!(item instanceof HTMLElement)) throw new Error(`no Field found for "${label}"`);
   return item;
 }
 

@@ -1,5 +1,8 @@
 import { useState, type ReactNode } from "react";
-import { Button, cn, Input, Popover, PopoverContent, PopoverTrigger } from "@e412/rnui-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Ellipsis, Plus, Search, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { PageAction } from "../../components/phone-action";
 import { useSharedReadOnly } from "../../hooks/use-sync";
@@ -11,7 +14,7 @@ export const heading =
 export const selectStyle =
   "min-w-0 w-full h-11 sm:h-9 bg-white dark:bg-card [&>select]:h-full [&>select]:rounded-none [&>select]:border-input [&>select]:bg-transparent dark:[&>select]:bg-transparent [&>select]:truncate";
 export const toggleStyle =
-  "data-[size=default]:w-9 data-[size=default]:h-5 border-2 data-unchecked:bg-muted-foreground dark:data-unchecked:bg-muted-foreground after:-inset-x-1 after:-inset-y-3 [&>span[data-checked]]:translate-x-4";
+  "data-[size=default]:w-9 data-[size=default]:h-5 border-2 data-unchecked:bg-muted-foreground dark:data-unchecked:bg-muted-foreground after:-inset-x-1 after:-inset-y-3";
 
 export function AddButton({
   label,

@@ -8,12 +8,9 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogClose,
-  Kbd,
-} from "@e412/rnui-react";
+} from "@/components/ui/command";
+import { Dialog, DialogContent, DialogTitle, DialogClose } from "@/components/ui/dialog";
+import { Kbd } from "@/components/ui/kbd";
 import { isNavItemActive, navGroups } from "../lib/nav";
 import { useDHCPEnabled } from "../hooks/use-dhcp";
 

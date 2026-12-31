@@ -21,31 +21,19 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useForm, useWatch, type Control } from "react-hook-form";
+import { useForm, useWatch, type Control, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-  Badge,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  NativeSelect,
-  NativeSelectOption,
-  Button,
-  cn,
-  Form,
-  FormControl,
-  FormDescription,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-  Input,
-  Skeleton,
-} from "@e412/rnui-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Field, FieldLabel, FieldError, FieldDescription } from "@/components/ui/field";
+import { controlProps } from "@/lib/field";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "../api/client";
 import type { Settings } from "../api/types";
 import { useBackup, useSettings, useUpdateSetting } from "../hooks/use-settings";
@@ -761,66 +749,70 @@ function SettingRow({
   compact?: boolean;
 }) {
   return (
-    <FormField
+    <Controller
       control={control}
       name={rhfName(field.key)}
-      render={({ field: input }) => {
+      render={({ field: input, fieldState }) => {
         if (field.kind === "upstreams" || field.kind === "exclusions") {
           return (
-            <FormItem className="contents">
+            <Field data-invalid={fieldState.invalid} className="contents">
               {field.kind === "upstreams" ? (
                 <UpstreamsField value={input.value} onChange={input.onChange} />
               ) : (
                 <QueryExclusionsField value={input.value} onChange={input.onChange} />
               )}
-              <FormMessage />
-            </FormItem>
+              {fieldState.error && (
+                <FieldError id={input.name + "-error"} errors={[fieldState.error]} />
+              )}
+            </Field>
           );
         }
         const option =
           field.kind === "select" ? field.options.find((o) => o.value === input.value) : undefined;
         const description = "description" in field ? field.description : undefined;
         return (
-          <FormItem className={compact ? "min-w-0" : settingsRow}>
+          <Field data-invalid={fieldState.invalid} className={compact ? "min-w-0" : settingsRow}>
             <div className={compact ? "" : "lg:pt-2"}>
-              <FormLabel className={cn("text-base", !compact && "lg:font-bold")}>
+              <FieldLabel
+                htmlFor={input.name}
+                className={cn("text-base", !compact && "lg:font-bold")}
+              >
                 {compact
                   ? field.key === "qlog.retention_days"
                     ? "Query log"
                     : "Statistics"
                   : field.label}
-              </FormLabel>
+              </FieldLabel>
               {description && (
-                <FormDescription
+                <FieldDescription
+                  id={input.name + "-hint"}
                   className={cn("mt-1 text-sm", field.kind === "select" && "hidden lg:block")}
                 >
                   {description}
-                </FormDescription>
+                </FieldDescription>
               )}
             </div>
             <div className="grid min-w-0 gap-2">
               {field.kind === "select" ? (
-                <FormControl>
-                  <NativeSelect {...input}>
-                    {field.options.map((o) => (
-                      <NativeSelectOption key={o.value} value={o.value}>
-                        {o.label}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                </FormControl>
+                <NativeSelect {...input} {...controlProps(input.name, fieldState, !!description)}>
+                  {field.options.map((o) => (
+                    <NativeSelectOption key={o.value} value={o.value}>
+                      {o.label}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
               ) : (
                 <div className="relative">
-                  <FormControl>
-                    <Input
-                      {...input}
-                      aria-label={field.label}
-                      inputMode={field.kind === "int" ? "numeric" : undefined}
-                      placeholder={field.kind === "text" ? field.placeholder : undefined}
-                      autoComplete="off"
-                      className={cn("font-mono", compact && "pr-14")}
-                    />
-                  </FormControl>
+                  <Input
+                    {...input}
+                    {...controlProps(input.name, fieldState, !!description)}
+                    aria-label={field.label}
+                    inputMode={field.kind === "int" ? "numeric" : undefined}
+                    placeholder={field.kind === "text" ? field.placeholder : undefined}
+                    autoComplete="off"
+                    className={cn("font-mono", compact && "pr-14")}
+                  />
+
                   {compact && (
                     <span className="pointer-events-none absolute top-3 right-3 text-sm text-muted-foreground">
                       days
@@ -834,9 +826,11 @@ function SettingRow({
                   {field.key === "blocking.mode" && option.sample && " " + option.sample}
                 </p>
               )}
-              <FormMessage />
+              {fieldState.error && (
+                <FieldError id={input.name + "-error"} errors={[fieldState.error]} />
+              )}
             </div>
-          </FormItem>
+          </Field>
         );
       }}
     />
@@ -1157,7 +1151,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const dirty = (id: string) =>
     groups.find((g) => g.id === id)?.fields.some((f) => changedFields.includes(f));
   return (
-    <Form {...form}>
+    <>
       {showIndex && <SystemHeader />}
       {phone && active && (
         <div className="flex min-h-16 shrink-0 items-center gap-2 border-b px-2">
@@ -1366,7 +1360,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
         pendingLabel="Saving…"
         onConfirm={() => blocker.proceed?.()}
       />
-    </Form>
+    </>
   );
 }
 

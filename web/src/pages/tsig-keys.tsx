@@ -14,30 +14,19 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useForm, useWatch } from "react-hook-form";
+import { useForm, useWatch, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-  Button,
-  cn,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  FormLabel,
-  EmptyState,
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormMessage,
-  Input,
-  NativeSelect,
-  NativeSelectOption,
-  Skeleton,
-} from "@e412/rnui-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Empty, EmptyMedia, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { Field, FieldLabel, FieldError } from "@/components/ui/field";
+import { controlProps } from "@/lib/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "../api/client";
 import type { TSIGKey } from "../api/types";
 import {
@@ -179,177 +168,186 @@ function KeyEditor({
     }
   }
   return (
-    <Form {...form}>
-      <form
-        ref={editorRef}
-        className="flex min-h-0 flex-1 flex-col sm:bg-accent/50 sm:px-5 sm:py-5 lg:px-8"
-        onSubmit={form.handleSubmit(submit)}
-        noValidate
-      >
-        <div className="flex items-center justify-between max-sm:min-h-16 max-sm:border-b max-sm:px-4">
-          <h2 className="text-xl font-bold tracking-tight">{item ? "Edit" : "New"} TSIG key</h2>
-          <Button
-            variant="ghost"
-            type="button"
-            size="icon"
-            className="w-11 sm:hidden"
-            disabled={pending}
-            aria-label="Close"
-            onClick={() => onClose()}
-          >
-            <X />
-          </Button>
-        </div>
-        <div className="max-sm:min-h-0 max-sm:flex-1 max-sm:overflow-y-auto max-sm:px-4 max-sm:pb-6">
-          <fieldset
-            disabled={pending}
-            className="grid min-w-0 grid-cols-1 items-start gap-5 pt-5 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_2.2fr]"
-          >
-            <FormField
-              control={form.control}
-              name="name"
-              render={({ field, fieldState }) => (
-                <FormItem>
-                  <FormLabel>Key name</FormLabel>
-                  <FormControl>
+    <form
+      ref={editorRef}
+      className="flex min-h-0 flex-1 flex-col sm:bg-accent/50 sm:px-5 sm:py-5 lg:px-8"
+      onSubmit={form.handleSubmit(submit)}
+      noValidate
+    >
+      <div className="flex items-center justify-between max-sm:min-h-16 max-sm:border-b max-sm:px-4">
+        <h2 className="text-xl font-bold tracking-tight">{item ? "Edit" : "New"} TSIG key</h2>
+        <Button
+          variant="ghost"
+          type="button"
+          size="icon"
+          className="w-11 sm:hidden"
+          disabled={pending}
+          aria-label="Close"
+          onClick={() => onClose()}
+        >
+          <X />
+        </Button>
+      </div>
+      <div className="max-sm:min-h-0 max-sm:flex-1 max-sm:overflow-y-auto max-sm:px-4 max-sm:pb-6">
+        <fieldset
+          disabled={pending}
+          className="grid min-w-0 grid-cols-1 items-start gap-5 pt-5 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_2.2fr]"
+        >
+          <Controller
+            control={form.control}
+            name="name"
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid}>
+                <FieldLabel htmlFor={field.name}>Key name</FieldLabel>
+
+                <Input
+                  {...field}
+                  {...controlProps(field.name, fieldState)}
+                  disabled={locked}
+                  className="font-mono"
+                  spellCheck={false}
+                  autoComplete="off"
+                  placeholder="xfer.example.org"
+                />
+
+                {fieldState.error && (
+                  <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+                )}
+                {!fieldState.error && (
+                  <p className="text-sm wrap-anywhere text-muted-foreground">
+                    {locked
+                      ? usedBy === undefined
+                        ? "Usage unavailable. The name is locked."
+                        : "Used by " + usage(usedBy) + ". The name is locked."
+                      : canonical && canonical !== name
+                        ? "Saved as " + canonical
+                        : "Saved in lowercase with a trailing dot."}
+                  </p>
+                )}
+              </Field>
+            )}
+          />
+          <Controller
+            control={form.control}
+            name="algorithm"
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid}>
+                <FieldLabel htmlFor={field.name}>Algorithm</FieldLabel>
+
+                <NativeSelect
+                  {...field}
+                  {...controlProps(field.name, fieldState)}
+                  className="font-mono"
+                >
+                  {algorithmOptions(item?.algorithm).map((a) => (
+                    <NativeSelectOption value={a} key={a}>
+                      {algorithmLabel(a)}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </Field>
+            )}
+          />
+          <Controller
+            control={form.control}
+            name="secret"
+            render={({ field, fieldState }) => (
+              <Field
+                data-invalid={fieldState.invalid}
+                className="min-w-0 sm:col-span-full lg:col-span-1"
+              >
+                <FieldLabel htmlFor={field.name}>Secret</FieldLabel>
+                <div className="flex min-w-0 items-center gap-1">
+                  <div className="relative min-w-0 flex-1">
                     <Input
                       {...field}
-                      disabled={locked}
-                      className="font-mono"
+                      {...controlProps(field.name, fieldState)}
+                      type={visible ? "text" : "password"}
+                      autoComplete="new-password"
+                      className="pr-11 font-mono"
                       spellCheck={false}
-                      autoComplete="off"
-                      placeholder="xfer.example.org"
+                      placeholder="Base64 secret from the other server"
+                      onChange={(e) => {
+                        setGenerated(false);
+                        field.onChange(e);
+                      }}
                     />
-                  </FormControl>
-                  <FormMessage />
-                  {!fieldState.error && (
-                    <p className="text-sm wrap-anywhere text-muted-foreground">
-                      {locked
-                        ? usedBy === undefined
-                          ? "Usage unavailable. The name is locked."
-                          : "Used by " + usage(usedBy) + ". The name is locked."
-                        : canonical && canonical !== name
-                          ? "Saved as " + canonical
-                          : "Saved in lowercase with a trailing dot."}
-                    </p>
-                  )}
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="algorithm"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Algorithm</FormLabel>
-                  <FormControl>
-                    <NativeSelect {...field} className="font-mono">
-                      {algorithmOptions(item?.algorithm).map((a) => (
-                        <NativeSelectOption value={a} key={a}>
-                          {algorithmLabel(a)}
-                        </NativeSelectOption>
-                      ))}
-                    </NativeSelect>
-                  </FormControl>
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="secret"
-              render={({ field, fieldState }) => (
-                <FormItem className="min-w-0 sm:col-span-full lg:col-span-1">
-                  <FormLabel>Secret</FormLabel>
-                  <div className="flex min-w-0 items-center gap-1">
-                    <div className="relative min-w-0 flex-1">
-                      <FormControl>
-                        <Input
-                          {...field}
-                          type={visible ? "text" : "password"}
-                          autoComplete="new-password"
-                          className="pr-11 font-mono"
-                          spellCheck={false}
-                          placeholder="Base64 secret from the other server"
-                          onChange={(e) => {
-                            setGenerated(false);
-                            field.onChange(e);
-                          }}
-                        />
-                      </FormControl>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="absolute top-0 right-0 w-11"
-                        aria-label={visible ? "Hide secret" : "Show secret"}
-                        onClick={() => setVisible(!visible)}
-                      >
-                        {visible ? <EyeOff /> : <Eye />}
-                      </Button>
-                    </div>
+
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className="w-11"
-                      disabled={!field.value}
-                      aria-label="Copy secret"
-                      onClick={() => void copySecret(field.value)}
+                      className="absolute top-0 right-0 w-11"
+                      aria-label={visible ? "Hide secret" : "Show secret"}
+                      onClick={() => setVisible(!visible)}
                     >
-                      <Copy />
+                      {visible ? <EyeOff /> : <Eye />}
                     </Button>
                   </div>
-                  <FormMessage />
-                  {!fieldState.error && (
-                    <p className="text-sm text-muted-foreground">
-                      {generated
-                        ? "Generated automatically · 32 bytes"
-                        : item && field.value === item.secret
-                          ? "Existing secret"
-                          : "Use the secret from the other DNS server."}
-                    </p>
-                  )}
-                  <div className="flex flex-wrap gap-1 pt-1">
-                    <Button type="button" variant="outline" onClick={() => replaceSecret(true)}>
-                      <RotateCw />
-                      {generated ? "Regenerate" : "Generate"}
-                    </Button>
-                    <Button type="button" variant="ghost" onClick={() => replaceSecret(false)}>
-                      <Clipboard />
-                      {item ? "Replace secret" : "Paste existing secret"}
-                    </Button>
-                  </div>
-                </FormItem>
-              )}
-            />
-          </fieldset>
-          <p className="mt-6 text-sm text-muted-foreground sm:hidden">
-            {item
-              ? "Changing the secret also requires updating the peer."
-              : "Use the same name, algorithm and secret on the other DNS server."}
-          </p>
-        </div>
-        <div className="flex items-center gap-3 max-sm:border-t max-sm:bg-card max-sm:px-4 max-sm:py-3 sm:mt-3">
-          <p className="mr-auto hidden text-sm text-muted-foreground sm:block">
-            {item
-              ? "Changing the secret also requires updating the peer."
-              : "Use the same name, algorithm and secret on the other DNS server."}
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            className="min-w-24"
-            disabled={pending}
-            onClick={() => onClose()}
-          >
-            Cancel
-          </Button>
-          <Button type="submit" className="min-w-35 max-sm:grow" disabled={pending}>
-            {pending ? "Saving…" : item ? "Save changes" : "Create key"}
-          </Button>
-        </div>
-      </form>
-    </Form>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="w-11"
+                    disabled={!field.value}
+                    aria-label="Copy secret"
+                    onClick={() => void copySecret(field.value)}
+                  >
+                    <Copy />
+                  </Button>
+                </div>
+                {fieldState.error && (
+                  <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+                )}
+                {!fieldState.error && (
+                  <p className="text-sm text-muted-foreground">
+                    {generated
+                      ? "Generated automatically · 32 bytes"
+                      : item && field.value === item.secret
+                        ? "Existing secret"
+                        : "Use the secret from the other DNS server."}
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-1 pt-1">
+                  <Button type="button" variant="outline" onClick={() => replaceSecret(true)}>
+                    <RotateCw />
+                    {generated ? "Regenerate" : "Generate"}
+                  </Button>
+                  <Button type="button" variant="ghost" onClick={() => replaceSecret(false)}>
+                    <Clipboard />
+                    {item ? "Replace secret" : "Paste existing secret"}
+                  </Button>
+                </div>
+              </Field>
+            )}
+          />
+        </fieldset>
+        <p className="mt-6 text-sm text-muted-foreground sm:hidden">
+          {item
+            ? "Changing the secret also requires updating the peer."
+            : "Use the same name, algorithm and secret on the other DNS server."}
+        </p>
+      </div>
+      <div className="flex items-center gap-3 max-sm:border-t max-sm:bg-card max-sm:px-4 max-sm:py-3 sm:mt-3">
+        <p className="mr-auto hidden text-sm text-muted-foreground sm:block">
+          {item
+            ? "Changing the secret also requires updating the peer."
+            : "Use the same name, algorithm and secret on the other DNS server."}
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          className="min-w-24"
+          disabled={pending}
+          onClick={() => onClose()}
+        >
+          Cancel
+        </Button>
+        <Button type="submit" className="min-w-35 max-sm:grow" disabled={pending}>
+          {pending ? "Saving…" : item ? "Save changes" : "Create key"}
+        </Button>
+      </div>
+    </form>
   );
 }
 
@@ -523,7 +521,16 @@ export function TSIGKeys() {
                 <AlertDescription>Try refreshing the page.</AlertDescription>
               </Alert>
             ) : !keys.data.length ? (
-              !editing && <EmptyState icon={<KeyRound />} title="No TSIG keys yet." />
+              !editing && (
+                <Empty>
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <KeyRound />
+                    </EmptyMedia>
+                    <EmptyTitle>No TSIG keys yet.</EmptyTitle>
+                  </EmptyHeader>
+                </Empty>
+              )
             ) : (
               <>
                 {!phone && (

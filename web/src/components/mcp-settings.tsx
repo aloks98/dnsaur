@@ -1,12 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  NativeSelect,
-  NativeSelectOption,
-} from "@e412/rnui-react";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { CopyValue, SettingsEditor, SettingSwitch } from "./settings-editor";
 import { systemDialog } from "./system-ui";
 import { Link } from "react-router";

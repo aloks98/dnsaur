@@ -1,5 +1,7 @@
 import { type FormEventHandler, type ReactNode } from "react";
-import { Button, cn, Dialog, DialogContent, DialogTitle } from "@e412/rnui-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { X } from "lucide-react";
 import { PHONE, useMediaQuery } from "../../hooks/use-media-query";
 

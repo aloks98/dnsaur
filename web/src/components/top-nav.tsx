@@ -20,10 +20,9 @@ import {
 } from "lucide-react";
 import { useOutletContext, Link, NavLink, useLocation, useSearchParams } from "react-router";
 import { toast } from "sonner";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { cn } from "@/lib/utils";
 import {
-  Avatar,
-  AvatarFallback,
-  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -31,16 +30,10 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  Kbd,
-  KbdGroup,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  Sheet,
-  SheetContent,
-  SheetTrigger,
-  SheetTitle,
-} from "@e412/rnui-react";
+} from "@/components/ui/dropdown-menu";
+import { Kbd, KbdGroup } from "@/components/ui/kbd";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Sheet, SheetContent, SheetTrigger, SheetTitle } from "@/components/ui/sheet";
 import type { SseState } from "../api/sse";
 import { isAlreadyLoggedOut, useLogout, useMe, useMeInitials } from "../hooks/use-auth";
 import { useResolverStatus } from "../hooks/use-settings";

@@ -2,7 +2,7 @@ import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { render, type RenderResult } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import type { ReactElement } from "react";
-import { TooltipProvider } from "@e412/rnui-react";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { makeQueryClient } from "../lib/query-client";
 import { TOOLTIP_DELAY_MS } from "../lib/tooltip";
 

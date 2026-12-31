@@ -4,9 +4,7 @@ import { ErrorBoundary } from "../components/error-boundary";
 import { renderWithProviders } from "../test/render";
 import { Dashboard } from "./dashboard";
 
-// Deliberately does NOT mock BarChart (unlike dashboard.test.tsx, which stubs it out
-// for speed and to assert series/option without depending on chart-library
-// internals).
+// Exercise real ECharts initialization separately from the option tests.
 test("the real (unmocked) volume chart mounts without tripping the ErrorBoundary", async () => {
   const { container } = renderWithProviders(
     <ErrorBoundary>
@@ -14,9 +12,9 @@ test("the real (unmocked) volume chart mounts without tripping the ErrorBoundary
     </ErrorBoundary>,
   );
 
-  // Positive: the real chart actually mounted (rnui's EChart wrapper always
-  // renders a `data-slot="echart"` container div once it initializes).
-  await waitFor(() => expect(container.querySelector('[data-slot="echart"]')).toBeInTheDocument());
+  await waitFor(() =>
+    expect(container.querySelector('[data-slot="echart"] canvas')).toBeInTheDocument(),
+  );
   expect(screen.getByRole("figure", { name: /query volume over/i })).toBeInTheDocument();
 
   // Negative: the ErrorBoundary fallback never appeared anywhere on the page.

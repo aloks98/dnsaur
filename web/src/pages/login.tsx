@@ -6,7 +6,8 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { Button, buttonVariants, cn } from "@e412/rnui-react";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { ApiError } from "../api/client";
 import { PasskeyLogin, supportsPasskeys } from "../components/passkeys";
 import {

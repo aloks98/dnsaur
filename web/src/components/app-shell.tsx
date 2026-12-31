@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Spinner } from "@e412/rnui-react";
+import { Spinner } from "@/components/ui/spinner";
 import { Outlet, useLocation } from "react-router";
 import { useResolverStatus } from "../hooks/use-settings";
 import { statusFacts } from "../lib/serving";

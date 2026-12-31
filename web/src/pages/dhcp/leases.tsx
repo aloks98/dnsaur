@@ -1,14 +1,9 @@
 import { useState } from "react";
 import { Check, ChevronRight, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
-import {
-  Button,
-  cn,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-} from "@e412/rnui-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { ApiError } from "../../api/client";
 import type { DHCPLease } from "../../api/types";
 import {

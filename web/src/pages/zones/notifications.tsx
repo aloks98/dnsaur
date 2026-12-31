@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { ChevronRight, Plus } from "lucide-react";
-import { Button, cn, CopyButton } from "@e412/rnui-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { CopyButton } from "@/components/copy-button";
 import type { SyncReplica, Zone } from "../../api/types";
 import { PHONE, useMediaQuery } from "../../hooks/use-media-query";
 import type { useZoneNotifies, ZoneNotify } from "../../hooks/use-zones";

@@ -1,5 +1,5 @@
 import { Moon, Sun } from "lucide-react";
-import { DropdownMenuItem } from "@e412/rnui-react";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useTheme } from "../lib/theme";
 
 export function ThemeToggle() {

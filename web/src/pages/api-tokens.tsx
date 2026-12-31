@@ -11,30 +11,25 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useForm } from "react-hook-form";
+import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-  Button,
-  cn,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  EmptyState,
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-  Input,
-  NativeSelect,
-  NativeSelectOption,
-  Skeleton,
-} from "@e412/rnui-react";
+  Empty,
+  EmptyMedia,
+  EmptyHeader,
+  EmptyTitle,
+  EmptyDescription,
+} from "@/components/ui/empty";
+import { Field, FieldLabel, FieldError } from "@/components/ui/field";
+import { controlProps } from "@/lib/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "../api/client";
 import { API_TOKEN_SCOPES, type ApiToken } from "../api/types";
 import { useCreateToken, useRevokeToken, useTokens } from "../hooks/use-tokens";
@@ -210,78 +205,82 @@ function NewTokenDialog({ onClose }: { onClose: (id?: number) => void }) {
         ) : (
           <>
             <DialogTitle>New API token</DialogTitle>
-            <Form {...form}>
-              <form onSubmit={form.handleSubmit(submit)} noValidate>
-                <fieldset disabled={create.isPending} className="grid min-w-0 gap-5">
-                  <FormField
-                    control={form.control}
-                    name="name"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Token name</FormLabel>
-                        <FormControl>
-                          <Input {...field} placeholder="Home Assistant" autoComplete="off" />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="scope"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Scope</FormLabel>
-                        <FormControl>
-                          <NativeSelect {...field}>
-                            {API_TOKEN_SCOPES.map((scope) => (
-                              <NativeSelectOption key={scope} value={scope}>
-                                {scopes[scope]}
-                              </NativeSelectOption>
-                            ))}
-                          </NativeSelect>
-                        </FormControl>
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="expiresIn"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Expires</FormLabel>
-                        <FormControl>
-                          <NativeSelect {...field}>
-                            {EXPIRY_OPTIONS.map((o) => (
-                              <NativeSelectOption key={o.value} value={o.value}>
-                                {o.label}
-                              </NativeSelectOption>
-                            ))}
-                          </NativeSelect>
-                        </FormControl>
-                      </FormItem>
-                    )}
-                  />
-                  <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <Info size={17} className="shrink-0" />
-                    Copy the token when it appears. You’ll only see it once.
-                  </p>
-                  {create.error && (
-                    <p role="alert" className="text-sm text-destructive-foreground">
-                      {create.error instanceof ApiError
-                        ? create.error.message
-                        : "Couldn't create the token"}
-                    </p>
+
+            <form onSubmit={form.handleSubmit(submit)} noValidate>
+              <fieldset disabled={create.isPending} className="grid min-w-0 gap-5">
+                <Controller
+                  control={form.control}
+                  name="name"
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={fieldState.invalid}>
+                      <FieldLabel htmlFor={field.name}>Token name</FieldLabel>
+
+                      <Input
+                        {...field}
+                        {...controlProps(field.name, fieldState)}
+                        placeholder="Home Assistant"
+                        autoComplete="off"
+                      />
+
+                      {fieldState.error && (
+                        <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+                      )}
+                    </Field>
                   )}
-                  <div className={dialogActions}>
-                    <Button type="button" variant="outline" onClick={finish}>
-                      Cancel
-                    </Button>
-                    <Button type="submit">{create.isPending ? "Creating…" : "Create token"}</Button>
-                  </div>
-                </fieldset>
-              </form>
-            </Form>
+                />
+                <Controller
+                  control={form.control}
+                  name="scope"
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={fieldState.invalid}>
+                      <FieldLabel htmlFor={field.name}>Scope</FieldLabel>
+
+                      <NativeSelect {...field} {...controlProps(field.name, fieldState)}>
+                        {API_TOKEN_SCOPES.map((scope) => (
+                          <NativeSelectOption key={scope} value={scope}>
+                            {scopes[scope]}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                  )}
+                />
+                <Controller
+                  control={form.control}
+                  name="expiresIn"
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={fieldState.invalid}>
+                      <FieldLabel htmlFor={field.name}>Expires</FieldLabel>
+
+                      <NativeSelect {...field} {...controlProps(field.name, fieldState)}>
+                        {EXPIRY_OPTIONS.map((o) => (
+                          <NativeSelectOption key={o.value} value={o.value}>
+                            {o.label}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                  )}
+                />
+                <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Info size={17} className="shrink-0" />
+                  Copy the token when it appears. You’ll only see it once.
+                </p>
+                {create.error && (
+                  <p role="alert" className="text-sm text-destructive-foreground">
+                    {create.error instanceof ApiError
+                      ? create.error.message
+                      : "Couldn't create the token"}
+                  </p>
+                )}
+                <div className={dialogActions}>
+                  <Button type="button" variant="outline" onClick={finish}>
+                    Cancel
+                  </Button>
+                  <Button type="submit">{create.isPending ? "Creating…" : "Create token"}</Button>
+                </div>
+              </fieldset>
+            </form>
           </>
         )}
       </DialogContent>
@@ -352,11 +351,17 @@ export function ApiTokens() {
     );
   else if (!tokens.data.length)
     body = (
-      <EmptyState
-        icon={<KeyRound />}
-        title="No API tokens yet"
-        description="Create a token to let a script or tool call the dnsaur API on your behalf."
-      />
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <KeyRound />
+          </EmptyMedia>
+          <EmptyTitle>No API tokens yet</EmptyTitle>
+          <EmptyDescription>
+            Create a token to let a script or tool call the dnsaur API on your behalf.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
     );
   else
     body = (

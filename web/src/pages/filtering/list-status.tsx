@@ -1,4 +1,4 @@
-import { cn } from "@e412/rnui-react";
+import { cn } from "@/lib/utils";
 import { TriangleAlert } from "lucide-react";
 import type { List } from "../../api/types";
 import { relativeTime } from "../../lib/format";

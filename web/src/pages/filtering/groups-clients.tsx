@@ -1,16 +1,11 @@
 import { useMemo, useState } from "react";
-import {
-  Alert,
-  AlertTitle,
-  Button,
-  cn,
-  NativeSelect,
-  Popover,
-  PopoverTrigger,
-  PopoverContent,
-  Skeleton,
-  Switch,
-} from "@e412/rnui-react";
+import { Alert, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { ChevronRight, Info, Pencil, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError } from "../../api/client";

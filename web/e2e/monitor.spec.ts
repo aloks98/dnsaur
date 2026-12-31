@@ -1,22 +1,23 @@
 import { expect, test } from "@playwright/test";
 
+const query = {
+  id: 1,
+  at: Date.now(),
+  q_name: "ads.metrics.example",
+  q_type: "A",
+  decision: "blocked",
+  client_id: 0,
+  client_ip: "192.0.2.1",
+  list_id: 1,
+  matched: "metrics.example",
+  rule_id: 0,
+  duration_ms: 0,
+  upstream: "",
+  r_code: "NOERROR",
+};
+
 // Intercept Monitor's requests so these flows also run against a fresh installation.
 test.beforeEach(async ({ page }) => {
-  const query = {
-    id: 1,
-    at: Date.now(),
-    q_name: "ads.metrics.example",
-    q_type: "A",
-    decision: "blocked",
-    client_id: 0,
-    client_ip: "192.0.2.1",
-    list_id: 1,
-    matched: "metrics.example",
-    rule_id: 0,
-    duration_ms: 0,
-    upstream: "",
-    r_code: "NOERROR",
-  };
   const data: Record<string, unknown> = {
     "auth/me": { id: 1, username: "admin", role: "admin", totp_enabled: false },
     health: { status: "ok", version: "test" },
@@ -126,4 +127,40 @@ test("a global blocking pause stays visible and can be resumed outside the phone
   expect(await control.evaluate((el) => el.clientWidth)).toBe(pausedWidth);
   await page.getByRole("button", { name: "Search pages" }).click();
   await expect(page.getByPlaceholder("Search pages")).toBeFocused();
+});
+
+test("the Query Log windows long result sets and loads older pages on scroll", async ({ page }) => {
+  const queries = Array.from({ length: 499 }, (_, i) => ({
+    ...query,
+    id: i + 1,
+    at: query.at - i * 1000,
+    q_name: "query-" + i + ".example",
+  }));
+  await page.route("**/api/v1/queries?**", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const offset = Number(params.get("offset"));
+    return route.fulfill({ json: queries.slice(offset, offset + Number(params.get("limit"))) });
+  });
+
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/queries?decision=blocked");
+    const viewport = page.locator('[data-slot="data-grid"] [data-slot="scroll-area-viewport"]');
+    const first = viewport.getByRole("button", { name: /Why was query-0\./ });
+    await expect(first).toBeInViewport();
+    for (const count of [200, 300, 400, 499]) {
+      await viewport.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await expect(page.getByText(count + " results", { exact: true })).toBeVisible();
+    }
+    await viewport.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(viewport.getByRole("button", { name: /Why was query-498\./ })).toBeInViewport();
+    await expect(first).toHaveCount(0);
+    if (width >= 640) await expect(viewport.getByRole("columnheader").first()).toBeInViewport();
+    await page.getByRole("button", { name: "Back to top" }).click();
+    await expect(first).toBeInViewport();
+  }
 });

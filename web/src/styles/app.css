@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "@e412/rnui-themes";
 
 /* Self-host fonts so the dashboard works during DNS outages. */
 @import "@fontsource/space-grotesk/latin-400.css";
@@ -10,11 +9,25 @@
 @import "@fontsource/ibm-plex-mono/latin-500.css";
 @import "@fontsource/ibm-plex-mono/latin-600.css";
 
-@source "../../node_modules/@e412/rnui-react/dist";
 @import "./dnsaur-theme.css";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
-/* Extend the rnui theme with missing Tailwind utility tokens. */
+@custom-variant dark (&:is(.dark *));
+
+/* Map DNSaur tokens to Tailwind and shadcn utilities. */
 @theme inline {
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-invert: var(--invert);
+  --color-invert-foreground: var(--invert-foreground);
+  --color-focus: var(--focus);
+  --color-focus-foreground: var(--focus-foreground);
   --font-mono: var(--font-mono);
   --color-destructive-solid-foreground: var(--destructive-solid-foreground);
   --color-soft: var(--soft);
@@ -28,16 +41,50 @@
   --color-tooltip-foreground: var(--tooltip-foreground);
   --color-warn: var(--warning);
   --color-warning-solid-foreground: var(--warning-solid-foreground);
+  --font-heading: var(--font-sans);
+  --font-sans: var(--font-sans);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Keep rnui's single-line defaults on the same baseline as adjacent fields. */
-label.leading-none,
 [data-slot="alert-description"] p {
   line-height: var(--text-sm--line-height);
-}
-[data-slot="dialog-title"] {
-  @apply text-xl font-bold tracking-tight;
-  line-height: var(--text-xl--line-height);
 }
 
 /* Allow the top navigation to scroll on narrow screens. */
@@ -100,4 +147,21 @@ label.leading-none,
 }
 .system-dialog [data-slot="dialog-close"]:not(.absolute) {
   @apply min-h-11;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+}
+@media (width < 40rem) {
+  .page-search[data-slot="dialog-content"] {
+    animation: none;
+  }
 }

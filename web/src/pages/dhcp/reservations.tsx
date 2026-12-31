@@ -2,22 +2,16 @@ import { useState } from "react";
 
 import { ArrowLeft, Lock, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { useForm } from "react-hook-form";
+import { useForm, Controller, FormProvider } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import {
-  Button,
-  cn,
-  Form,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-  FormField,
-  Input,
-  NativeSelect,
-  NativeSelectOption,
-} from "@e412/rnui-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Field, FieldLabel, FieldError } from "@/components/ui/field";
+import { controlProps } from "@/lib/field";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { ApiError } from "../../api/client";
 import type { DHCPReservation, DHCPScope } from "../../api/types";
 import {
@@ -36,7 +30,7 @@ import { requiredText } from "../../lib/schemas";
 
 import { systemDialog } from "../../components/system-ui";
 import { PHONE, useMediaQuery } from "../../hooks/use-media-query";
-import { Field } from "./editor";
+
 import {
   address,
   columns,
@@ -122,7 +116,7 @@ function ReservationForm({
           "max-sm:h-dvh max-sm:max-h-dvh max-sm:w-screen max-sm:max-w-none max-sm:border-0 max-sm:p-0 sm:max-w-[552px] sm:px-7",
         )}
       >
-        <Form {...form}>
+        <FormProvider {...form}>
           <form
             data-slot="reservation-form"
             onSubmit={
@@ -171,18 +165,28 @@ function ReservationForm({
                   />
                 </div>
               ) : (
-                <FormField
+                <Controller
                   control={form.control}
                   name="scope_id"
-                  render={({ field }) => (
-                    <Field label="Scope">
-                      <NativeSelect {...field} aria-label="Scope">
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={fieldState.invalid} className="min-w-0 gap-1">
+                      <FieldLabel htmlFor={field.name} className="text-sm font-medium">
+                        Scope
+                      </FieldLabel>
+                      <NativeSelect
+                        {...field}
+                        {...controlProps(field.name, fieldState)}
+                        aria-label="Scope"
+                      >
                         {scopes.map((s) => (
                           <NativeSelectOption key={s.id} value={s.id}>
                             {s.name}
                           </NativeSelectOption>
                         ))}
                       </NativeSelect>
+                      {fieldState.error && (
+                        <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+                      )}
                     </Field>
                   )}
                 />
@@ -199,17 +203,24 @@ function ReservationForm({
                   const technical = key === "ip" || key === "mac";
                   return (
                     <div key={key} className={cn("min-w-0", !technical && "sm:col-span-2")}>
-                      <FormField
+                      <Controller
                         control={form.control}
                         name={key}
-                        render={({ field }) => (
-                          <Field label={label}>
+                        render={({ field, fieldState }) => (
+                          <Field data-invalid={fieldState.invalid} className="min-w-0 gap-1">
+                            <FieldLabel htmlFor={field.name} className="text-sm font-medium">
+                              {label}
+                            </FieldLabel>
                             <Input
                               {...field}
+                              {...controlProps(field.name, fieldState)}
                               autoComplete="off"
                               placeholder={placeholder}
                               className={cn(technical && "font-mono")}
                             />
+                            {fieldState.error && (
+                              <FieldError id={field.name + "-error"} errors={[fieldState.error]} />
+                            )}
                           </Field>
                         )}
                       />
@@ -250,7 +261,7 @@ function ReservationForm({
               )}
             </div>
           </form>
-        </Form>
+        </FormProvider>
       </DialogContent>
     </Dialog>
   );

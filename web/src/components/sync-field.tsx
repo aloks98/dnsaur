@@ -7,11 +7,11 @@ import {
   AccordionContent,
   AccordionItem,
   AccordionTrigger,
-  Button,
-  Input,
-  Label,
-  cn,
-} from "@e412/rnui-react";
+} from "@/components/ui/accordion";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 import {
   useFollow,
   useForgetReplica,
@@ -398,10 +398,7 @@ function Advanced({
   const shown = open || intervalError !== undefined || overrideError !== undefined;
 
   return (
-    // rnui's Accordion rather than a hand-rolled button and a boolean: it is
-    // in the package already, and it brings the header/trigger semantics, the
-    // chevron and the panel transition with it. Controlled, because the
-    // disclosure has to be able to open on something other than a press.
+    // Keep this controlled so validation can reveal the advanced fields.
     <Accordion
       className="border-t border-border-muted pt-2"
       value={shown ? [ADVANCED_ITEM] : []}

@@ -670,9 +670,7 @@ test("the client-matching popover states the order", async () => {
   expect(listed).toEqual(["1.exact IP", "2.CIDR, longest prefix first", "3.default"]);
 });
 
-/** rnui's DropdownMenu is base-ui Menu-driven; under jsdom userEvent's full
- * pointer sequence trips its outside-click detection and re-closes it. Same
- * fireEvent workaround as components/pause-control.test.tsx. */
+/** Use fireEvent here because jsdom triggers Base UI outside-click detection during a full pointer sequence. */
 function openPauseMenu(row: HTMLElement) {
   fireEvent.click(within(row).getByRole("button", { name: /open blocking controls/i }));
   const menu = document.querySelector('[data-slot="dropdown-menu-content"]');

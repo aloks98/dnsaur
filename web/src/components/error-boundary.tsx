@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import { Button } from "@e412/rnui-react";
+import { Button } from "@/components/ui/button";
 import { RefreshCw } from "lucide-react";
 
 // React caches a rejected lazy import. A fresh document loads the current

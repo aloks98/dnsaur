@@ -1,6 +1,7 @@
 import { useId, useState, type ComponentProps, type ReactNode, type Ref } from "react";
 import { ChevronDown, CircleAlert, Eye, EyeOff } from "lucide-react";
-import { cn, Input } from "@e412/rnui-react";
+import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
 import { DnsaurLogo } from "./dnsaur-logo";
 
 interface AuthLayoutProps {
