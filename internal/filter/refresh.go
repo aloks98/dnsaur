@@ -104,9 +104,7 @@ func reason(format string, args ...any) string {
 	if len(s) <= maxReasonLen {
 		return s
 	}
-	// Cut on a rune boundary, leaving room for the ellipsis, so the result
-	// is valid UTF-8 *and* within the byte budget — the ellipsis is three
-	// bytes, and a naive s[:maxReasonLen-1]+"…" overshoots by two.
+	// Reserve three bytes for the ellipsis and truncate only at a UTF-8 boundary.
 	cut := maxReasonLen - len("…")
 	for cut > 0 && !utf8.RuneStart(s[cut]) {
 		cut--
@@ -173,9 +171,7 @@ type fetchResult struct {
 	size    int64 // bytes of the copy in body, for the "fetched 4.5 MB but…" message
 }
 
-// open wraps os.Open with the file's size, which the parsed-but-empty
-// message needs: "no usable entries" is a very different report for a 4.5 MB
-// download than for a 0-byte one.
+// Include the file size to distinguish empty downloads from unparseable ones.
 func open(path string) (io.ReadCloser, int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -256,9 +252,7 @@ func (r *Refresher) fetchOnce(ctx context.Context, l store.List, conditional boo
 	case http.StatusNotModified:
 		// Not a failure: the server confirmed the cached copy is current.
 	default:
-		// resp.Status is "404 Not Found" — the status line's own reason
-		// phrase, which is what an admin recognises. reason() bounds it
-		// because the phrase comes from the remote server.
+		// Bound the reason phrase because it comes from the remote server.
 		return fallback(reason("%s", resp.Status))
 	}
 
@@ -404,9 +398,8 @@ func (r *Refresher) refreshList(ctx context.Context, l store.List) (CompiledList
 	set := c.Set
 	switch {
 	case fr.failure != "":
-		// The fetch failed but a copy parsed. MarkListFailed reads
-		// stale (entries still enforcing) or failed (none) from the
-		// count.
+		// MarkListFailed uses the cached entry count to distinguish stale from
+		// failed.
 		slog.Warn("list serving an older copy", "url", l.URL, "reason", fr.failure,
 			"from_cache", fr.cached, "entries", set.Len())
 		logListState(l.ID, r.fs.MarkListFailed(ctx, l.ID, at, int64(set.Len()), fr.failure))
@@ -473,15 +466,12 @@ func (r *Refresher) Run(ctx context.Context, every time.Duration) {
 	for {
 		select {
 		case <-ctx.Done():
-			// Nothing is scheduled any more, and a timestamp left behind
-			// would keep the dashboard counting down to a tick that will
-			// never fire.
+			// Clear the next refresh time when scheduling stops.
 			r.nextRefresh.Store(0)
 			return
 		case <-t.C:
-			// Before the download, not after: a ticker's next fire is one
-			// period after this one regardless of how long the round takes,
-			// and a refresh of a dozen lists can take minutes.
+			// The ticker measures from the start of the round, even when downloads
+			// take minutes.
 			r.nextRefresh.Store(r.now().Add(every).UnixMilli())
 			if err := r.RefreshAll(ctx); err != nil {
 				slog.Error("blocklist refresh failed", "err", err)

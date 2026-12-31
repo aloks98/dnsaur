@@ -24,11 +24,7 @@ import { DEFAULT_GROUP_ID } from "../lib/query-rows";
 /** The starter lists go to the group every unpinned device resolves in. */
 const STARTER_GROUP_ID = DEFAULT_GROUP_ID;
 
-/**
- * Every URL here is fetched on first run, so a dead one is the worst possible first
- * impression: the wizard reports success and the instance filters nothing. hagezi's
- * path is `wildcard/`, not `hosts/`.
- */
+/** Setup fetches these URLs immediately. HaGeZi publishes this list under wildcard/. */
 const STARTER_LISTS = [
   {
     key: "stevenblack",

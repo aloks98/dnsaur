@@ -46,25 +46,19 @@ function bareHost(hostname: string): string {
   return hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
 }
 
-/** Digits only, 1-65535 — the same rule addr.go's checkEncryptedPort and
- * parseEncryptedEntry apply by hand, independent of the URL parser. */
+/** Match the Go parser's port range even when the URL parser accepts the input. */
 function isValidPort(port: string): boolean {
   if (!/^\d+$/.test(port)) return false;
   const n = Number(port);
   return n >= 1 && n <= 65535;
 }
 
-/**
- * Validates the authority of a tls:// or https:// entry by hand, independent of the
- * URL parser: an unbracketed IPv6 literal first, then the port — literal digits, in
- * range 1-65535.
- */
+/** Reject unbracketed IPv6 and ports outside 1–65535 before URL parsing. */
 function checkEncryptedAuthority(raw: string): UpstreamError | null {
   let authority = rawAuthority(raw);
   const at = authority.lastIndexOf("@");
   if (at >= 0) authority = authority.slice(at + 1); // drop userinfo; bad_url handles it later
-  // Two or more colons with no bracket in front of them: an IPv6 literal
-  // written bare. One colon is host:port, which is the ordinary case.
+  // A single colon may separate the host and port.
   if ((authority.match(/:/g)?.length ?? 0) >= 2 && !authority.startsWith("[")) {
     return fail(
       raw,
@@ -78,11 +72,6 @@ function checkEncryptedAuthority(raw: string): UpstreamError | null {
   return null;
 }
 
-/**
- * The authority component of a `scheme://...` entry, before path, query or
- * fragment — what `checkEncryptedPort` extracts to find the port and
- * `hasUserinfo` extracts to find a bare "@".
- */
 function rawAuthority(raw: string): string {
   let authority = raw.slice(raw.indexOf("://") + 3);
   const cut = authority.search(/[/?#]/);
@@ -112,9 +101,7 @@ function isIPLiteral(host: string): boolean {
   if (!host.includes(":")) return false;
   try {
     const probe = new URL(`http://[${host}]`);
-    // A malformed bracketed host falls back to some other hostname reading
-    // in a WHATWG parser rather than throwing, so confirm the brackets
-    // round-tripped instead of trusting that construction alone succeeded.
+    // Check that the parsed hostname preserves the original brackets.
     return probe.hostname === `[${host}]`;
   } catch {
     return false;
@@ -139,9 +126,7 @@ function parsePlainEntry(raw: string, hostPort: string): ParseResult {
     };
   }
   let addr = hostPort;
-  // Mirror net.SplitHostPort's success test: a bracketed IPv6 literal with a
-  // port, or a bare host:port, already splits; anything else gets the
-  // default port appended (bracketing first if it is a bare IPv6 literal).
+  // Apply the default port only when the input fails Go's host and port split rules.
   const alreadyHasPort = (() => {
     if (addr.startsWith("[")) {
       const end = addr.indexOf("]");
@@ -163,15 +148,7 @@ function parsePlainEntry(raw: string, hostPort: string): ParseResult {
   };
 }
 
-/**
- * Handles tls:// and https://, which share every rule that makes an
- * encrypted upstream different: the host must be an address, and the
- * certificate name must be stated. Mirrors addr.go's parseEncryptedEntry.
- */
-/**
- * The fragment of `u`, percent-decoded — or `null` when the fragment holds a
- * malformed escape such as `%zz`.
- */
+/** Return null for malformed percent escapes. */
 function decodeFragment(u: URL): string | null {
   if (u.hash === "") return "";
   try {
@@ -188,8 +165,7 @@ function parseEncryptedEntry(
   defaultPort: string,
   defaultPath: string,
 ): ParseResult {
-  // Normalized to bracket-free here (see bareHost); the canonical form
-  // puts the brackets back via joinHostPort.
+  // joinHostPort restores IPv6 brackets when formatting the address.
   const host = bareHost(u.hostname);
   const port = u.port;
   if (host === "") {
@@ -212,8 +188,6 @@ function parseEncryptedEntry(
   } else if (!isValidPort(effectivePort)) {
     return { ok: false, error: fail(raw, "bad_addr", `"${effectivePort}" is not a port number`) };
   }
-  // u.hash includes the leading "#". decodeFragment does the percent-decode
-  // and reports a malformed escape as null rather than throwing.
   const verifyName = decodeFragment(u);
   if (verifyName === null) {
     return { ok: false, error: fail(raw, "bad_url", "not a valid URL: malformed percent-escape") };
@@ -242,17 +216,13 @@ function parseEncryptedEntry(
 }
 
 function parseEntry(raw: string): ParseResult {
-  // A bare entry (no "://") takes the plain path: new URL("1.1.1.1:53")
-  // reads "1.1.1.1" as the protocol, exactly as Go's url.Parse does, so the
-  // URL constructor must not see this input at all.
+  // Keep bare addresses out of the URL parser so their colons cannot be mistaken for scheme
+  // separators.
   if (!raw.includes("://")) {
     return parsePlainEntry(raw, raw);
   }
 
-  // The port has to be validated before the URL constructor ever sees the
-  // entry — see the module comment on why this module never lets the URL
-  // parser decide a code the fixture pins. Only tls:// and https:// get
-  // this check; see parsePlainEntry for the bare/udp:// path.
+  // Check the port before URL parsing to preserve the server's validation error codes.
   const schemeToken = raw.slice(0, raw.indexOf("://")).toLowerCase();
   if (schemeToken === "tls" || schemeToken === "https") {
     const authorityErr = checkEncryptedAuthority(raw);

@@ -13,11 +13,7 @@ export const settingsKeys = {
   serveSettleUntil: ["serve-settle-until"] as const,
 };
 
-/** GET /sync/status' key, declared here rather than in use-sync.ts beside
- * the hooks that read it: useUpdateSetting below has to invalidate it, and
- * use-sync.ts already needs `settingsKeys` and `useResolverStatus` from
- * here — so keeping it there made the two modules import each other. The
- * dependency runs one way, use-sync → use-settings. */
+/** Keep syncKeys here to avoid a circular import with use-sync. */
 export const syncKeys = {
   status: ["sync", "status"] as const,
 };
@@ -63,9 +59,8 @@ export function useUpdateSetting() {
     mutationFn: (v: { key: string; value: string }) => api.put<void>("/settings", v),
     onSuccess: (_data, variables) => {
       void qc.invalidateQueries({ queryKey: settingsKeys.all });
-      // A saved `serve.*` key opens the settle window before the refetch
-      // below, so the refetch that lands first already knows to keep
-      // asking — the reconcile it is racing has not necessarily run yet.
+      // Start polling before refetching because listener reconciliation can finish after
+      // the first response.
       if (variables.key.startsWith("serve.")) {
         qc.setQueryData(settingsKeys.serveSettleUntil, Date.now() + SERVE_SETTLE_MS);
       }

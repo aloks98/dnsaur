@@ -99,11 +99,7 @@ function MatchOrderPopover() {
   );
 }
 
-/**
- * The pattern's rules depend on the chosen match type, so the check lives at
- * the object level (with an explicit `path`) where the refinement can see both
- * fields at once.
- */
+/** Validate the pattern and match type together, but attach errors to the pattern field. */
 const addRuleSchema = z
   .object({
     action: z.enum(["block", "allow"]),
@@ -159,9 +155,7 @@ function AddRuleRow({
         onSuccess: () => {
           toast.success("Rule added");
           if (phone) return onClose();
-          // Stays open, cleared: adding one rule is usually adding several,
-          // and the action/regex choice is normally the same for each — so
-          // only the pattern resets.
+          // Keep the action and match type for batch entry.
           form.reset({ ...form.getValues(), pattern: "" });
           form.setFocus("pattern");
         },
@@ -330,8 +324,6 @@ export function RulesTab() {
     body = (
       <div className="flex flex-col items-center gap-3 p-10 text-center">
         <p className="font-heading text-base font-semibold">No rules in {groupName}</p>
-        {/* The one thing empty does not mean here: that the group filters
-            nothing. */}
         <p className="text-sm text-muted-foreground">Lists still apply.</p>
       </div>
     );

@@ -25,29 +25,21 @@ type Transport = "plain" | "tls" | "https";
 type PresetName = "cloudflare" | "quad9" | "google" | "custom";
 
 interface Row {
-  /** React key. Rows hold focused text inputs, so identity has to survive a
-   * removal: keyed by array index, removing row *i* makes React reuse that
-   * DOM node for what was row *i+1*, and the caret jumps to a different
-   * row's value mid-edit. Never rendered, never emitted — `emit` builds the
-   * wire string from address/serverName/path alone. */
+  /** A stable row ID preserves input focus when an earlier resolver is removed. */
   id: string;
   address: string;
   serverName: string;
   path: string;
 }
 
-// A counter rather than crypto.randomUUID(): ids only have to be unique
-// within one mounted editor, and a counter is available everywhere and
-// deterministic in tests.
+// Row IDs only need to be unique within this editor.
 let rowSeq = 0;
 function rowID(): string {
   rowSeq += 1;
   return `row-${rowSeq}`;
 }
 
-// Mirrors upstreams.ts's DEFAULT_DOH_PATH, which is not exported: this file
-// only needs it to placeholder an empty Path cell and to recognise "the
-// default path" when deciding whether a row matches a preset.
+// Keep preset detection in sync with the parser's default DoH path.
 const DEFAULT_DOH_PATH = "/dns-query";
 
 function blankRow(): Row {
@@ -172,9 +164,7 @@ function deriveState(value: string): { transport: Transport; rows: Row[] } {
   };
 }
 
-/** Which segmented button, if any, the current rows exactly match — derived
- * rather than stored, so editing a filled-in preset by hand correctly falls
- * back to "custom" instead of leaving a stale preset highlighted. */
+/** Derive the preset from the rows so manual changes switch to Custom. */
 function activePreset(transport: Transport, rows: Row[]): PresetName {
   if (transport === "plain") return "custom";
   const presets = presetsFor(transport);
@@ -206,10 +196,7 @@ export function UpstreamsField({
   const [note, setNote] = useState<string | null>(null);
   const [rowError, setRowError] = useState<RowError | null>(null);
   const [presetOverride, setPresetOverride] = useState<"custom" | null>(null);
-  // The string we last handed to onChange — how the resync effect below
-  // tells "the value prop changed because we changed it" (nothing to do)
-  // apart from "it changed out from under us" (a form reset/discard, or a
-  // save that moved the baseline), which does need a resync.
+  // Track our last emission so only external resets and saves resynchronise the editor.
   const lastEmitted = useRef(value);
 
   useEffect(() => {
@@ -223,11 +210,6 @@ export function UpstreamsField({
     setPresetOverride(null);
   }, [value]);
 
-  /**
-   * Builds the wire string from `nextRows` under `nextTransport`, hands it to
-   * `onChange`, and — if `parseUpstreams` would reject it — also records which row
-   * said why.
-   */
   function emit(nextTransport: Transport, nextRows: Row[]) {
     const scheme = schemeFor(nextTransport);
     const built = nextRows

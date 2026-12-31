@@ -350,8 +350,7 @@ func TestStubFetchResolvesAnOutOfZoneNameserver(t *testing.T) {
 
 // A master that refuses anything not correctly signed.
 func TestStubFetchSignsWithTSIGWhenTheZoneNamesAKey(t *testing.T) {
-	// The store is built first so the master can verify against the same key
-	// the fetch signs with — one key, two ends, as a real pair is configured.
+	// Use the same key on both sides of the fetch.
 	f := newTransferFixture(t, "127.0.0.1:0", 0, asZoneType("stub"))
 	keyID := storeTSIGKey(t, f.st, "stub-key."+transferApex)
 	master := startStubMaster(t, transferApex, stubMasterConfig{

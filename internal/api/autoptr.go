@@ -25,9 +25,8 @@ func (s *Server) syncPTR(ctx context.Context, old, new *store.ZoneRecord, zoneNa
 		return
 	}
 
-	// The forward write already committed, so the reverse half must not be
-	// abandoned because the client hung up mid-request — same reasoning as
-	// reloadZones (zones_handlers.go).
+	// Finish the reverse update even if the client disconnects after the forward
+	// write commits.
 	ctx = context.WithoutCancel(ctx)
 
 	zs, err := s.deps.Store.Zones().Zones(ctx)
@@ -37,10 +36,8 @@ func (s *Server) syncPTR(ctx context.Context, old, new *store.ZoneRecord, zoneNa
 	}
 	names, byName := ptrZoneCandidates(zs)
 
-	// Retire the old address before claiming the new one. An update that
-	// leaves the address unchanged would otherwise meet its own PTR on the
-	// way in and decline to touch it under the first-wins rule, so a renamed
-	// or retyped record would keep pointing the reverse at its old name.
+	// Remove the old PTR first so a rename at the same address won't conflict with
+	// itself.
 	if oldOK {
 		s.removePTR(ctx, names, byName, oldAddr, recordFQDN(zoneName, old.Name))
 	}
@@ -76,7 +73,7 @@ func (s *Server) retireZonePTRs(ctx context.Context, recs []store.ZoneRecord, zo
 		return
 	}
 
-	// Same reasoning as syncPTR: the delete already committed.
+	// The delete already committed, so finish PTR cleanup after disconnect.
 	ctx = context.WithoutCancel(ctx)
 	zs, err := s.deps.Store.Zones().Zones(ctx)
 	if err != nil {
@@ -114,7 +111,7 @@ func (s *Server) restoreZonePTRs(ctx context.Context, recs []store.ZoneRecord, z
 		return
 	}
 
-	// Same reasoning as syncPTR: the zone write already committed.
+	// The zone write already committed, so finish PTR updates after disconnect.
 	ctx = context.WithoutCancel(ctx)
 	zs, err := s.deps.Store.Zones().Zones(ctx)
 	if err != nil {
@@ -127,9 +124,7 @@ func (s *Server) restoreZonePTRs(ctx context.Context, recs []store.ZoneRecord, z
 	}
 }
 
-// ownsPTRs reports whether a zone in this state is one auto-PTR maintains
-// reverse entries for — the same test ptrZoneCandidates applies, asked about
-// one zone rather than used to filter a list.
+// ownsPTRs uses the same eligibility rules as ptrZoneCandidates.
 func ownsPTRs(z store.Zone) bool {
 	return z.Enabled && z.Type == zoneTypePrimary
 }
@@ -157,19 +152,13 @@ func (s *Server) syncZonePTRsAfterPatch(ctx context.Context, before, after store
 	}
 }
 
-// recordAddr returns the address rec points at. ok is false when rec is
-// absent or is not an address record: A and AAAA are the only types whose
-// rdata is an address, and every other type has no reverse name to derive.
+// recordAddr extracts the address from an A or AAAA record.
 func recordAddr(rec *store.ZoneRecord) (netip.Addr, bool) {
 	if rec == nil || (rec.Type != "A" && rec.Type != "AAAA") {
 		return netip.Addr{}, false
 	}
 	addr, err := netip.ParseAddr(strings.TrimSpace(rec.RData))
 	if err != nil {
-		// buildZoneRecord parses every write with dns.NewRR before it lands,
-		// so an A/AAAA row whose rdata isn't an address should not exist;
-		// declining to guess at one is better than writing a PTR for an
-		// address nobody asked for.
 		slog.Warn("auto-ptr: address record has unparseable rdata", "rdata", rec.RData, "err", err)
 		return netip.Addr{}, false
 	}

@@ -250,10 +250,8 @@ func (c *Cache) Middleware() dnssrv.Middleware {
 			resp, _ := v.(*dnssrv.Response)
 			failed := err != nil || resp == nil || resp.Msg == nil || resp.Msg.Rcode == dns.RcodeServerFailure
 			if failed {
-				// get() is called again here (rather than reusing the earlier
-				// fresh-check result) because the fresh-check above and the
-				// singleflight call below it may race with a concurrent
-				// put()/eviction.
+				// Recheck after singleflight because another goroutine may have
+				// updated or evicted the entry.
 				if _, stale := c.get(k); stale != nil {
 					m := withTTLs(stale.msg, func(uint32) uint32 { return 30 })
 					m.Id = req.Msg.Id

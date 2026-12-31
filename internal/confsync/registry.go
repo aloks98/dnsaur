@@ -156,14 +156,11 @@ func (g *Registry) NewPairingCode(ctx context.Context) (string, int64, error) {
 	return code, expiresAt, nil
 }
 
-// Pair spends a correct code on one replica: it records instanceID at
-// dnsAddr, replacing any earlier entry for that id, and returns that
-// replica's secret — the only moment the plain secret exists on the main.
-// Anything else is ErrPairingRefused.
+// Pair consumes a valid code, replaces any prior registration for instanceID and
+// returns the plaintext secret once.
 func (g *Registry) Pair(ctx context.Context, code, instanceID, dnsAddr string) (string, error) {
-	// Refused before the code is looked at, let alone spent: an entry keyed
-	// on nothing would make Authenticate answer ("", true), and a caller
-	// reading the bool alone would take a stranger for a replica.
+	// Reject empty IDs before consuming the code so an empty identity can never
+	// authenticate.
 	if instanceID == "" {
 		return "", ErrPairingRefused
 	}
@@ -189,9 +186,7 @@ func (g *Registry) Pair(ctx context.Context, code, instanceID, dnsAddr string) (
 	if err != nil {
 		return "", err
 	}
-	// Read before the code is spent: a row this build cannot parse takes no
-	// entry, and spending the code on it would cost the operator a code for
-	// a pairing that was never going to land.
+	// Read the registry first so a corrupt row cannot waste a valid pairing code.
 	all, err := g.load(ctx)
 	if err != nil {
 		return "", err
@@ -294,9 +289,8 @@ func (g *Registry) load(ctx context.Context) (map[string]replicaRecord, error) {
 		return all, nil
 	}
 	if err := json.Unmarshal([]byte(raw), &all); err != nil {
-		// Not repaired by overwriting it: an operator who can see the row
-		// can clear it, and silently dropping registrations would silently
-		// drop the implicit AXFR allow that depends on them.
+		// Overwriting an unreadable registry would silently revoke replicas' AXFR
+		// access.
 		return nil, fmt.Errorf("%s is not the JSON this build wrote: %w", replicasSetting, err)
 	}
 	return all, nil

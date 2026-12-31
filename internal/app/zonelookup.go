@@ -45,9 +45,8 @@ func (l zoneLookup) LookupNetIP(ctx context.Context, network, host string) ([]ne
 		return nil, net.UnknownNetworkError(network)
 	}
 	h := l.tail()
-	// Concurrently, as the standard resolver does: run serially, a name whose
-	// upstreams are silent costs two full forwarder timeouts, and NOTIFY's
-	// whole budget is ten seconds.
+	// Resolve both families concurrently so two timeouts cannot exhaust the NOTIFY
+	// budget.
 	found := make([][]netip.Addr, len(qtypes))
 	errs := make([]error, len(qtypes))
 	var wg sync.WaitGroup

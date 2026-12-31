@@ -84,9 +84,8 @@ function ReservationForm({
     const onError = (err: unknown) =>
       toast.error(err instanceof ApiError ? err.message : "Couldn't save the reservation");
     const body = {
-      // Canonical lowercase colon form, which is how the server stores it:
-      // sending "AA-BB-CC-DD-EE-FF" would be accepted and come back spelled
-      // differently, so the row would appear to change under the operator.
+      // Canonicalise MACs before saving so the displayed address matches the server
+      // response.
       mac: canonicalMAC(values.mac),
       ip: values.ip.trim(),
       hostname: values.hostname.trim(),

@@ -183,8 +183,7 @@ func newTSIGSOAServer(t *testing.T, apex string, serial uint32, keys dnssrv.TSIG
 	return s
 }
 
-// The store is built first so the primary can verify against the same key the probe
-// signs with -- one key, two ends, as a real pair is configured.
+// Use the same key on both sides of the probe.
 func TestProbeSerialSignsWithTSIGWhenTheZoneNamesAKey(t *testing.T) {
 	st := openTestStore(t)
 	keyID := storeTSIGKey(t, st, "probe-key."+notifyApex)

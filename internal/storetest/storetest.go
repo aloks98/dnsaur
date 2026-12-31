@@ -18,9 +18,8 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-// Start uses DNSAUR_TEST_POSTGRES_DSN or starts a disposable PostgreSQL server. An
-// empty DSN signals a skip unless PostgreSQL is required. Call the returned cleanup
-// before exiting.
+// Start uses DNSAUR_TEST_POSTGRES_DSN or starts disposable PostgreSQL. Empty DSN
+// means skip unless required. Always run cleanup.
 func Start(ctx context.Context, pkg string) (string, func()) {
 	stop := func() {}
 	dsn := os.Getenv("DNSAUR_TEST_POSTGRES_DSN")
@@ -130,8 +129,8 @@ func WithDatabase(dsn, name string) string {
 // seq numbers the per-test databases.
 var seq atomic.Int64
 
-// waitReady pings until the server answers or the deadline passes. See
-// Start for why a listening port is not the same thing as a ready server.
+// waitReady waits for PostgreSQL to accept queries even if the port is already
+// open.
 func waitReady(ctx context.Context, dsn string) error {
 	db, err := maintenanceDB(dsn)
 	if err != nil {
@@ -154,9 +153,7 @@ func maintenanceDB(dsn string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	// One connection, closed with the handle: a lingering idle connection to
-	// the maintenance database is harmless, but a pool of them is noise in
-	// pg_stat_activity while a test is diagnosing something.
+	// Keep idle maintenance connections out of pg_stat_activity during tests.
 	db.SetMaxOpenConns(1)
 	return db, nil
 }

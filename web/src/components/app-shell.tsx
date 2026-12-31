@@ -9,9 +9,6 @@ import { findActiveGroup, isNavItemActive } from "../lib/nav";
 import { SystemHeader } from "./system-ui";
 import { PhoneBrandHeader, TopNav } from "./top-nav";
 
-// Toaster lives at the App level (not here) — unauthenticated screens like
-// Setup and Login need toasts too, and mounting it here as well as there
-// would double every toast.
 export function AppShell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const openSearch = () => setPaletteOpen(true);
@@ -63,9 +60,7 @@ export function AppShell() {
  */
 function StatusAnnouncer() {
   const status = useResolverStatus();
-  // Memoised on the query's own data so the array's identity moves only
-  // when the server's answer does: the effect below keys off it, and a new
-  // array every render would re-run on every unrelated render in the shell.
+  // Keep the announcement effect from rerunning on unrelated shell updates.
   const facts = useMemo(() => statusFacts(status.data), [status.data]);
   const announced = useRef(new Set<string>());
   const [polite, setPolite] = useState(NOTHING_SAID);
@@ -81,18 +76,12 @@ function StatusAnnouncer() {
 
   return (
     <>
-      {/* Mounted whether or not it has anything to say: a polite region has
-          to exist before its content changes, or the first change is the
-          region appearing and nothing is read. The text hangs off a keyed
-          node *inside* it — see `spoken` for why the region itself cannot
-          be the thing that gets replaced. */}
+      {/* Keep the polite region mounted so screen readers announce the first update.
+          Only replace its keyed child. */}
       <span className="sr-only" aria-live="polite" aria-atomic="true">
         <span key={polite.say}>{polite.text}</span>
       </span>
-      {/* The assertive one is mounted only while it has something to say —
-          appearing with content is how an alert announces, and an empty
-          `role="alert"` sitting in the tree on every clear screen is a
-          landmark that reports nothing. */}
+      {/* Mount the alert with its message so screen readers announce it immediately. */}
       {urgent.text !== "" && (
         <span key={urgent.say} className="sr-only" role="alert">
           {urgent.text}

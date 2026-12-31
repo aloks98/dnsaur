@@ -33,9 +33,7 @@ const (
 // dhcpLookupTimeout bounds the DNS stage’s scope refresh.
 const dhcpLookupTimeout = 2 * time.Second
 
-// RenderInput is App's half of dhcp.Inputs: everything the engine's configuration is
-// made of, gathered from the store, the settings and this box's own place in the
-// pair.
+// RenderInput gathers the configuration and local HA role for the DHCP engine.
 func (a *App) RenderInput(ctx context.Context) (dhcp.RenderInput, error) {
 	scopes, err := a.st.DHCP().Scopes(ctx)
 	if err != nil {
@@ -129,9 +127,7 @@ func (a *App) mainPair(ctx context.Context, thisServer, own, port string) ([]dhc
 	return haPeers(thisServer, own, standby, standbyHost, port), []string{own, standbyHost}, nil
 }
 
-// replicaPair is the other end of that choice, read rather than made: a replica
-// renders the pair only when the main named it, and every other replica renders no
-// HA section and serves DHCP with no partner.
+// Only the replica chosen by the main renders an HA pair.
 func (a *App) replicaPair(ctx context.Context, thisServer, own, port, peer string) ([]dhcp.Peer, []string) {
 	if thisServer == "" || thisServer != a.getSetting(ctx, dhcpHAStandbySetting) {
 		return nil, []string{own}
@@ -149,9 +145,8 @@ func (a *App) replicaPair(ctx context.Context, thisServer, own, port, peer strin
 	return haPeers(primary, mainHost, thisServer, own, port), []string{mainHost, own}
 }
 
-// haPeers is the pair as the hook takes it, in one place because both boxes
-// render the identical list — the same names, the same URLs, the same order
-// — and only this-server-name differs.
+// Both peers need identical names, URLs and ordering. Only this-server-name
+// differs.
 func haPeers(primary, primaryHost, standby, standbyHost, port string) []dhcp.Peer {
 	return []dhcp.Peer{
 		{Name: primary, URL: "http://" + net.JoinHostPort(primaryHost, port) + "/", Role: "primary"},
@@ -225,9 +220,8 @@ func (a *App) mainDNSHost(ctx context.Context, peer string) string {
 	}
 	host := u.Hostname()
 	if _, err := netip.ParseAddr(host); err != nil {
-		// Once per distinct value, not once per poll: this is read every
-		// dhcp.lease_poll_seconds, and a line every ten seconds for as long
-		// as it takes someone to read one is how a log stops being read.
+		// Log once per distinct value to avoid repeating the warning on every lease
+		// poll.
 		if prev, warned := a.badSettings.Swap(syncPeerURLSetting, host); !warned || prev != host {
 			slog.Warn("the main is reached by name, so this box renders no dhcp pair; set sync.primary_dns",
 				"peer", peer)
@@ -237,11 +231,7 @@ func (a *App) mainDNSHost(ctx context.Context, peer string) string {
 	return host
 }
 
-// standbyWarnKey is not a setting: it prefixes the badSettings slot, one
-// per replica, that "this replica cannot be the standby" is throttled on,
-// and it shares that map because the map is exactly "the last thing each of
-// these was warned about". A line every ten seconds is how a log stops
-// being read.
+// standbyWarnKey groups standby warnings by replica so repeated polls stay quiet.
 const standbyWarnKey = "dhcp.standby"
 
 // syncPeerURLSetting is the key mainDNSHost warns about. internal/api has
@@ -260,9 +250,6 @@ func hostOf(addr string) (string, bool) {
 	return host, true
 }
 
-// commaList splits a comma-separated setting the way every other one in this
-// codebase is split: entries trimmed, blanks dropped, because " eth0" is not
-// an interface name and a trailing comma is not an entry.
 func commaList(v string) []string {
 	out := []string{}
 	for _, part := range strings.Split(v, ",") {
@@ -308,9 +295,7 @@ func (a *App) reconcileDHCP(ctx context.Context) {
 	}
 	in, err := a.RenderInput(ctx)
 	if err != nil {
-		// Not rendered from a half-read configuration: the next reconcile,
-		// or the next poll's own render, tries again against a store that is
-		// answering.
+		// Retry on the next pass instead of rendering incomplete settings.
 		slog.Warn("reading the dhcp configuration to see whether it changed failed", "err", err)
 		return
 	}

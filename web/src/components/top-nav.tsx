@@ -181,11 +181,6 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps) {
         </div>
       </div>
 
-      {/* ---- Row 2: the active group's pages ----------------------------
-          Omitted entirely when the path is in no group (the not-found
-          screen). A row of tabs there would offer a section the current page
-          does not belong to, and an empty strip would just be a stray
-          hairline under the bar. */}
       {activeGroup && !zones && !editor && (
         <div
           className={cn(
@@ -222,9 +217,7 @@ function RoleChip() {
   );
 }
 
-/** The peer URL's hostname, or the URL verbatim when it will not parse —
- * the value came from a settings box, and a chip is no place to discover
- * that it is malformed. */
+/** Fall back to the stored URL if the hostname cannot be parsed. */
 function peerHost(peer: string): string {
   try {
     return new URL(peer).hostname;
@@ -521,9 +514,6 @@ function NavGroupMenu({ group, active }: { group: NavGroup; active: boolean }) {
               <DropdownMenuItem
                 key={item.to}
                 className={cn("gap-2 font-medium", isSystem ? "min-h-9 px-4" : "min-h-10 px-2")}
-                // The active page is still listed (jumping to where you
-                // already are is harmless) but marked, so the menu agrees
-                // with the row-2 tabs about where you are.
                 render={<NavLink to={item.to} end={item.end} />}
               >
                 <Icon className={cn("size-[17px]", !isSystem && "text-muted-foreground")} />
@@ -581,9 +571,7 @@ function LogOutItem() {
       className="min-h-10.5 gap-2 px-4 font-medium"
       onClick={() =>
         logout.mutate(undefined, {
-          // A 401 is the session already being gone, which useLogout treats
-          // as a completed logout (see hooks/use-auth.ts) — it navigates, so
-          // there is nothing to apologise for.
+          // useLogout treats 401 as an already completed logout.
           onError: (error) => {
             if (!isAlreadyLoggedOut(error)) toast.error("Couldn't sign out — try again");
           },
@@ -651,9 +639,7 @@ function StatusCell({ warningsOnly = false }: { warningsOnly?: boolean }) {
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      {/* base-ui's trigger carries aria-haspopup="dialog", aria-expanded and
-          aria-controls itself, and returns focus here when the panel closes
-          — including on Esc. */}
+      {/* Base UI manages the trigger's ARIA attributes and restores focus on close. */}
       <PopoverTrigger {...cell} />
       <PopoverContent
         align="end"
@@ -758,9 +744,7 @@ function useStatusFacts(): { facts: PanelFact[]; markSeen: () => void } {
 const NO_ORDER: ReadonlyMap<string, number> = new Map();
 const NOTHING_SEEN: ReadonlySet<string> = new Set();
 
-/** `reorder` numbers every fact that is currently true, so this cannot
- * miss; the fallback says what an unnumbered fact would be — the newest
- * one there is, which is where it would sort anyway. */
+/** Treat unnumbered facts as the newest. */
 function num(order: ReadonlyMap<string, number>, fact: StatusFact): number {
   return order.get(fact.id) ?? Number.MAX_SAFE_INTEGER;
 }
@@ -812,9 +796,8 @@ function ResolverReadout() {
   );
 }
 
-/** Forgets what the panel has shown about facts that have since cleared, so
- * one that comes back is new again — the rule `reorder` applies to a row's
- * position, applied to its tag. Returns `seen` itself when nothing went. */
+/** Forget cleared facts so they appear new if they recur. Preserve the set identity when
+ * unchanged. */
 function prune(seen: ReadonlySet<string>, facts: StatusFact[]): ReadonlySet<string> {
   const live = facts.filter((fact) => seen.has(fact.id)).map((fact) => fact.id);
   if (live.length === seen.size) return seen;

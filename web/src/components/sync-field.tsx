@@ -127,9 +127,6 @@ function ReplicaTable() {
                   {replica.dhcp ? "engine" : "no engine"}
                 </td>
                 <td className="px-2 py-2 tabular-nums">v{replica.version_applied}</td>
-                {/* A stale replica is marked here and nowhere else: the row is
-                not tinted and the id gains no badge, because the fact being
-                reported is exactly "this is how long it has been quiet". */}
                 <td className={cn("px-2 py-2", replica.stale && "text-muted-foreground")}>
                   {relativeTime(replica.last_seen)}
                 </td>
@@ -145,9 +142,6 @@ function ReplicaTable() {
                     disabled={forget.isPending}
                     onClick={() =>
                       forget.mutate(replica.instance_id, {
-                        // The row going away is the whole of the success
-                        // signal, so a refusal that said nothing would look
-                        // exactly like the moment before one that worked.
                         onError: () =>
                           toast.error(`Couldn't forget ${replica.instance_id} — try again`),
                       })
@@ -302,9 +296,7 @@ function FollowRow() {
       <p className="text-sm text-muted-foreground">
         The code is shown once on the main, under Settings › Sync › Add replica.
       </p>
-      {/* Verbatim, and next to the code that was typed: a refused code, an
-          unreachable peer and a malformed URL are three different things to do about
-          it, and only the server knows which happened. */}
+      {/* Show the server's explanation next to the pairing code. */}
       {follow.error && (
         <p
           id={failureId}
@@ -360,9 +352,6 @@ function FollowingState() {
         variant="outline"
         disabled={stopFollowing.isPending}
         onClick={() =>
-          // Promotion shows up as the rest of the dashboard coming back to
-          // life, which is not instant — so a refusal has to say so rather
-          // than leave the operator waiting for it.
           stopFollowing.mutate(undefined, {
             onError: () => toast.error("Couldn't stop following — try again"),
           })
@@ -389,9 +378,7 @@ function Advanced({
   const primaryDNSId = useId();
 
   const intervalError = interval.fieldState.error?.message;
-  // Only when it is on screen: a main's override is registered but not
-  // rendered, and a message for a control nobody can reach is worse than
-  // none.
+  // Only show errors for the override when the user can edit it.
   const overrideError = isReplica ? primaryDNS.fieldState.error?.message : undefined;
   // A rejected value under a closed disclosure is a save that failed for no
   // stated reason, so its own field's error is what opens this.
@@ -408,10 +395,6 @@ function Advanced({
         <AccordionTrigger className="min-h-12 py-2 text-base font-semibold">
           Advanced
         </AccordionTrigger>
-        {/* The same two-column grid a settings group gets (see SettingsForm),
-            so a label has the whole column to sit on and "Pull interval
-            (seconds)" stops wrapping into three lines. On a main the
-            interval is the only field here and takes the first column. */}
         <AccordionContent className="grid items-start gap-5 pt-1 sm:grid-cols-2">
           <SyncRow
             id={intervalId}

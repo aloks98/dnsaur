@@ -48,9 +48,8 @@ func newDoHExchanger(u Upstream, timeout time.Duration, roots *x509.CertPool) *d
 					MinVersion: tls.VersionTLS12,
 				},
 				DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-					// The address argument is discarded on purpose: it was
-					// derived from the URL's host, which is a name we must
-					// never look up.
+					// Dial the configured IP directly to avoid resolving the
+					// upstream's own hostname.
 					return dialer.DialContext(ctx, network, u.Addr)
 				},
 			},
@@ -82,11 +81,8 @@ func (e *dohExchanger) Exchange(ctx context.Context, m *dns.Msg) (*dns.Msg, erro
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		// Drained before the deferred Close: http.Transport only returns a
-		// connection to the idle pool once its body has been read to EOF, so
-		// closing an unread error body costs the connection. Bounded, because
-		// an upstream answering 500 with a gigabyte of HTML is not something
-		// to read in full.
+		// Drain small error bodies for connection reuse while bounding reads from
+		// the upstream.
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, dns.MaxMsgSize))
 		if loc := resp.Header.Get("Location"); loc != "" && resp.StatusCode/100 == 3 {
 			// CheckRedirect stopped here deliberately, so the status alone would say

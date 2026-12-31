@@ -236,8 +236,7 @@ export function MiniTable({
    * not offer four controls all called "Remove". */
   noun: string;
   rows: ReactElement<{ children: ReactNode }>[];
-  /** What the form refused about row `index`, if anything. A half-filled row
-   * has to say so where it is, or Save reads as dead. */
+  /** Show incomplete rows inline so users know why saving failed. */
   rowError: (index: number) => string | undefined;
   /** The id row `index`'s refusal renders under, for the row's inputs to
    * name in aria-describedby; see describedBy. */

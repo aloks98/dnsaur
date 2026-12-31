@@ -27,10 +27,7 @@ const notifySendConcurrency = 8
 // notifyTick is how often the pass runs without a Wake.
 const notifyTick = 5 * time.Second
 
-// Sender is the one message-sending step, taken as an interface so the pass
-// can be tested without a socket. notifysend.go's udpSender is the real
-// implementation, and NewNotifier defaults to it — WithNotifySender is for
-// tests, so production never has to remember to supply one.
+// Sender delivers a NOTIFY message. NewNotifier uses UDP by default.
 type Sender interface {
 	Send(ctx context.Context, target NotifyTarget, zone string, key *store.TSIGKey) error
 }
@@ -42,9 +39,7 @@ type Notifier struct {
 	ns   store.NotifyStore
 	keys TSIGKeys
 
-	// now is the clock the pass is decided against, injected for the same
-	// reason Refresher's is: a test that cannot move time can only test a
-	// schedule by waiting for it.
+	// Inject the clock so tests can advance the retry schedule.
 	now    func() time.Time
 	sender Sender
 
@@ -52,9 +47,7 @@ type Notifier struct {
 	// notify_to targets. A nil callback leaves only the explicit targets.
 	replicaTargets ReplicaTargets
 
-	// wake is buffered to exactly one, which is what makes Wake both
-	// non-blocking and coalescing: a pending wake already in the channel
-	// absorbs every further Wake until Run drains it.
+	// A single buffered wake coalesces requests without blocking callers.
 	wake chan struct{}
 }
 
@@ -66,9 +59,8 @@ func WithNotifyNow(now func() time.Time) NotifyOption {
 	return func(n *Notifier) { n.now = now }
 }
 
-// WithNotifyResolver sets the resolver a target named by hostname is looked up
-// through at send time. nil (the default) means net.DefaultResolver; production
-// passes dnsaur's own forwarder — see Lookup.
+// WithNotifyResolver selects the resolver for hostname targets at send time. Nil
+// uses net.DefaultResolver.
 func WithNotifyResolver(res Lookup) NotifyOption {
 	return func(n *Notifier) { n.sender = newUDPSender(res) }
 }
@@ -105,9 +97,8 @@ func NewNotifier(zs store.ZoneStore, ns store.NotifyStore, keys TSIGKeys, opts .
 	return n
 }
 
-// Run drives the pass until ctx is cancelled, starting with one pass
-// immediately — Refresher.Run's shape, and for the same reason: the first
-// thing this owes is whatever changed while the process was not running.
+// Run starts immediately to catch changes made during downtime and stops when ctx
+// is cancelled.
 func (n *Notifier) Run(ctx context.Context) {
 	t := time.NewTicker(notifyTick)
 	defer t.Stop()
@@ -151,9 +142,7 @@ func (n *Notifier) Pass(ctx context.Context) error {
 		return err
 	}
 	nowMs := n.now().UnixMilli()
-	// Once for the pass: the registered replicas are the same set for every
-	// zone, and asking per zone would read the registry sixteen times to get
-	// sixteen identical answers.
+	// All zones share one replica registry snapshot per pass.
 	var replicas []NotifyTarget
 	if n.replicaTargets != nil {
 		var err error
@@ -173,9 +162,7 @@ func (n *Notifier) Pass(ctx context.Context) error {
 	parsed := make(map[int64][]NotifyTarget, len(all))
 	reconciled := false
 	for _, z := range all {
-		// A disabled zone tells nobody, for the mirror of the reason refresh.go
-		// skips one: it answers nothing (Zone.Serving), so this server would REFUSE
-		// the transfer its own NOTIFY had just invited.
+		// A disabled zone would refuse the transfer its own NOTIFY invited.
 		if !z.Enabled {
 			continue
 		}
@@ -190,9 +177,8 @@ func (n *Notifier) Pass(ctx context.Context) error {
 				"zone", z.Name, "err", err)
 			continue
 		}
-		// Before rowsMatch and reconcile, so a replica's target gets a
-		// zone_notifies row like any other — tracked, backed off, and pruned
-		// on the pass after the operator forgets the replica.
+		// Include replicas before reconciliation so they share normal retry and
+		// pruning behavior.
 		targets = withReplicaTargets(targets, z, replicas)
 		if rowsMatch(rowsByZone[z.ID], targets) {
 			// Nothing to insert and nothing to delete: the overwhelmingly
@@ -208,8 +194,7 @@ func (n *Notifier) Pass(ctx context.Context) error {
 		parsed[z.ID] = targets
 	}
 
-	// Re-read only when a row was actually written; see this function's own
-	// comment for why sending against the earlier snapshot would not do.
+	// Reload after reconciliation so new targets have queue rows before sending.
 	if reconciled {
 		if rowsByZone, err = n.rowsByZone(ctx); err != nil {
 			return err
@@ -237,9 +222,7 @@ func (n *Notifier) Pass(ctx context.Context) error {
 			})
 		}
 	}
-	// maybeSend reports every outcome against its own row and returns
-	// nothing, so there is no error to collect here — only the wait, which
-	// is what keeps Pass meaning "the pass is over" for Wake and for Run.
+	// Wait for every send to record its own result before ending the pass.
 	_ = g.Wait()
 	return nil
 }
@@ -253,9 +236,7 @@ func withReplicaTargets(targets []NotifyTarget, z store.Zone, replicas []NotifyT
 	return append(targets, replicas...)
 }
 
-// rowsMatch reports whether the rows a zone already has are exactly the ones its
-// targets call for, in which case Reconcile would be a transaction that wrote
-// nothing.
+// Skip the reconciliation transaction when the target set is unchanged.
 func rowsMatch(have map[string]store.ZoneNotify, targets []NotifyTarget) bool {
 	want := make(map[string]bool, len(targets))
 	for _, t := range targets {
@@ -332,9 +313,7 @@ func (n *Notifier) maybeSend(ctx context.Context, z store.Zone, t NotifyTarget, 
 				"zone", z.Name, "target", t.Addr(), "err", nerr)
 		}
 	case errors.Is(err, ErrNotifyDelivered), errors.Is(err, ErrNotifyUnreachable):
-		// RFC 1996 §3.6/§4.8: the round is over either way — one because the peer
-		// answered (whatever its rcode), the other because nothing is there to
-		// answer.
+		// Any response or an unreachable port ends the round (RFC 1996 §§3.6, 4.8).
 		slog.Warn("notify send failed", "zone", z.Name, "target", t.Addr(), "err", err)
 		if nerr := n.ns.NoteAttempt(writeCtx, row.ID, want, MaxNotifyAttempts, 0, err.Error()); nerr != nil {
 			slog.Warn("recording a failed notify attempt failed",
@@ -356,9 +335,8 @@ func (n *Notifier) lookupKey(ctx context.Context, name string) (*store.TSIGKey, 
 	if name == "" {
 		return nil, nil
 	}
-	// Mirrors Transferrer.zoneKey's guard: a nil key store is a wiring bug,
-	// and failing this one attempt is the answer to it, not a panic inside
-	// Run's goroutine.
+	// Fail this attempt if the key store is missing so the notifier can keep
+	// running.
 	if n.keys == nil {
 		return nil, fmt.Errorf("notify target names TSIG key %q but no key store is attached", name)
 	}

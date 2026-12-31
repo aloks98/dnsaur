@@ -11,9 +11,8 @@ const DEFAULT_NOTIFY_PORT = 53;
  * `MAX_LABEL_LENGTH` does. */
 const MAX_LABEL_LENGTH = 63;
 
-/** One parsed target — mirrors Go's `NotifyTarget`. `port` always has the
- * default applied; `key` is `""` for an unsigned target, otherwise already
- * canonical (lowercase, trailing dot). */
+/** The port includes its default. An empty key means unsigned, otherwise the name is
+ * canonical. */
 type NotifyTarget = { host: string; port: number; key: string };
 
 type NotifyToParseResult = { ok: true; targets: NotifyTarget[] } | { ok: false; error: string };
@@ -102,10 +101,8 @@ function parseNotifyTarget(field: string): TargetResult {
     return { ok: false, error: `notify target "${field}": needs a host before the key` };
   }
 
-  // `net.SplitHostPort` never returns anything but a `*net.AddrError`, and
-  // `parseNotifyTarget` catches every one of those the same way — the whole
-  // field becomes the host, with no port. That includes the two legal
-  // no-port shapes: a bare host with no colon, and a bare IPv6 literal.
+  // Like Go's parseNotifyTarget, treat a failed host/port split as a bare host, including
+  // IPv6.
   const split = splitHostPort(hostPart);
   const host = split ? split.host : hostPart;
   const portStr = split ? split.port : "";
@@ -144,10 +141,7 @@ function isValidNotifyHost(host: string): boolean {
 
 // ── The roll-up ──────────────────────────────────────────────────────────
 
-/** The four states `GET /zones/{id}/notifies` reports, derived server-side
- * (`notifyStateOf`, internal/api/notifies_handlers.go) — never left to the
- * client to infer from the raw columns, so two clients can never disagree
- * about it. */
+/** Use the server's delivery state so clients agree on retries. */
 type NotifyState = "never" | "current" | "retrying" | "gave_up";
 
 export function isNotifyBehind(state: NotifyState): boolean {

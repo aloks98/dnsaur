@@ -32,9 +32,8 @@ func (s *sqlStore) TSIGKeys() TSIGKeyStore         { return &tsigKeyStore{s} }
 func (s *sqlStore) Notifies() NotifyStore          { return &notifyStore{s: s} }
 func (s *sqlStore) DHCP() DHCPStore                { return &dhcpStore{s} }
 
-// Backup takes sqlite's own consistent copy — VACUUM INTO, which reads the database
-// through a transaction, so it includes whatever is still in the WAL and needs no
-// quiescing.
+// Backup uses VACUUM INTO to capture a consistent SQLite snapshot including
+// committed WAL changes.
 func (s *sqlStore) Backup(ctx context.Context, dir string) (string, int64, error) {
 	if s.dialect != "sqlite" {
 		return "", 0, ErrNoBackup
@@ -97,11 +96,7 @@ func (c *clientStore) Groups(ctx context.Context) ([]Group, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	// Initialized non-nil (not `var out []Group`) so a zero-row result
-	// marshals to JSON `[]`, not `null` — the API's list endpoints are
-	// documented (and consumed by the dashboard) as always returning an
-	// array. A brand-new instance with no groups yet is the exact case
-	// this matters for.
+	// The API requires an empty JSON array when there are no groups.
 	out := []Group{}
 	for rows.Next() {
 		var g Group
@@ -164,9 +159,8 @@ func (f *filterStore) ReplaceGroupLists(ctx context.Context, groupID int64, list
 }
 
 func (f *filterStore) replaceGroupLists(ctx context.Context, tx *sql.Tx, groupID int64, listIDs []int64) error {
-	// The group is checked here rather than left to the foreign key: a
-	// missing group and a missing list are different answers, and the
-	// driver's violation says only that some reference failed.
+	// Check the group separately because a foreign key failure cannot distinguish a
+	// missing group from a missing list.
 	var exists int64
 	if err := tx.QueryRowContext(ctx, f.s.q(`SELECT COUNT(*) FROM groups WHERE id = ?`), groupID).Scan(&exists); err != nil {
 		return err
@@ -208,9 +202,8 @@ func (f *filterStore) TouchList(ctx context.Context, id, refreshedAt, entryCount
 	return err
 }
 
-// MarkListFailed records a failed fetch. last_refreshed is deliberately left alone:
-// it dates the copy still being served (if any), which is what the UI shows for a
-// stale list.
+// MarkListFailed preserves last_refreshed so it still dates the cached copy being
+// served.
 func (f *filterStore) MarkListFailed(ctx context.Context, id, attemptedAt, entryCount int64, reason string) error {
 	status := ListStatusFailed
 	if entryCount > 0 {
@@ -222,9 +215,8 @@ func (f *filterStore) MarkListFailed(ctx context.Context, id, attemptedAt, entry
 	return err
 }
 
-// MarkListEmpty records a download that worked and a parse that yielded
-// nothing. last_refreshed advances because the fetch genuinely succeeded —
-// the failure is on the parser's side, and last_error is what says so.
+// MarkListEmpty advances last_refreshed for a successful download and records the
+// empty parse in last_error.
 func (f *filterStore) MarkListEmpty(ctx context.Context, id, refreshedAt int64, reason string) error {
 	_, err := f.s.db.ExecContext(ctx, f.s.q(
 		`UPDATE lists SET last_refreshed = ?, last_attempt = ?, entry_count = 0, last_status = ?, last_error = ? WHERE id = ?`),

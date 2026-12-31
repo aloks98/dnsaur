@@ -3,9 +3,8 @@
 
 CREATE TABLE dhcp_classes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  -- Unique case-insensitively: "IoT" and "iot" would render as two engine
-  -- classes nobody can tell apart. ValidateClass says so first; the
-  -- constraint is what holds under a race.
+  -- Enforce case-insensitive uniqueness even when concurrent writes both pass
+  -- ValidateClass.
   name TEXT NOT NULL UNIQUE COLLATE NOCASE,
   -- JSON list of matchers: "vendor:<prefix>" (option 60 starts with) or
   -- "mac:<hex>" (hardware address starts with 1-6 bytes). Any matches.
@@ -36,16 +35,14 @@ CREATE TABLE dhcp_pools (
   start TEXT NOT NULL,
   -- Quoted everywhere: END is a keyword in both dialects.
   "end" TEXT NOT NULL,
-  -- 0 = any client. Not a foreign key, since 0 names no row: DeleteClass
-  -- refuses while a pool names the class, and the bundle prunes pools
-  -- before classes and refuses a pool naming a class it does not carry.
+  -- Zero matches any client. The store and sync importer enforce references for
+  -- nonzero class IDs.
   class_id INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX dhcp_pools_scope ON dhcp_pools (scope_id, position);
 
--- Each scope's one pool becomes pool 0. A reservations_only scope may have
--- held none (both columns empty), and it keeps none: an empty range is not
--- a pool.
+-- Migrate each existing range to pool 0. Reservations-only scopes with no range
+-- stay poolless.
 INSERT INTO dhcp_pools (scope_id, position, start, "end", class_id)
   SELECT id, 0, pool_start, pool_end, 0 FROM dhcp_scopes WHERE pool_start <> '';
 ALTER TABLE dhcp_scopes DROP COLUMN pool_start;

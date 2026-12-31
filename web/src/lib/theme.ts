@@ -21,9 +21,7 @@ function storedTheme(): Theme | null {
   }
 }
 
-// A tiny external store (rather than plain useState) so every component that
-// calls useTheme() — ThemeToggle, AppShell's Toaster, etc. — observes the same
-// live value instead of drifting out of sync with each other.
+// Share one theme across all subscribers.
 const listeners = new Set<() => void>();
 let currentTheme: Theme = storedTheme() ?? (darkMedia?.matches ? "dark" : "light");
 
@@ -35,10 +33,7 @@ function apply(next: Theme): void {
 
 apply(currentTheme);
 
-// While the user has made no explicit choice, the app *follows* the OS rather
-// than sampling it once at import time and freezing: flipping the system to
-// dark at sunset used to leave dnsaur bright until a reload. A stored theme is
-// an explicit override and always wins.
+// Follow OS changes until the user explicitly selects a theme.
 darkMedia?.addEventListener("change", (event) => {
   if (storedTheme() !== null) return;
   const next: Theme = event.matches ? "dark" : "light";

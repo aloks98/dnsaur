@@ -7,9 +7,7 @@ import { settingsKeys, syncKeys, useResolverStatus } from "./use-settings";
 // Config sync — two dnsaur instances serving one network, one of which takes its
 // configuration from the other.
 
-/** Same cadence as the blocking-pause poll (use-blocking.ts): a replica
- * checks its peer every `sync.interval_seconds` (30 by default), so asking
- * more often than that would only re-read the same numbers. */
+/** Match the replica's default 30-second pull interval. */
 const POLL_MS = 30_000;
 
 /** Share the live replica registry between Settings and zone transfers. */

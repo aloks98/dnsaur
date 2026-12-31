@@ -81,8 +81,7 @@ test("the engine line states the version and the pair, or says why it can't", ()
     rejected: true,
   });
 
-  // A replica with no HA block is not a single box: the main did not choose
-  // it as the standby, so it is running plain Kea beside a pair it is not in.
+  // A replica outside the HA pair runs standalone Kea.
   expect(engineLine(dhcpStatus(), true)?.detail).toBe("Outside the HA pair");
   // And a box with no engine has no line at all.
   expect(engineLine({ enabled: false, table_age_seconds: 0, scopes: [] }, false)).toBeNull();
@@ -267,8 +266,7 @@ test("Client options is a tab of its own, and its fields post with the rest", as
   expect(body?.match_client_id).toBe(false);
 });
 
-// The Options mini-tables are three-column grids, and each row has to put exactly
-// three cells in one — a stray fourth wrapped Remove onto a line of its own.
+// A fourth cell would wrap Remove onto a separate row.
 test("an untouched option row is dropped, and a half-filled one says so", async () => {
   let body: Record<string, unknown> | undefined;
   server.use(

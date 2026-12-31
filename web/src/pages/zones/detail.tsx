@@ -170,23 +170,16 @@ const bulkTTLSchema = z.object({
 });
 
 const recordFormSchema = z.object({
-  // Blank is a legitimate value — the server folds "" and the zone's own
-  // name to "@" (normalizeRecordName) — so this is deliberately
-  // unconstrained rather than "required".
+  // The server treats a blank name or the zone name as the apex.
   name: z.string(),
-  // Free-form rather than z.enum(RECORD_TYPES): the select's own options are
-  // what constrain this, and an enum would reject the passthrough option
-  // recordTypeOptions adds for a stored type this build doesn't list —
-  // turning "edit this record's TTL" into a form that cannot be submitted.
+  // Allow stored types missing from this build's selector so their TTLs remain editable.
   type: z.string().min(1),
   ttl: z
     .string()
     .trim()
     .regex(/^\d+$/, "TTL must be a whole number of seconds")
     .refine((v) => Number(v) <= MAX_TTL, "TTL must not exceed 2147483647"),
-  // Deliberately no rdata rule: dns.NewRR is the one validator (see
-  // DATA_PLACEHOLDER's comment) and its rejection is surfaced verbatim via
-  // the mutation's onError below, not pre-empted by a client guess.
+  // Leave record data validation to dns.NewRR and display its exact error.
   rdata: z.string(),
 });
 type RecordFormValues = z.infer<typeof recordFormSchema>;
@@ -200,10 +193,6 @@ function recordFormDefaults(record: ZoneRecord | null): RecordFormValues {
   };
 }
 
-/** Mono, with `@` and any wildcard name (`*`, `*.nexus`) picked out in
- * primary/600 — the two shapes worth scanning for in a long record list.
- * A disabled record's name is muted instead: the highlight says "scan for
- * this", and a record that is not being served is not what to scan for. */
 function RecordName({ name, dimmed = false }: { name: string; dimmed?: boolean }) {
   const highlighted = name === "@" || name.startsWith("*");
   return (
@@ -245,9 +234,6 @@ function RecordFormRow({
   onDone,
 }: {
   zoneId: number;
-  /** The zone's own name, shown beside Name so the field reads as the
-   * subdomain it actually is. Passed in rather than re-fetched: the row is
-   * only ever mounted from a loaded zone. */
   apex: string;
   editing: ZoneRecord | null;
   onDelete?: () => void;
@@ -271,8 +257,7 @@ function RecordFormRow({
 
   const type = useWatch({ control: form.control, name: "type" });
 
-  // At "@" the zone *is* the name, so the chip carries the apex whole and the typed
-  // text goes muted — the field is saying "there is nothing left for you to add".
+  // At the apex, the chip already displays the full name.
   const atApex = (useWatch({ control: form.control, name: "name" }) ?? "").trim() === "@";
   const suffixFull = atApex ? apex : `.${apex}`;
   const suffixShown = atApex ? clipApex(apex) : `.${clipApex(apex)}`;
@@ -362,9 +347,8 @@ function RecordFormRow({
                 )}
               />
 
-              {/* Hidden from assistive tech because what it shows may be clipped;
-                      the unclipped apex is next to it, and that is what gets
-                      announced. */}
+              {/* Announce the full apex through the adjacent text because this copy may
+                  be clipped. */}
               <FieldLabel
                 htmlFor={field.name}
                 data-testid="zone-name-suffix"
@@ -713,9 +697,6 @@ function SoaField({
                 {unit}
               </span>
             )}
-            {/* The value being edited, not the saved one: what is on screen
-                  is what the button should hand over, and an unsaved edit is
-                  still the thing the operator is looking at. */}
             {copyable && field.value !== "" && (
               <span className="absolute right-1 flex">
                 <CopyButton value={field.value} label={`Copy ${label.toLowerCase()}`} />
@@ -861,9 +842,6 @@ function TransferBand({ zone, asOf }: { zone: Zone; asOf: number }) {
   const bad = !disabled && (state === "never" || state === "expired");
   const warn = !disabled && (state === "failing" || state === "overdue");
 
-  // Where it pulls from and what it signs with are not here: they are
-  // editable, and live in the row below this band (UpstreamRow) rather than
-  // being printed twice.
   const fields: { label: string; value: string; strong?: boolean; tone?: string }[] = [
     { label: "Serial", value: String(zone.soa_serial) },
     {
@@ -879,47 +857,27 @@ function TransferBand({ zone, asOf }: { zone: Zone; asOf: number }) {
     },
   ];
 
-  // What the zone is doing about it right now, stated as a consequence rather
-  // than a diagnosis — the cause is the error beside it, in the server's own
-  // words.
+  // Queries for disabled zones can still resolve upstream.
   const note = disabled
-    ? // Not "answers nothing", which is the one behaviour a disabled zone does
-      // not have: Index.Find skips it entirely (internal/zones/zone.go), so names
-      // under it fall through upstream.
-      "Nothing transfers while this zone is disabled."
+    ? "Nothing transfers while this zone is disabled."
     : serving
       ? `Still serving the copy from ${relativeTime(zone.refreshed_at)}.`
       : state === "never"
         ? "Answering nothing until the first transfer succeeds."
         : "Answering nothing until a transfer succeeds.";
-  // "LAST ATTEMPT · 4m ago" when there is a failure to date, and otherwise the
-  // reason there is nothing to date: the zone is switched off, or it is behind
-  // with nothing recorded against it (a process that has only just started).
   const noteLabel = failure
     ? `Last attempt · ${relativeTime(failure.at)}`
     : disabled
-      ? // Not "Disabled": the badge one row above already says that, and a
-        // label that repeats it wastes the one line this band has for saying
-        // what the *transfers* are doing.
-        "Not transferring"
+      ? "Not transferring"
       : state === "overdue"
         ? "Overdue"
         : state;
-  // A disabled zone always explains itself, whatever its transfer state:
-  // "nothing is happening here" is the one thing the fields above cannot say
-  // on their own.
   const showNote = disabled || state !== "fresh" || scheduled !== "";
-  // One tone for the whole note line, so the icon, the label, the error and
-  // the tint cannot disagree. Muted is the disabled case and is deliberately
-  // neither of the alarm colours: nothing here needs fixing.
   const noteTone = bad
     ? "text-destructive-foreground"
     : warn
       ? "text-warning-foreground"
       : "text-muted-foreground";
-  // What to lead the error line with. A verbatim tail of the message, never a
-  // rewrite of it, and equal to the whole message whenever the message has no
-  // shape to take a tail from — see transferErrorLead.
   const lead = failure ? transferErrorLead(failure.message) : "";
 
   return (
@@ -955,9 +913,6 @@ function TransferBand({ zone, asOf }: { zone: Zone; asOf: number }) {
         <div className="grid grid-cols-[14px_1fr] gap-x-2 border-t border-border-muted px-4 py-2">
           <AlertCircle aria-hidden="true" className={cn("mt-1 size-3.5", noteTone)} />
           <div className="flex min-w-0 flex-col gap-1">
-            {/* Wraps rather than overflows: the note is short and authored
-                here, the error is not, so when the two cannot share a line the
-                note drops to its own rather than being pushed off the end. */}
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
               <span className={cn("shrink-0 text-sm font-medium", noteTone)}>{noteLabel}</span>
               {/* The innermost part of the transfer's own words — see
@@ -971,10 +926,7 @@ function TransferBand({ zone, asOf }: { zone: Zone; asOf: number }) {
                   {lead}
                 </span>
               )}
-              {/* Never shrinks. What the zone is doing about it is the one
-                  thing on this line that an operator has to be able to read
-                  without hovering anything, and an unbounded error string is
-                  exactly what would have crowded it out. */}
+              {/* Keep the transfer status readable even when the error message is long. */}
               <span
                 data-testid="transfer-note"
                 className="max-w-full text-sm text-muted-foreground"
@@ -992,9 +944,6 @@ function TransferBand({ zone, asOf }: { zone: Zone; asOf: number }) {
                 </span>
               )}
             </div>
-            {/* The message in full, dim, on its own line — omitted when the
-                lead already is the whole of it, since a short error would
-                otherwise be printed twice. */}
             {failure && lead !== failure.message && (
               <span
                 data-testid="transfer-error-raw"
@@ -1038,9 +987,8 @@ function useInlineValueEdit({
   /** The stored value this row edits — the one the form resets to. */
   saved: string;
   schema: z.ZodType<InlineFormValues, InlineFormValues>;
-  /** What a successful Save sends, built from the trimmed field. Called at
-   * submit time, so a row carrying a second control (the key select beside
-   * a secondary's primaries) can fold that control's value in here. */
+  /** Build the payload at submit time to include the current value of any secondary
+   * control. */
   payload: (value: string) => ZoneUpdateInput;
   savedMessage: string;
   failedMessage: string;
@@ -1408,8 +1356,6 @@ function UpstreamRow({ zone }: { zone: Zone }) {
                   ? "Answering nothing until the first fetch succeeds."
                   : `serving what arrived ${relativeTime(zone.refreshed_at)}`}
               </span>
-              {/* The running scheduler's account of the retrying — the one thing the
-                  dated error beside it cannot say. */}
               {scheduled !== "" && (
                 <span
                   data-testid="scheduler-note"
@@ -1441,9 +1387,7 @@ function TSIGKeyReadout({ keys, keyId }: { keys: ReturnType<typeof useTSIGKeys>;
   );
 }
 
-/** The same choice as the zones list's create row: every key by name, plus
- * "unsigned". A stored id the list cannot name keeps an option of its own,
- * so saving an unrelated edit never silently unsigns the zone. */
+/** Preserve missing key IDs so unrelated edits cannot silently disable signing. */
 function TSIGKeySelect({
   keys,
   value,
@@ -1473,10 +1417,6 @@ function TSIGKeySelect({
   );
 }
 
-/**
- * The one thing a forwarder's page has to say out loud, and the reason a page with a
- * header, one row and two buttons does not read as one that failed to load.
- */
 function ForwarderConsequence({ zone }: { zone: Zone }) {
   return (
     <div className="grid shrink-0 grid-cols-[13px_1fr] gap-x-2 px-4 py-2">
@@ -1590,9 +1530,6 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
   }
 
   const allRecords = useMemo(() => records.data ?? [], [records.data]);
-  // The edited row filters like any other row — there is no carve-out
-  // keeping it listed, because touching a filter closes the edit outright
-  // (see onFiltersTouched below).
   const shownRecords = useMemo(() => {
     const q = nameFilter.trim().toLowerCase();
     return allRecords.filter(
@@ -1607,11 +1544,7 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
    * records" a set the user chose rather than the whole zone. */
   const filtered = nameFilter.trim() !== "" || typeFilter !== "";
 
-  /** One form at a time — see `addOpen`'s comment.
-   *
-   * useCallback because the keyboard listener below names it: setState
-   * functions are stable, so this is too, and the listener is installed once
-   * rather than torn down and re-added on every render. */
+  /** Keep the callback stable for the keyboard listener. */
   const openAdd = useCallback(() => {
     setEditingId(null);
     setAddOpen(true);
@@ -1758,10 +1691,7 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
   }
 
   if (zone.data === undefined) {
-    // A 404 is a zone that was deleted — from another tab, or by another
-    // admin — rather than a page that failed to load, and "try refreshing"
-    // is advice that cannot work: the refresh 404s again. The way out is
-    // the list, so that is what this offers.
+    // A missing zone may have been deleted elsewhere. Offer the list as a way back.
     const deleted = zone.error instanceof ApiError && zone.error.status === 404;
     return (
       <div className="p-4">
@@ -1793,10 +1723,7 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
   }
 
   const z = zone.data;
-  // The RFC 6303 zones seeded at migration (localhost, the reverse-mapping
-  // arpa zones, …) — the server 409s every write to one ("built-in zones
-  // cannot be changed"), so every control that would produce that 409 is
-  // omitted here rather than left to fail on click.
+  // Built-in zones reject all writes (RFC 6303), so omit editing controls.
   const isInternal = z.type === "internal";
   /** A secondary's records are its primary's. */
   const isSecondary = z.type === "secondary";
@@ -1848,16 +1775,11 @@ function ZoneDetailFor({ zoneId }: { zoneId: number }) {
       </div>
     );
   } else if (shownRecords.length === 0) {
-    // An empty secondary is not an invitation to add a record — it cannot
-    // hold one — it is a zone whose first transfer has not landed, which is
-    // the same fact the transfer band above states in more detail.
+    // Empty secondaries receive their first records by transfer.
     const emptyMessage = isSecondary
       ? "Nothing transferred yet."
       : isStub
         ? // Present tense only while it is true. A stub with a recorded
-          // failure is not fetching, it has failed — and the primaries row
-          // above already carries that error with its date, so this line says
-          // the one thing left: there is no set.
           lastTransferError(z)
           ? "No NS set yet."
           : `Fetching the NS set from ${z.primaries}`

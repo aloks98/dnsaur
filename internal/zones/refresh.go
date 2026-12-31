@@ -20,9 +20,7 @@ const (
 	// refreshTick is how often the scheduler asks which zones are due.
 	refreshTick = 30 * time.Second
 
-	// minInterval is the floor under every interval taken from an SOA. refresh and
-	// retry arrive from a remote peer and are used, unaltered, as the period of a
-	// loop that opens TCP connections to that same peer.
+	// minInterval bounds how frequently a peer's SOA can trigger new connections.
 	minInterval = 60 * time.Second
 
 	// startupSpread bounds the delay given to a zone that fell due while this
@@ -34,22 +32,17 @@ const (
 	failureLogEvery = time.Hour
 )
 
-// Refresher keeps every zone that pulls from a master as close to that
-// master as its SOA asks for: a secondary by AXFR, a stub by the two
-// ordinary queries its delegation takes.
+// Refresher schedules secondary AXFR and stub delegation lookups using each zone's
+// SOA.
 type Refresher struct {
 	zs store.ZoneStore
 	tr *Transferrer
 	// sf fetches a stub's delegation.
 	sf *StubFetcher
 
-	// now is the clock the whole schedule is decided against, injected for
-	// the same reason Resolver's and Transferrer's are: a test that cannot
-	// move time can only test a schedule by waiting for it.
+	// Inject the clock to test refresh deadlines without waiting.
 	now func() time.Time
-	// jitter picks a delay in [0, d) for the startup spread. Injected so a
-	// test can pin the spread to one end of it instead of asserting about a
-	// random number.
+	// jitter spreads startup attempts over [0, d) and can be fixed in tests.
 	jitter func(d time.Duration) time.Duration
 
 	// mu guards zones and every field of the zoneState values in it.
@@ -69,9 +62,8 @@ type zoneState struct {
 	fails       int
 	lastErr     string
 
-	// lastFailLog and expiredLogged are the noise controls; clampLogged and
-	// shortExpiryLogged make the two "your SOA asks for something we will not
-	// do" warnings once-per-zone rather than once-per-attempt.
+	// Suppress repeated failures and expiration logs. Warn once per zone about
+	// clamped intervals and short expiries.
 	lastFailLog       int64
 	expiredLogged     bool
 	clampLogged       bool
@@ -125,10 +117,8 @@ func defaultJitter(d time.Duration) time.Duration {
 	return rand.N(d) //nolint:gosec // spreading load, not generating a secret
 }
 
-// Run drives the schedule until ctx is cancelled, starting with one pass
-// immediately — the shape App.runTokenCleanup uses, and for the same reason:
-// the first thing a scheduler owes is the work that was already due when it
-// started.
+// Run processes overdue zones immediately, then follows the schedule until
+// cancellation.
 func (r *Refresher) Run(ctx context.Context) {
 	t := time.NewTicker(refreshTick)
 	defer t.Stop()
@@ -154,9 +144,7 @@ func (r *Refresher) pass(ctx context.Context) {
 	}
 }
 
-// RefreshDue makes one attempt at every zone the schedule says is due — a
-// secondary's transfer, a stub's delegation fetch — and returns once they have all
-// finished.
+// RefreshDue attempts each due zone once and waits for all attempts to finish.
 func (r *Refresher) RefreshDue(ctx context.Context) error {
 	all, err := r.zs.Zones(ctx)
 	if err != nil {
@@ -168,9 +156,7 @@ func (r *Refresher) RefreshDue(ctx context.Context) error {
 		if !pullsFromAMaster(z.Type) {
 			continue
 		}
-		// A disabled zone answers nothing (Index.Find skips it), so transferring it
-		// would be load on someone else's server for data this server would not
-		// serve.
+		// Disabled zones serve no data and need no transfers.
 		if !z.Enabled {
 			continue
 		}
@@ -311,9 +297,7 @@ func (r *Refresher) due(z store.Zone, nowMs int64, st *zoneState) bool {
 	return nowMs >= z.RefreshedAt+refreshIntervalMs(z)
 }
 
-// stateFor returns the scheduler's state for z, creating it on first sight — which
-// is where a zone that fell due while this process was down gets its place in the
-// startup spread.
+// stateFor assigns overdue zones a startup delay on first sight.
 func (r *Refresher) stateFor(z store.Zone, nowMs int64) *zoneState {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -366,14 +350,10 @@ func (r *Refresher) noteSuccess(ctx context.Context, z store.Zone, st *zoneState
 	st.expiredLogged = false
 	r.mu.Unlock()
 
-	// Four lines rather than one with a conditional field, because each says
-	// something an operator reads differently, and a "records" count on an
-	// attempt that installed nothing is a number that is simply not true.
+	// Only log a record count when records were installed.
 	switch {
 	case fails > 0 && res.Unchanged:
-		// The other half of the first-failure warning. Without it, an outage
-		// has a beginning in the log and no end — and a primary that comes
-		// back with nothing new to say has still come back.
+		// Report recovery even when the primary has no new records.
 		slog.Info("zone transfer recovered: the primary answered and the zone is already current",
 			"zone", z.Name, "primary", res.Primary.String(), "serial", res.Serial,
 			"failed_attempts", fails)
@@ -405,9 +385,7 @@ func (r *Refresher) noteFailure(ctx context.Context, z store.Zone, st *zoneState
 	if loud {
 		st.lastFailLog = nowMs
 	}
-	// Expiry is read off the zone row, which the last successful transfer stamped;
-	// it is reported here because a failed attempt is the only event that can carry
-	// a zone across it.
+	// Check the last successful transfer's expiry after a failed refresh.
 	expired := isSecondary(z) && z.RefreshedAt != 0 && z.ExpiresAt != 0 && nowMs >= z.ExpiresAt
 	announceExpiry := expired && !st.expiredLogged
 	if announceExpiry {
@@ -424,9 +402,8 @@ func (r *Refresher) noteFailure(ctx context.Context, z store.Zone, st *zoneState
 	case loud && !announceExpiry:
 		slog.Warn("zone transfer failed",
 			"zone", z.Name, "failed_attempts", fails,
-			// .String(), not the Duration itself: the JSON handler renders a
-			// time.Duration as its int64 nanosecond count, so "5m0s" would
-			// reach an operator's log as 300000000000.
+			// Format durations explicitly because JSON logging otherwise emits
+			// nanoseconds.
 			"retry_in", (time.Duration(retry) * time.Millisecond).String(), "err", err)
 	default:
 		slog.Debug("zone transfer failed",

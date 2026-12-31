@@ -1,18 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 
-// Same live-feel cadence as the dashboard's stats polling (see
-// use-stats.ts) — cheap read, and a paused-until banner that silently goes
-// stale would be actively misleading.
+// Poll often enough to reflect pauses made by other clients.
 const POLL_MS = 30_000;
 
 const GLOBAL_GROUP_ID = 0;
 
-/**
- * Which pause a control is for: one group, one device, or — with neither id
- * — every query the server answers. Groups and clients are numbered from 1,
- * so `0` is the server's spelling of "not given"; sending both is a 400.
- */
+/** Supply at most one group or client ID. Zero or neither means a global pause. */
 export interface BlockingScope {
   groupId?: number;
   clientId?: number;
@@ -32,11 +26,7 @@ export const blockingKeys = {
 export interface BlockingStatus {
   /** Unix ms; `0` means blocking is active (not paused). */
   paused_until: number;
-  /**
-   * Which of the three pauses is the one in force — absent when none is.
-   * A control can only resume its own scope, so a client row showing a
-   * countdown its group set has to be able to say so.
-   */
+  /** Only the control that owns the active scope can resume it. */
   scope?: "global" | "group" | "client";
 }
 

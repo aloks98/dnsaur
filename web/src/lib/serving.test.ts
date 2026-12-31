@@ -199,9 +199,7 @@ function replica(overrides: Partial<SyncReplica> = {}): SyncReplica {
 
 const NOW = Date.UTC(2026, 8, 16, 12, 0, 0);
 
-/** Everything the endpoint can report going wrong at once, so one call
- * answers for all ten facts. `engine` can only hold one value, so the
- * rejected configuration and the unreachable engine are separate cases. */
+/** An engine cannot be both unreachable and reporting a rejected configuration. */
 function allWrong(overrides: Partial<ResolverStatus> = {}): ResolverStatus {
   return {
     encryption_downgraded: true,

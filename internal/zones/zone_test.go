@@ -136,8 +136,8 @@ func TestZoneSOAFieldMapping(t *testing.T) {
 	}
 }
 
-// dns.NewRR reports (nil, nil) — not an error — for a line that lexes to no record
-// at all: an owner beginning ';' turns the whole line into a comment.
+// A leading semicolon comments out the entire line, so dns.NewRR returns (nil,
+// nil).
 func TestToRRRejectsALineThatParsesToNothing(t *testing.T) {
 	rr, err := zones.ToRR(";x.e412.in.", store.ZoneRecord{Type: "A", TTL: 300, RData: "1.2.3.4"})
 	if err == nil {

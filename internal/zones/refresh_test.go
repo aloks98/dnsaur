@@ -26,9 +26,7 @@ const (
 	scheduleFloor = 60 * time.Second
 )
 
-// refresher builds a scheduler over the fixture's store and clock, with both workers
-// wired — the Transferrer a secondary is pulled with and the StubFetcher a stub is,
-// which is the shape App.New builds.
+// refresher wires both production refresh paths to the fixture's store and clock.
 func (f *transferFixture) refresher(opts ...zones.RefreshOption) *zones.Refresher {
 	opts = append([]zones.RefreshOption{
 		zones.WithRefreshNow(func() time.Time { return f.now }),

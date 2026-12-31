@@ -2,9 +2,8 @@ package store
 
 import "context"
 
-// ZoneNotify is one target's delivery state, which is also its queue entry:
-// the two are the same row because pending-ness is derived from the serial
-// rather than stored. See the 0012 migration.
+// ZoneNotify stores one target's delivery state. Its serial determines whether
+// delivery is pending.
 type ZoneNotify struct {
 	ID     int64
 	ZoneID int64
@@ -31,17 +30,13 @@ type NotifyStore interface {
 	// All returns every row, for the notifier's pass.
 	All(ctx context.Context) ([]ZoneNotify, error)
 	ByZone(ctx context.Context, zoneID int64) ([]ZoneNotify, error)
-	// Reconcile makes the rows for zoneID exactly targets: it inserts any
-	// that have no row, stamping created_at with now, and deletes any whose
-	// target is not in the list. Existing rows are left alone — re-running it
-	// must not restamp created_at, or every pass would reset the age of every
-	// target.
+	// Reconcile adds and removes targets while preserving created_at for existing
+	// rows so their age stays accurate.
 	Reconcile(ctx context.Context, zoneID int64, targets []string, now int64) error
 	// NoteDelivered records a round that landed: the serial the target acknowledged
 	// and when.
 	NoteDelivered(ctx context.Context, id int64, serial uint32, at int64) error
-	// NoteAttempt records a round that did not land: which round, how many attempts
-	// it has had, when the next one may be made, and why the last one failed.
+	// NoteAttempt records a failed delivery round and its retry schedule.
 	NoteAttempt(ctx context.Context, id int64, pendingSerial uint32, attempts int, nextAttemptAt int64, errText string) error
 }
 
@@ -87,9 +82,7 @@ func (n *notifyStore) Reconcile(ctx context.Context, zoneID int64, targets []str
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// Delete first, and by reading back rather than with a NOT IN list: the
-	// list is operator-supplied and unbounded, and a NOT IN of a thousand
-	// placeholders is a query planner's problem for no gain at this size.
+	// Compare in memory to avoid an unbounded SQL placeholder list.
 	rows, err := tx.QueryContext(ctx, n.s.q(`SELECT id, target FROM zone_notifies WHERE zone_id = ?`), zoneID)
 	if err != nil {
 		return wrapDBErr(err)
@@ -132,9 +125,8 @@ func (n *notifyStore) Reconcile(ctx context.Context, zoneID int64, targets []str
 			zoneID, t, now); err != nil {
 			return wrapDBErr(err)
 		}
-		// Marked as present, so a targets list naming the same address twice inserts
-		// it once instead of violating UNIQUE(zone_id, target) and rolling back the
-		// whole call.
+		// Track new rows too so duplicate targets cannot violate the unique
+		// constraint.
 		have[t] = true
 	}
 	return tx.Commit()

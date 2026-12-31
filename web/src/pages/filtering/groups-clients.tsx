@@ -33,9 +33,6 @@ import { RenameEditor } from "./editor";
 import { AddClientRow, AddGroupRow } from "./group-editors";
 import { ListAssignments } from "./assignments";
 
-/** Which group a client lands in, on demand. Same treatment as the Rules
- * tab's match order: the sequence is the answer, so the popover is a list
- * and nothing else. */
 function ClientMatchingPopover() {
   return (
     <Popover>

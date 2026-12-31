@@ -71,9 +71,7 @@ interface SelectOption {
 interface BaseField {
   key: string;
   label: string;
-  /** cache.* and lists.refresh_hours are read once at startup — see
-   * docs/configuration.md's "restart required" note — everything else
-   * hot-reloads live. */
+  /** Cache and list refresh settings take effect on restart. */
   restartRequired?: boolean;
   /** Every field's value is a string on the wire and in the form, so each
    * schema is string-in/string-out — it only ever trims and judges. */
@@ -118,10 +116,7 @@ interface SettingGroup {
   description: ReactNode;
   icon: LucideIcon;
   fields: SettingField[];
-  /** When set, this group's right column renders this instead of the
-   * generic per-field grid below — see OpaqueField's doc comment. `fields`
-   * still supplies the schemas and defaults the generic form machinery
-   * needs; this governs presentation only. */
+  /** Custom rendering still uses the field schemas and defaults. */
   render?: (control: Control<SettingsFormValues>) => ReactNode;
   /** The band is only shown on a box that runs a DHCP engine. */
   needsDHCP?: boolean;
@@ -135,10 +130,7 @@ const upstreamsSchema = z
     if (!result.ok) ctx.addIssue({ code: "custom", message: result.error.message });
   });
 
-/** Mirrors editableSettings' oneOf(...) checks (upstream.strategy,
- * blocking.mode, qlog.privacy): membership in a fixed, exact-match set.
- * Not z.enum(): the message has to name the accepted values in the
- * server's own order, and the form's value type stays a plain string. */
+/** Preserve the server's order of accepted values in validation errors. */
 function oneOfSchema(values: readonly string[]) {
   return z
     .string()
@@ -175,9 +167,7 @@ function minIntSchema(min: number) {
 
 const positiveIntSchema = minIntSchema(1);
 
-/** Mirrors editableSettings' portNumber for dhcp.ha_port: not an address
- * this box binds but the port in both peers' HA URLs, which Kea's own hook
- * opens. The message is the server's own. */
+/** Kea opens this port for both peers' HA URLs. */
 const portNumberSchema = z
   .string()
   .trim()
@@ -230,9 +220,8 @@ const booleanSchema = z
   .trim()
   .refine((v) => v === "true" || v === "false", "Must be true or false.");
 
-/** Mirrors editableSettings' `listenAddr`: a host:port address (host may
- * be empty, meaning all interfaces), port numeric 1-65535. Bracketed host
- * for IPv6 (`[::]:853`), the same shape net.SplitHostPort accepts. */
+/** Match the server's listen address syntax. An empty host binds all interfaces and IPv6
+ * requires brackets. */
 const listenAddrSchema = z
   .string()
   .trim()
@@ -298,15 +287,10 @@ const hostPortOrEmptySchema = z
     }
   });
 
-/** Mirrors editableSettings' anyString for sync.token: it is a credential
- * minted on the main, and this box has no grammar to judge it by. Empty is
- * how a replica clears it — and how every load starts, since GET /settings
- * never returns it. */
+/** The main issues opaque tokens. Sending an empty token clears it. */
 const tokenSchema = z.string();
 
-// Fallback display defaults, matching docs/configuration.md's table —
-// used only if the server's GET /settings response is unexpectedly
-// missing a key (in practice every key is seeded on first run).
+// Use documented defaults if a seeded key is missing from the response.
 const SETTING_DEFAULTS: Record<string, string> = {
   upstreams: "1.1.1.1:53,1.0.0.1:53,9.9.9.9:53",
   "upstream.strategy": "race",
@@ -338,17 +322,10 @@ const SETTING_DEFAULTS: Record<string, string> = {
   "serve.dhcp_interfaces": "",
 };
 
-/**
- * Editable keys `GET /settings` deliberately never answers with — one today, and it
- * is a credential (docs/api.md's Settings entry: a read must not be a way to copy
- * the pull token out).
- */
+/** GET /settings omits credentials such as the replica pull token. */
 const WRITE_ONLY_KEYS = new Set(["sync.token"]);
 
-// Exhaustiveness: this must list the editable keys in
-// internal/api/settings_handlers.go's editableSettings — no fewer (an
-// editable setting the admin can't reach) and no more (a PUT the server
-// would 400 with "setting not editable").
+// Keep editable keys aligned with editableSettings in internal/api/settings_handlers.go.
 const SETTING_GROUPS: SettingGroup[] = [
   {
     id: "upstreams",
@@ -358,10 +335,7 @@ const SETTING_GROUPS: SettingGroup[] = [
     icon: Server,
     fields: [
       {
-        // No `description`: this kind cannot carry one (see DescribedField).
-        // upstreams-field.tsx renders its own hint, which tracks the
-        // transport currently selected — a static string here could not,
-        // since this config object is built once rather than per-render.
+        // UpstreamsField supplies a hint for the selected transport.
         key: "upstreams",
         kind: "upstreams",
         label: "Resolvers",
@@ -502,9 +476,6 @@ const SETTING_GROUPS: SettingGroup[] = [
       {
         key: "stats.retention_days",
         kind: "int",
-        // Named apart from the query log's "Retention (days)" above it:
-        // two fields on one card, and an admin setting one of them has to
-        // be able to tell which number they are looking at.
         label: "Statistics retention (days)",
         schema: positiveIntSchema,
       },
@@ -648,8 +619,7 @@ const SETTING_GROUPS: SettingGroup[] = [
         key: "dhcp.ha_port",
         kind: "int",
         label: "HA port",
-        // Not a port dnsaur binds: Kea's HA hook opens its own listener on
-        // it, and it is the port in both peers' URLs.
+        // Kea's HA hook owns this port. Both peer URLs use it.
         description: "Where the two engines of a pair reach each other.",
         schema: portNumberSchema,
       },
@@ -672,26 +642,18 @@ const ALL_FIELDS: SettingField[] = SETTING_GROUPS.flatMap((group) => group.field
  * credentials and enable them last.
  */
 const SAVE_PHASES: ((change: { apiKey: string; value: string }) => boolean)[] = [
-  // 1. Disables first — a protocol being turned off, and a peer being
-  //    cleared. Nothing below can be refused for a protocol that is already
-  //    off, or for a peer that is already gone.
+  // 1. Disable listeners and clear peers before changing their credentials.
   ({ apiKey, value }) =>
     (isProtocolEnabledKey(apiKey) && value !== "true") || isClearingPeer(apiKey, value),
-  // 2, 3. The certificate pair, one then the other, so the second request
-  //    is the one that sees a complete pair and actually runs
-  //    tls.LoadX509KeyPair.
+  // 2–3. Write both paths in order so the server can validate the complete TLS keypair.
   ({ apiKey }) => apiKey === "serve.tls.cert",
   ({ apiKey }) => apiKey === "serve.tls.key",
-  // 4. sync.token, the credential sync.peer_url is judged against — the
-  //    same reason the certificate comes before the enable that needs it.
+  // 4. Save the sync token before setting the peer URL.
   ({ apiKey }) => apiKey === "sync.token",
-  // 5. Everything else — listen addresses, sync.peer_url being *set*, and
-  //    every setting outside those groups. Independent of each other and of
-  //    the credentials.
+  // 5. Apply the remaining settings, including new peer URLs.
   ({ apiKey, value }) =>
     !isProtocolEnabledKey(apiKey) && !isStagedFirst(apiKey) && !isClearingPeer(apiKey, value),
-  // 6. Turning protocols on, last, against a certificate that is now
-  //    stored and a listen address that is now current.
+  // 6. Enable listeners once the certificate and addresses are in place.
   ({ apiKey, value }) => isProtocolEnabledKey(apiKey) && value === "true",
 ];
 
@@ -699,12 +661,11 @@ function isProtocolEnabledKey(apiKey: string): boolean {
   return apiKey === "serve.dot.enabled" || apiKey === "serve.doh.enabled";
 }
 
-/** The credentials a later phase's key is judged against. */
 function isStagedFirst(apiKey: string): boolean {
   return apiKey === "serve.tls.cert" || apiKey === "serve.tls.key" || apiKey === "sync.token";
 }
 
-/** Stopping following a main — the promotion. */
+/** Clearing the peer URL promotes a replica. */
 function isClearingPeer(apiKey: string, value: string): boolean {
   return apiKey === "sync.peer_url" && value === "";
 }
@@ -728,11 +689,7 @@ function groupNeedsRestart(group: SettingGroup): boolean {
   return group.fields.length > 0 && group.fields.every((f) => f.restartRequired);
 }
 
-/**
- * The keys that describe *this box* rather than the configuration it shares — the
- * TypeScript mirror of store.LocalSettingKey (internal/store/bundle.go's
- * localPrefixes).
- */
+/** Keep instance-local settings aligned with store.LocalSettingKey. */
 const LOCAL_SETTING_PREFIXES = ["instance.", "serve.", "sync."];
 
 function isLocalKey(key: string): boolean {
@@ -968,9 +925,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
   // request of its own — the same read the nav's DHCP section is gated on.
   const dhcpEnabled = useDHCPEnabled();
   const { hash } = useLocation();
-  // The baseline — what the server last confirmed, per field — is state, because
-  // render compares against it: the changed count, the per-field dots and the leave
-  // guard are all derived from it.
+  // Track confirmed values per field for change indicators and the navigation guard.
   const [baseline, setBaseline] = useState(() => buildDefaults(settings));
   const baselineRef = useRef(baseline);
   const moveBaseline = useCallback((next: SettingsFormValues) => {
@@ -984,9 +939,8 @@ function SettingsForm({ settings }: { settings: Settings }) {
     defaultValues: baseline,
   });
 
-  // Watched rather than read from formState.dirtyFields: RHF marks a field dirty
-  // against its *default*, which the save below deliberately moves per-field on
-  // partial success.
+  // Partial saves advance individual baselines, so dirtyFields alone cannot track unsaved
+  // edits.
   const values = useWatch({ control: form.control });
   const changedFields = ALL_FIELDS.filter(
     (f) => (values[rhfName(f.key)] ?? "").trim() !== (baseline[rhfName(f.key)] ?? ""),
@@ -1091,9 +1045,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
     settled.forEach((result, i) => {
       const { apiKey, name, value } = changed[i];
       if (result.status === "fulfilled") {
-        // A write-only key goes back to empty rather than to what was typed: the box
-        // is how the operator supplies a *new* value, and empty is how they say
-        // "leave the stored one alone".
+        // Clear write-only inputs after saving so later edits leave credentials alone.
         nextBaseline[name] = WRITE_ONLY_KEYS.has(apiKey) ? "" : value;
       } else {
         failedKeys.push(apiKey);

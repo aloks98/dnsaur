@@ -5,9 +5,6 @@ import { subscribeQueries, type SseState } from "../api/sse";
 import { authKeys } from "./use-auth";
 import type { QueryEntry } from "../api/types";
 
-/** Exported because the query log's footer states both numbers to the user
- * ("500 row buffer", "limit 100") and they must not drift from the ones the
- * hooks actually use. */
 export const LIVE_TAIL_CAP = 500;
 export const DEFAULT_SEARCH_LIMIT = 100;
 export const LIVE_TAIL_SEED = 100;

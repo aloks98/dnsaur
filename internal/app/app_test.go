@@ -612,9 +612,7 @@ func TestZoneReloadDoesNotLoseRoutesAgainstASettingsChange(t *testing.T) {
 				lost++
 				continue
 			}
-			// A zone that never reached the served snapshot had no route to lose:
-			// conditionalRoutes walks the snapshot, so a zone absent from it
-			// provably has no entry in the table this lock protects.
+			// Only zones in the served snapshot can have conditional routes.
 			notInSnapshot++
 		}
 		// If the resolver defect swallowed most of the run there is nothing left
@@ -1114,9 +1112,8 @@ func TestUnusableIntSettingIsWarnedOncePerValue(t *testing.T) {
 	}
 }
 
-// An inbound NOTIFY replies first and works afterwards (RFC 1996 §4.7), so the work
-// runs in a goroutine of its own under a context the request's cancellation cannot
-// reach.
+// NOTIFY replies before processing (RFC 1996 §4.7), so the worker must survive
+// request cancellation.
 func TestShutdownWaitsForTheWorkAnInboundNotifyStarted(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, driver string) {
 		primary, probed := blockingSOAPrimary(t)
@@ -1160,9 +1157,7 @@ func TestShutdownWaitsForTheWorkAnInboundNotifyStarted(t *testing.T) {
 	})
 }
 
-// applySettings rebuilds the forwarder on every settings write and must retire the
-// one it displaces. swappable.set returns the displaced Forwarder and has exactly
-// one call site.
+// Each settings write must retire the forwarder it replaces.
 func TestApplySettingsClosesTheForwarderItDisplaces(t *testing.T) {
 	ctx := context.Background()
 	a := newTestApp(t, withUpstreams(mockDNS(t, answerA("5.6.7.8"))))

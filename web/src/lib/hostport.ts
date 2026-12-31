@@ -1,8 +1,4 @@
-/**
- * One `host:port` grammar for the whole dashboard — a TypeScript reading of Go's
- * `net.SplitHostPort`/`net.JoinHostPort`, which is what the server side of every
- * field that uses this eventually runs.
- */
+/** Match Go's net.SplitHostPort and net.JoinHostPort across the dashboard. */
 
 interface HostPort {
   host: string;

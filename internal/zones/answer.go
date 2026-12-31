@@ -18,9 +18,8 @@ func (z *Zone) Answer(m *dns.Msg, qname string, qtype uint16, nowMs int64) (hand
 		return false
 	}
 	if !z.Serving(nowMs) {
-		// Handled, but with nothing: no AA, no records, and above all no
-		// SOA. See Serving for why this is not a denial and not a
-		// fall-through.
+		// Fail locally without AA or SOA because an unavailable secondary cannot
+		// deny existence.
 		m.Rcode = dns.RcodeServerFailure
 		return true
 	}
@@ -30,9 +29,8 @@ func (z *Zone) Answer(m *dns.Msg, qname string, qtype uint16, nowMs int64) (hand
 	return true
 }
 
-// Serving checks zone freshness at nowMs (Unix milliseconds). Secondaries need a
-// successful, unexpired transfer. An unavailable secondary still owns its suffix and
-// must fail locally.
+// Serving checks freshness at nowMs (Unix ms). Secondaries without a valid transfer
+// still own their suffix and must fail locally.
 func (z *Zone) Serving(nowMs int64) bool {
 	// Only secondaries expire. Stubs retain their last usable delegation.
 	if !strings.EqualFold(z.Type, "secondary") {
@@ -51,9 +49,8 @@ func (z *Zone) resolve(m *dns.Msg, fqdn, rel string, qtype uint16, depth int) {
 		return
 	}
 
-	// The apex's SOA is a zones-row field rather than a zone_records row
-	// (its serial needs managed increments), so it has to be served from
-	// there or the zone has no answer for its own SOA.
+	// The managed SOA lives on the zone row so its serial can advance with each
+	// edit.
 	if rel == apexName && qtype == dns.TypeSOA {
 		m.Answer = append(m.Answer, z.SOA())
 		return
@@ -132,10 +129,7 @@ func (z *Zone) attachNSGlue(m *dns.Msg) {
 		if !ok {
 			continue
 		}
-		// Canonicalised because rdata is stored verbatim and DNS compares
-		// names case-insensitively: two apex NS rows naming one host in
-		// different case both pass the RRSet checks on write, and a raw-string
-		// key would emit that host's address twice under two spellings.
+		// Deduplicate NS hosts case-insensitively before adding address records.
 		key := dns.CanonicalName(ns.Ns)
 		if seen[key] {
 			continue
@@ -174,8 +168,8 @@ func (z *Zone) deny(m *dns.Msg, rcode int) {
 	m.Ns = append(m.Ns, soa)
 }
 
-// referral walks from rel up to (not including) the apex looking for a zone cut — an
-// NS record below the apex — and writes the referral if it finds one.
+// referral finds and writes the nearest zone cut between rel and the apex,
+// excluding the apex.
 func (z *Zone) referral(m *dns.Msg, rel string) bool {
 	if rel == apexName {
 		return false
@@ -231,9 +225,8 @@ func (z *Zone) glue(target string) []dns.RR {
 	return out
 }
 
-// sourceOfSynthesis returns the one name allowed to answer for rel by wildcard,
-// which RFC 4592 §3.3.1 defines as "*." + the closest encloser — not any wildcard
-// further up.
+// Only the wildcard directly below the closest encloser can match (RFC 4592
+// §3.3.1).
 func (z *Zone) sourceOfSynthesis(rel string) string {
 	if ce := z.closestEncloser(rel); ce != apexName {
 		return "*." + ce
@@ -241,10 +234,8 @@ func (z *Zone) sourceOfSynthesis(rel string) string {
 	return "*"
 }
 
-// closestEncloser returns the deepest ancestor of rel that exists — with
-// records of its own or as an empty non-terminal. rel itself is excluded:
-// this is only called once rel is known not to exist. The apex always
-// exists, so the walk always terminates.
+// closestEncloser finds the deepest existing ancestor, including empty
+// non-terminals. The apex always exists.
 func (z *Zone) closestEncloser(rel string) string {
 	labels := dns.SplitDomainName(normalizeName(rel))
 	for i := 1; i < len(labels); i++ {

@@ -25,9 +25,7 @@ export interface StatusFact {
   waitsOnOperator: boolean;
 }
 
-// The Settings bands' own fragments — `settings.tsx` gives every band an id
-// from its title (lowercased, spaces hyphenated) and scrolls to the one the
-// hash names, which is how the top bar's replica chip already reaches Sync.
+// Keep these fragments aligned with the section IDs generated in Settings.
 const SETTINGS_UPSTREAMS = "/settings#upstreams";
 const SETTINGS_PROTOCOLS = "/settings#protocols";
 const SETTINGS_SYNC = "/settings#sync";

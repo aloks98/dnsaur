@@ -743,8 +743,7 @@ func TestParsePeerURL(t *testing.T) {
 	}
 }
 
-// waitFor polls until ok, for the one thing in this package that happens off
-// the test's own goroutine: the pull Follow kicks.
+// waitFor polls until the asynchronous pull started by Follow satisfies ok.
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {

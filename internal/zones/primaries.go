@@ -16,15 +16,13 @@ import (
 // 53, the port any other DNS server is reached on.
 const DefaultPrimaryPort = 53
 
-// Lookup is how this package turns a hostname in a zone's configuration — a
-// secondary's primaries, a NOTIFY target, a stub's out-of-zone nameserver — into
-// addresses.
+// Lookup resolves hostnames for primaries, NOTIFY targets and out-of-zone
+// nameservers.
 type Lookup interface {
 	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
 }
 
-// primary is one entry of the list in the form it was written: a host that
-// may still be a name, and a port that has already had the default applied.
+// primary holds the original host and the port after applying defaults.
 type primary struct {
 	host string
 	port uint16
@@ -69,9 +67,8 @@ func ParsePrimaries(ctx context.Context, res Lookup, s string) ([]netip.AddrPort
 	return out, nil
 }
 
-// PrimaryLiterals returns the entries of s that are already IP addresses, resolving
-// nothing, and reports whether any entry is a hostname that only a lookup could
-// answer for.
+// PrimaryLiterals returns literal IPs without DNS lookups and flags any unresolved
+// hostnames.
 func PrimaryLiterals(s string) ([]netip.AddrPort, bool, error) {
 	ps, err := splitPrimaries(s)
 	if err != nil {
@@ -92,9 +89,7 @@ func PrimaryLiterals(s string) ([]netip.AddrPort, bool, error) {
 	return out, names, nil
 }
 
-// FormatPrimaries writes addresses back in the format ParsePrimaries reads, so a
-// resolved list can be recorded (which primary answered, say) in the same spelling
-// the column uses.
+// FormatPrimaries formats addresses for ParsePrimaries.
 func FormatPrimaries(aps []netip.AddrPort) string {
 	parts := make([]string, 0, len(aps))
 	for _, ap := range aps {

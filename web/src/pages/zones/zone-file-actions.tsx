@@ -31,17 +31,13 @@ import { formatBytes } from "../../lib/format";
 /** Cap the number of visible rows in each diff group. */
 const MAX_DIFF_ROWS = 5;
 
-/** What the dialog's header band needs to name the file, known synchronously
- * from the File itself — before its bytes have been read, which is what lets
- * the dialog open the instant a file is chosen. */
+/** Show file metadata before the contents finish loading. */
 interface FileMeta {
   name: string;
   size: number;
 }
 
-/** The file the admin picked, held as text because that's what gets posted:
- * the endpoint takes the master file in a JSON field, not a multipart upload,
- * so the bytes are read once here and sent twice — dry run, then commit. */
+/** Read the file once so the preview and commit send identical text. */
 interface ChosenFile extends FileMeta {
   content: string;
 }
@@ -69,9 +65,6 @@ const DIFF_TONES = {
   },
   delete: {
     label: "Deleted",
-    // U+2212 MINUS SIGN, not a hyphen: it sits at the same width and height
-    // as the "+" above it, which a hyphen does not, and these three counts
-    // are read as a column.
     sign: "−",
     text: "text-destructive-foreground",
     mark: "shadow-[inset_3px_0_0_var(--destructive)]",
@@ -273,9 +266,7 @@ export function ZoneActions({ zone, children }: { zone: Zone; children: ReactNod
     importFile.mutate(
       { id: zone.id, content: file.content, dryRun: false },
       {
-        // The toast lands whatever the dialog is doing: unlike the dry run,
-        // this one wrote to the zone, and that is worth saying even if the
-        // dialog it was started from has since been closed.
+        // Report committed changes even if the dialog has closed.
         onSuccess: (diff) => {
           toast.success(
             `Zone replaced — ${diff.add.length} added, ${diff.change.length} changed, ${diff.delete.length} deleted.`,
@@ -389,10 +380,7 @@ export function ZoneActions({ zone, children }: { zone: Zone; children: ReactNod
           {phase.kind === "checking" && (
             <>
               <div className="min-h-0 flex-1 overflow-y-auto">
-                {/* <output> rather than a <p role="status">: it carries that
-                    role implicitly, so the wait is announced rather than
-                    passing silently for anyone not watching the dialog.
-                    `block` because it is inline by default. */}
+                {/* The implicit status role announces progress to screen readers. */}
                 <output className="block p-6 text-center text-sm text-muted-foreground">
                   Checking what this file would change…
                 </output>
@@ -411,10 +399,6 @@ export function ZoneActions({ zone, children }: { zone: Zone; children: ReactNod
                 </span>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto">
-                {/* Re-importing a file that was just exported is the ordinary
-                    way to reach this, and three empty groups under three
-                    zeroes would read as a failure to load rather than as the
-                    answer "nothing would change". */}
                 {phase.diff.add.length === 0 &&
                   phase.diff.change.length === 0 &&
                   phase.diff.delete.length === 0 && (

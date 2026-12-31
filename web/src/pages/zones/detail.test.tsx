@@ -87,9 +87,7 @@ function notifyRow(overrides: Partial<ZoneNotify> = {}): ZoneNotify {
   };
 }
 
-/** Renders under a real route so useParams() resolves ":id" the way the
- * app router does. Every test targets zone id 1 unless it overrides the
- * route itself. */
+/** Use a real route so useParams resolves the zone ID. */
 function renderDetail(route = "/zones/1") {
   return renderWithProviders(
     <Routes>
@@ -335,8 +333,7 @@ test("the data field is marked FULL NAME for a name-valued type only", async () 
   expect(screen.queryByTestId("record-data-suffix")).not.toBeInTheDocument();
 });
 
-// Edit mode is the same band as add mode, so it gets the same chips —
-// worth pinning because the row is bound to a record here, not blank.
+// Edit mode should offer the same chips as add mode.
 test("editing a record shows the same suffix chips as adding one", async () => {
   const user = userEvent.setup();
   renderZoneDetail({

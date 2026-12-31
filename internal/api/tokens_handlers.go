@@ -58,8 +58,7 @@ func (s *Server) handleTokenCreate(w http.ResponseWriter, r *http.Request) {
 	if body.Scope == "" {
 		body.Scope = "write"
 	}
-	// A stamp already in the past would mint a credential that is dead on arrival:
-	// the create answers 201 with a token, and the very next request with it is 401.
+	// Reject past expiries so newly issued tokens work immediately.
 	if body.ExpiresAt != 0 && body.ExpiresAt <= s.deps.Auth.Now().UnixMilli() {
 		errJSON(w, http.StatusBadRequest, "expires_at must be a unix-ms time in the future")
 		return

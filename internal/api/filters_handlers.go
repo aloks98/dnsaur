@@ -34,9 +34,8 @@ func (s *Server) refreshFilters(r *http.Request) {
 	}
 }
 
-// downloadLists kicks off a full network refresh in the background, for the
-// two writes that mean "go and fetch": subscribing to a list, and asking for
-// a refresh. A client disconnect must not cancel it, hence WithoutCancel.
+// downloadLists runs independently of the request so disconnects don't cancel
+// refreshes.
 func (s *Server) downloadLists(r *http.Request) {
 	ctx := context.WithoutCancel(r.Context())
 	go func() {
@@ -129,9 +128,7 @@ func (s *Server) handleListCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.downloadLists(r)
-	// Read back rather than echoed: a blank name is derived from the URL on
-	// the way out, and the status columns are the store's to fill in, so
-	// only the stored row is the row this created.
+	// Read back the derived list name and initial status from the store.
 	l, ok := s.findList(w, r, id)
 	if !ok {
 		return
@@ -329,9 +326,7 @@ func (s *Server) handleRuleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.refreshFilters(r)
-	// The rule's own URL is the one that deletes it: a rule has no read of
-	// its own, and DELETE /filters/rules/{id} is the only thing that
-	// addresses one.
+	// Only DELETE addresses an individual rule.
 	created(w, resourceURL("filters/rules", id), store.Rule{
 		ID: id, GroupID: gid, Action: body.Action, Pattern: pattern, IsRegex: body.IsRegex,
 	})
@@ -368,15 +363,10 @@ func (s *Server) handleListRefresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !l.Enabled {
-		// The request is well-formed and the caller is allowed; what forbids it is
-		// the state of this list, which is what 409 means here as it does for a
-		// built-in zone.
 		errJSON(w, http.StatusConflict, "this list is disabled")
 		return
 	}
-	// WithoutCancel: the download records what it found on the list's own
-	// row, so a client that disconnects mid-fetch must not leave that row
-	// describing an attempt abandoned halfway.
+	// Finish recording the download result even if the client disconnects.
 	if err := s.deps.Reloader.RefreshList(context.WithoutCancel(r.Context()), id); err != nil {
 		storeErr(w, err)
 		return

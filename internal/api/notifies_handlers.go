@@ -62,10 +62,7 @@ func (s *Server) handleZoneNotifiesList(w http.ResponseWriter, r *http.Request) 
 		storeErr(w, err)
 		return
 	}
-	// []notifyRow{}, not var rows []notifyRow: the empty case must marshal
-	// as [], not null — the dashboard maps over the response, and null
-	// would be a runtime error on the overwhelmingly common case of a zone
-	// with no notify targets.
+	// The dashboard expects an array even when there are no targets.
 	out := []notifyRow{}
 	for _, n := range rows {
 		out = append(out, notifyRow{
@@ -73,9 +70,7 @@ func (s *Server) handleZoneNotifiesList(w http.ResponseWriter, r *http.Request) 
 			State:          notifyStateOf(zone.SOASerial, n),
 			NotifiedSerial: n.NotifiedSerial,
 			NotifiedAt:     n.NotifiedAt,
-			// Round-scoped, like State above: "retrying · try 5/5" against a
-			// serial nothing has been attempted for is the same stale
-			// reading, one column over.
+			// Attempt counts belong to the current serial.
 			Attempts:    notifyAttemptsIn(zone.SOASerial, n),
 			MaxAttempts: zones.MaxNotifyAttempts,
 			LastError:   n.LastError,

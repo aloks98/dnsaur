@@ -6,19 +6,13 @@ const ACL_KEY_PREFIX = "key:";
 const MAX_DOMAIN_NAME_LENGTH = 255;
 const MAX_LABEL_LENGTH = 63;
 
-/** One parsed entry: an address prefix or a TSIG key name, never both —
- * mirrors Go's `ACLEntry`, whose `Prefix`/`Key` fields are the same
- * either/or. `name`/`value` are already canonical (lowercase, trailing dot
- * for a key; masked for a prefix). */
+/** Matches Go's ACLEntry with either a masked prefix or a canonical key name. */
 type ACLEntry = { kind: "key"; name: string } | { kind: "prefix"; value: string };
 
 type ACLParseResult = { ok: true; entries: ACLEntry[] } | { ok: false; error: string };
 
 type EntryResult = { ok: true; entry: ACLEntry } | { ok: false; error: string };
 
-/** The one message every unparseable field falls back to — mirrors
- * `parseACLEntry`'s own final `fmt.Errorf` in acl.go, which every branch
- * that doesn't return its own more specific error reaches too. */
 function genericError(field: string): EntryResult {
   return {
     ok: false,
@@ -65,11 +59,7 @@ function parseKeyEntry(field: string): EntryResult {
   return { ok: true, entry: { kind: "key", name: canonicalDomainName(name) } };
 }
 
-/**
- * A stricter version of the guards `keyNameSchema` (pages/tsig-keys.tsx) applies,
- * for the same underlying reason `validACLKeyName` states in acl.go: a liberal
- * domain-name check alone accepts "ns 2".
- */
+/** Match validACLKeyName in Go because basic domain checks allow spaces. */
 export function isValidACLKeyName(name: string): boolean {
   if (name === "" || name.length > MAX_DOMAIN_NAME_LENGTH) return false;
   if (/[ \t\r\n/\\,:]/.test(name)) return false;
@@ -121,8 +111,7 @@ function parseCIDR(s: string): (AddressResult & { prefixLen: number }) | null {
   if (slash === -1) return null;
   const addrPart = s.slice(0, slash);
   const lenPart = s.slice(slash + 1);
-  // A leading zero is refused here for the same reason parseIPv4 refuses one
-  // in an octet: netip.ParsePrefix rejects "/08" rather than reading it as 8.
+  // Reject leading zeros in CIDR prefixes to match netip.ParsePrefix.
   if (!/^\d{1,3}$/.test(lenPart)) return null;
   if (lenPart.length > 1 && lenPart[0] === "0") return null;
   const prefixLen = Number(lenPart);
@@ -133,9 +122,7 @@ function parseCIDR(s: string): (AddressResult & { prefixLen: number }) | null {
   return { ...addr, prefixLen };
 }
 
-/** A dotted-quad, each octet 0-255 with no leading zero — netip.ParseAddr
- * rejects "010" as ambiguous with octal, and this mirrors that refusal
- * rather than guessing which base was meant. */
+/** Match netip.ParseAddr by rejecting ambiguous leading zeros. */
 export function parseIPv4(s: string): [number, number, number, number] | null {
   const parts = s.split(".");
   if (parts.length !== 4) return null;
@@ -157,9 +144,7 @@ export function parseIPv4(s: string): [number, number, number, number] | null {
 function parseIPv6Groups(s: string): number[] | null {
   if (s === "" || s.includes("%")) return null;
 
-  // An embedded IPv4 tail is only ever the address's last group, so it is
-  // expanded to the two hextets it represents up front — the rest of this
-  // function then only ever has to deal in plain hex groups.
+  // Expand the IPv4 tail into two hextets before processing IPv6 groups.
   let working = s;
   const lastColon = working.lastIndexOf(":");
   if (lastColon !== -1 && working.slice(lastColon + 1).includes(".")) {
@@ -206,9 +191,6 @@ function isV4Mapped(groups: number[]): boolean {
   );
 }
 
-/** The IPv4 spelling a v4-mapped address's last two groups carry — used
- * only for the bare-address case, which unmaps rather than refuses (see
- * parseCIDREntry's comment on why a prefix does the opposite). */
 function unmapToV4(groups: number[]): [number, number, number, number] {
   const g6 = groups[6];
   const g7 = groups[7];
@@ -217,9 +199,8 @@ function unmapToV4(groups: number[]): [number, number, number, number] {
 
 function formatAddress(addr: AddressResult): string {
   if (addr.family === "v4") return addr.bytes.join(".");
-  // A bare v4-mapped address names one host unambiguously, so — unlike a
-  // v4-mapped prefix — it is unmapped to that host's IPv4 spelling rather
-  // than refused, mirroring parseACLEntry's ParseAddr branch.
+  // A bare mapped address identifies one IPv4 host unambiguously. Mapped prefixes are
+  // rejected.
   if (isV4Mapped(addr.groups)) return unmapToV4(addr.groups).join(".");
   return formatIPv6(addr.groups);
 }

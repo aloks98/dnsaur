@@ -59,9 +59,7 @@ const (
 	zoneTypeStub      = "stub"
 )
 
-// pullsFromAMaster reports whether a zone of this type has somewhere to pull from: a
-// secondary fetches the whole zone by AXFR, a stub only the apex SOA and NS by
-// ordinary query.
+// pullsFromAMaster covers secondary AXFRs and stub SOA/NS queries.
 func pullsFromAMaster(zoneType string) bool {
 	return strings.EqualFold(zoneType, zoneTypeSecondary) || strings.EqualFold(zoneType, zoneTypeStub)
 }
@@ -71,9 +69,7 @@ func (s *Server) checkZoneTransferConfig(ctx context.Context, zoneType, primarie
 	// stub by ordinary SOA/NS query.
 	pullsAZone := pullsFromAMaster(zoneType)
 	if pullsAZone {
-		// Syntax only, deliberately: zones.ValidatePrimaries does not
-		// resolve, so a primary named by hostname is stored as written and
-		// looked up at transfer time. See internal/zones/primaries.go.
+		// Resolve primary hostnames at transfer time.
 		if err := zones.ValidatePrimaries(primaries); err != nil {
 			return http.StatusBadRequest, "primaries: " + err.Error()
 		}
@@ -100,8 +96,8 @@ func (s *Server) checkZoneTransferConfig(ctx context.Context, zoneType, primarie
 	}
 
 	if tsigKeyID != 0 {
-		// zones.tsig_key_id carries no foreign key — see the 0009 migration for why
-		// — so this is where a reference to a key that does not exist is caught.
+		// Validate TSIG references here because migration 0009 omits the foreign
+		// key.
 		if _, found, err := s.deps.Store.TSIGKeys().Get(ctx, tsigKeyID); err != nil {
 			return http.StatusServiceUnavailable, "storage unavailable"
 		} else if !found {
@@ -115,9 +111,7 @@ func (s *Server) checkZoneTransferConfig(ctx context.Context, zoneType, primarie
 		if err := zones.ValidateACL(allowTransfer); err != nil {
 			return http.StatusBadRequest, err.Error()
 		}
-		// A key: entry that names nothing is an ACL entry that can never match, so
-		// the transfer it was written to permit would be refused with no indication
-		// why.
+		// Reject unknown keys because such ACL entries could never match.
 		for _, name := range zones.ACLKeys(allowTransfer) {
 			if _, found, err := s.deps.Store.TSIGKeys().ByName(ctx, name); err != nil {
 				return http.StatusServiceUnavailable, "storage unavailable"
@@ -133,9 +127,7 @@ func (s *Server) checkZoneTransferConfig(ctx context.Context, zoneType, primarie
 		if err := zones.ValidateNotifyTo(notifyTo); err != nil {
 			return http.StatusBadRequest, err.Error()
 		}
-		// A key: name that names nothing would make every NOTIFY to that target
-		// unsigned, and a peer requiring a signature refuses it with no indication
-		// why.
+		// An unknown signing key would silently leave NOTIFY unsigned.
 		for _, name := range zones.NotifyToKeys(notifyTo) {
 			if _, found, err := s.deps.Store.TSIGKeys().ByName(ctx, name); err != nil {
 				return http.StatusServiceUnavailable, "storage unavailable"
@@ -159,9 +151,8 @@ func canonicalAllowTransfer(input string) (string, error) {
 	return zones.FormatACL(parsed), nil
 }
 
-// canonicalNotifyTo parses input and returns it in zones.FormatNotifyTo's canonical
-// spelling — the form tsigKeyStore.Delete matches ` key:<name>` against in SQL.
-// input == "" returns "" without parsing.
+// canonicalNotifyTo normalises key references for the SQL check in
+// tsigKeyStore.Delete.
 func canonicalNotifyTo(input string) (string, error) {
 	if input == "" {
 		return "", nil
@@ -173,9 +164,7 @@ func canonicalNotifyTo(input string) (string, error) {
 	return zones.FormatNotifyTo(ts), nil
 }
 
-// canonicalForwardTo returns input in zones.FormatForwardTo's spelling — the form
-// the routing table is built from, so what is stored is what the router will parse.
-// input == "" returns "" without parsing.
+// canonicalForwardTo stores targets in the format the routing table expects.
 func canonicalForwardTo(input string) (string, error) {
 	if input == "" {
 		return "", nil
@@ -214,15 +203,13 @@ func validDomainLabels(name string, escapeDot bool) bool {
 			return false
 		}
 	}
-	// A trailing dot would leave the last label empty; callers strip it
-	// before calling, so one here is the same defect as an empty label
-	// anywhere else.
+	// Callers already removed the root dot, so any remaining empty label is
+	// invalid.
 	return labelLen > 0
 }
 
-// normalizeZoneName lowercases name, strips a trailing dot, and validates it
-// — see validDomainLabels for what "valid" means and why dns.IsDomainName
-// alone is not it.
+// normalizeZoneName lowercases the name, strips a trailing dot and validates each
+// label.
 func normalizeZoneName(raw string) (string, bool) {
 	name := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(raw), "."))
 	if !validDomainLabels(name, false) {
@@ -286,9 +273,8 @@ func (s *Server) handleZonesList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// zoneResponse is the stored row plus the part of a pulled zone's state that has no
-// column: the scheduler's pending back-off and its consecutive failure count
-// (zones.RefreshStatus).
+// zoneResponse adds the scheduler's backoff and consecutive failures to the stored
+// zone.
 type zoneResponse struct {
 	store.Zone
 	// NextAttemptAt is the retry time in Unix milliseconds, or zero
@@ -340,9 +326,8 @@ type zoneCreate struct {
 	// Primaries is where a secondary or stub pulls from: a comma-separated list of
 	// host[:port], port defaulting to 53.
 	Primaries string `json:"primaries"`
-	// TSIGKeyID names the key a secondary or stub signs its requests with.
-	// Optional (0 means unsigned), but when set it must name a key that
-	// exists.
+	// TSIGKeyID selects an existing signing key for secondary or stub requests.
+	// Zero means unsigned.
 	TSIGKeyID int64 `json:"tsig_key_id"`
 	// AllowTransfer is who may pull this zone by AXFR: a comma-separated list of
 	// address, CIDR, or key:<tsig name> — see zones.ParseACL for the format.
@@ -468,9 +453,8 @@ func (s *Server) handleZoneCreate(w http.ResponseWriter, r *http.Request) {
 		ModifiedAt: now,
 	}
 
-	// RFC 2181 §10.1: a zone's apex must have NS records, or the zone is malformed
-	// from the moment it exists — every future zone-file export and transfer would
-	// carry the defect outward.
+	// Seed apex NS records at creation so exports and transfers are valid (RFC 2181
+	// §10.1).
 	var apexNS store.ZoneRecord
 	if zoneType == zoneTypePrimary {
 		rec, code, msg, ok := buildZoneRecord(zone, zoneRecordWrite{
@@ -494,9 +478,8 @@ func (s *Server) handleZoneCreate(w http.ResponseWriter, r *http.Request) {
 
 	if zoneType == zoneTypePrimary {
 		apexNS.ZoneID = id
-		// Still best-effort at the storage layer: the zone itself already
-		// committed, so a failure here is logged rather than turned into a
-		// response the caller cannot reconcile with the id just handed back.
+		// The zone already committed, so log any failure without reporting creation
+		// as failed.
 		if _, err := s.deps.Store.Zones().AddRecord(r.Context(), apexNS); err != nil {
 			slog.Error("creating apex NS record for new zone failed", "zone", id, "err", err)
 		}
@@ -508,7 +491,7 @@ func (s *Server) handleZoneCreate(w http.ResponseWriter, r *http.Request) {
 	created(w, resourceURL("zones", id), zone)
 }
 
-// zoneClone is the whole request body: the one thing a copy cannot inherit.
+// zoneClone supplies the new apex.
 type zoneClone struct {
 	Name string `json:"name"`
 }
@@ -567,10 +550,7 @@ func (s *Server) handleZoneClone(w http.ResponseWriter, r *http.Request) {
 			recs[i].ID = 0
 			recs[i].ZoneID = newID
 		}
-		// One transaction for the whole record set, through the same call the
-		// import and the transfer install use: a half-copied zone is worse
-		// than no copy, because it looks like a finished one. The zone row
-		// goes in the same statement group and is written back unchanged.
+		// Copy all records in one transaction to avoid publishing a partial zone.
 		if err := s.deps.Store.Zones().ReplaceRecords(r.Context(), zone, nil, nil, recs); err != nil {
 			// The zone row already committed, so this cannot be undone into "nothing
 			// happened".
@@ -596,11 +576,8 @@ type zonePatch struct {
 	SOAExpire  *uint32 `json:"soa_expire"`
 	SOAMinimum *uint32 `json:"soa_minimum"`
 
-	// The transfer configuration, editable for the same reason type is: a
-	// primary that becomes a secondary needs somewhere to pull from in the
-	// same request, and a secondary whose primary moves needs to be able to
-	// say so. Validated against the zone as it will be — see
-	// checkZoneTransferConfig.
+	// Validate transfers against the new zone type so a switch to secondary can
+	// supply primaries in the same request.
 	Primaries *string `json:"primaries"`
 	TSIGKeyID *int64  `json:"tsig_key_id"`
 	// AllowTransfer, unlike Primaries and TSIGKeyID, applies to both
@@ -680,13 +657,11 @@ func (s *Server) mergeZonePatch(ctx context.Context, z store.Zone, body zonePatc
 		return z, http.StatusBadRequest, err.Error()
 	}
 	z.AllowTransfer = allowTransfer
-	// Same reasoning for NotifyTo — see canonicalNotifyTo.
 	notifyTo, err := canonicalNotifyTo(z.NotifyTo)
 	if err != nil {
 		return z, http.StatusBadRequest, err.Error()
 	}
 	z.NotifyTo = notifyTo
-	// Same reasoning for ForwardTo — see canonicalForwardTo.
 	forwardTo, err := canonicalForwardTo(z.ForwardTo)
 	if err != nil {
 		return z, http.StatusBadRequest, err.Error()
@@ -722,9 +697,7 @@ func (s *Server) handleZonePatch(w http.ResponseWriter, r *http.Request) {
 			storeErr(w, err)
 			return
 		}
-		// A built-in zone is seeded infrastructure (RFC 6303), not user
-		// content — see internal/store/builtins.go. Reads are fine; writes
-		// are not.
+		// Built-in zones are read-only (RFC 6303).
 		if before.Type == "internal" {
 			errJSON(w, http.StatusConflict, "built-in zones cannot be changed")
 			return
@@ -748,9 +721,7 @@ func (s *Server) handleZonePatch(w http.ResponseWriter, r *http.Request) {
 			storeErrDup(w, err, "a zone with that name already exists")
 			return
 		}
-		// Before the reload, so the same snapshot rebuild publishes the zone
-		// change and the reverse zone's new PTRs together — see
-		// handleZoneRecordCreate for the same ordering.
+		// Publish the zone change and its PTRs in one snapshot.
 		s.syncZonePTRsAfterPatch(r.Context(), before, z)
 		s.reloadZones(r)
 		s.notifyZones()
@@ -777,9 +748,8 @@ func (s *Server) handleZoneDelete(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, http.StatusConflict, "built-in zones cannot be changed")
 		return
 	}
-	// Read the records before the delete takes them: they are the only copy
-	// of the addresses whose PTRs this zone owns, and retireZonePTRs needs
-	// them after the rows are gone.
+	// Capture addresses before deletion so retireZonePTRs can remove their reverse
+	// records.
 	recs, err := s.deps.Store.Zones().Records(r.Context(), id)
 	if err != nil {
 		storeErr(w, err)
@@ -837,9 +807,7 @@ func (s *Server) handleZoneRefresh(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	// The transfer already republished the served snapshot itself (the
-	// Transferrer is built WithReload), so there is no reloadZones here —
-	// unlike every other write in this file.
+	// WithReload already publishes the new snapshot after a successful transfer.
 	writeJSON(w, http.StatusOK, zoneRefreshResult{
 		Primary:     res.Primary.String(),
 		Serial:      res.Serial,

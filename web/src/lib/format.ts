@@ -1,8 +1,4 @@
-/** "never" / "just now" / "5m ago" / "3h ago" / "2d ago" from an epoch-ms
- * timestamp — shared by anything that surfaces a last-seen/last-refreshed
- * moment (dashboard health strip, Filtering's lists table). `0` reads as
- * "never" rather than "56 years ago" (the Unix epoch), matching how these
- * APIs use 0 as a sentinel for "hasn't happened yet". */
+/** The API uses zero for events that have never occurred. */
 export function relativeTime(epochMs: number): string {
   if (!epochMs) return "never";
   const diffSec = Math.max(0, Math.floor((Date.now() - epochMs) / 1000));
@@ -40,9 +36,7 @@ export function formatDuration(ms: number): string {
   return hours === 0 ? `${days}d` : `${days}d ${hours}h`;
 }
 
-/** A duration in milliseconds as `m:ss` — the pause control's countdown to
- * `paused_until`. Never negative (clamps to `0:00` once the pause has
- * technically expired but the 30s status poll hasn't caught up yet). */
+/** Clamp at zero while waiting for the status poll to confirm expiry. */
 export function formatCountdown(ms: number): string {
   const totalSec = Math.max(0, Math.ceil(ms / 1000));
   const minutes = Math.floor(totalSec / 60);

@@ -40,14 +40,11 @@ const (
 // hookDirs are the two packaged hook directories, Debian's first.
 var hookDirs = []string{"/usr/lib/x86_64-linux-gnu/kea/hooks", "/usr/lib/kea/hooks"}
 
-// Inputs is everything the manager needs from the rest of dnsaur to render a
-// configuration: the scopes and reservations, the settings behind them, and this
-// box's place in the pair.
+// Inputs supplies scope, reservation, settings and HA data for rendering.
 type Inputs interface {
 	RenderInput(ctx context.Context) (RenderInput, error)
-	// Rendered says what became of one render: in as this method's other half
-	// supplied it — the engine's own two facts are not in it — and err nil once the
-	// engine has taken that configuration.
+	// Rendered reports the original inputs before engine discovery and a nil error
+	// if Kea accepted the configuration.
 	Rendered(ctx context.Context, in RenderInput, err error)
 }
 
@@ -58,9 +55,7 @@ type ScopeUsage struct {
 	Leased   int
 }
 
-// Status is the whole of what dnsaur knows about the engine: whether
-// DHCP runs at all, what state the engine is in and why, how old the lease
-// table is, and the HA relationship when there is one.
+// Status reports engine health, lease freshness and HA state.
 type Status struct {
 	Enabled         bool
 	Engine          string
@@ -71,9 +66,8 @@ type Status struct {
 	Scopes          []ScopeUsage
 }
 
-// Manager is dnsaur's half of the engine: it renders and applies the
-// configuration, polls the leases into a table readers share, and keeps the
-// one-line answer to "is DHCP working".
+// Manager applies Kea configuration, publishes lease snapshots and tracks engine
+// health.
 type Manager struct {
 	client   *Client
 	inputs   Inputs
@@ -323,9 +317,8 @@ func (m *Manager) setHash(sum string) {
 	m.hash = sum
 }
 
-// Unanswered reports whether err is a command the engine took no view of: one it
-// never received (unreachable), one it received and let the deadline run out on, and
-// one this process abandoned.
+// Unanswered reports whether a command received no reply due to connection failure,
+// timeout or cancellation.
 func Unanswered(err error) bool {
 	return errors.Is(err, ErrUnreachable) ||
 		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
@@ -519,9 +512,8 @@ func (m *Manager) Status() Status {
 	return s
 }
 
-// refusedConfig records a config-set the engine answered with a no: it is there,
-// which is a reconnect if it had not been, and it is running something other than
-// what dnsaur asked for.
+// A rejected configuration proves the engine is reachable but still running a
+// different configuration.
 func (m *Manager) refusedConfig(text string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -537,9 +529,7 @@ func (m *Manager) cameBack() {
 	}
 }
 
-// takeReturned reports whether the engine has come back since the last time
-// anything asked, and clears it: the reconnect is owed exactly one discovery
-// and one render.
+// Consume each reconnect once so it triggers a single discovery and render.
 func (m *Manager) takeReturned() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -566,8 +556,7 @@ func (m *Manager) refuse(text string) {
 	m.applyErr = text
 }
 
-// accepted is a config-set the engine took: the one thing that clears a
-// refusal, and an answer besides.
+// Only a successful config-set clears a previous rejection.
 func (m *Manager) accepted() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -594,9 +583,7 @@ func (m *Manager) polled() {
 	m.down, m.downErr, m.pollErr = false, "", ""
 }
 
-// loop polls until ctx ends, re-reading the interval every time: a setting
-// changed on the dashboard takes effect on the next tick rather than at the
-// next restart.
+// Read the interval each tick so changes take effect without restarting.
 func (m *Manager) loop(ctx context.Context) {
 	for {
 		timer := time.NewTimer(m.interval(ctx))

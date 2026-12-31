@@ -151,9 +151,8 @@ function EngineStatusLine({
 
 // --- the scope form --------------------------------------------------------
 
-/** Every field is a string: these are `<input>` values, and a number field
- * that is briefly empty while being retyped has to survive the round trip
- * through the form state. Conversion happens once, in `toInput` below. */
+/** Keep numeric drafts as strings so fields can be empty while editing. Convert in
+ * toInput. */
 interface ScopeFormValues extends ClientOptionFields {
   name: string;
   cidr: string;
@@ -163,8 +162,6 @@ interface ScopeFormValues extends ClientOptionFields {
   lease_seconds: string;
   dns_servers: string;
   enabled: boolean;
-  /** The switch is "Ignore client identifier", which is this field's
-   * opposite — see the control's comment. */
   match_client_id: boolean;
   reservations_only: boolean;
 }
@@ -408,10 +405,7 @@ function ScopeOptions({ form }: { form: UseFormReturn<ScopeFormValues> }) {
 
       <Section head="Behaviour" compact>
         <div className="flex flex-col gap-2 max-sm:divide-y sm:flex-row sm:flex-wrap sm:items-center sm:gap-6">
-          {/* Labelled for what switching it *on* does, which is the opposite
-              of the stored column: `match_client_id` false is what cloned
-              VMs sharing a client id need, and "Match client identifier ·
-              off" is a double negative on screen. */}
+          {/* The toggle inverts match_client_id for cloned VMs that share a client ID. */}
           <Controller
             control={form.control}
             name="match_client_id"
@@ -519,9 +513,8 @@ function PoolsTable({
                         {c.name}
                       </NativeSelectOption>
                     ))}
-                    {/* A class this row names that the list no longer has
-                        (or has not loaded yet) still needs an option, or the
-                        select would show "any" for it. */}
+                    {/* Keep the selected class visible while its option is missing or
+                        still loading. */}
                     {!listed && (
                       <NativeSelectOption value={field.value}>
                         {names.get(id) ?? field.value}

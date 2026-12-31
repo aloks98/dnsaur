@@ -79,11 +79,7 @@ const PLACEHOLDER: Record<MatcherKind, string> = {
 /** 1–6 whole octets, colon-separated: what the server takes as a prefix. */
 const MAC_PREFIX = /^[0-9a-f]{2}(:[0-9a-f]{2}){0,5}$/i;
 
-/**
- * What is wrong with each matcher row as typed, or undefined. A blank row is
- * not yet wrong, and a vendor prefix is the server's to refuse (its text
- * lands on the row): only the MAC grammar is checked here.
- */
+/** Validate nonempty MAC matchers locally and leave vendor prefixes to the server. */
 export function matcherRowErrors(rows: readonly MatcherRow[]): (string | undefined)[] {
   return rows.map((row) => {
     const value = row.value.trim();

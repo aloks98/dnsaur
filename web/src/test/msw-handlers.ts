@@ -40,11 +40,7 @@ function defaultTimeline(): TimelineBucket[] {
   }));
 }
 
-/**
- * Blocking-pause status, scoped exactly like the real handler
- * (internal/api/settings_handlers.go reads `group_id` or `client_id` and asks the
- * engine for *that* scope's pause, against the global one).
- */
+/** Mirror the API's precedence between scoped and global pauses. */
 export function blockingHandler(
   pausedUntilByGroup: Record<number, number> = {},
   pausedUntilByClient: Record<number, number> = {},
@@ -254,11 +250,7 @@ export function dhcpStatus(overrides: Partial<DHCPStatus> = {}): DHCPStatus {
   };
 }
 
-/**
- * Every DHCP route, on a box that **has** an engine — the opposite of the global
- * default below, which answers `{enabled: false}` so that no pre-existing test grows
- * a DHCP section it never asked for.
- */
+/** Opt into a configured DHCP engine. The default fixture has DHCP disabled. */
 export function dhcpHandlers({
   status = dhcpStatus(),
   scopes = [dhcpScope()],

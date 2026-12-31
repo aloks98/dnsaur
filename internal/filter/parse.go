@@ -24,9 +24,8 @@ func ParseList(r io.Reader) (ParseResult, error) {
 	for {
 		line, err := br.ReadSlice('\n')
 		if errors.Is(err, bufio.ErrBufferFull) {
-			// One absurd line must not cost the other million entries, which
-			// is what aborting the read here used to do. Drop it and
-			// resynchronise on the next newline.
+			// Skip oversized lines so one bad entry cannot discard the rest of the
+			// list.
 			res.Skipped++
 			for errors.Is(err, bufio.ErrBufferFull) {
 				_, err = br.ReadSlice('\n')

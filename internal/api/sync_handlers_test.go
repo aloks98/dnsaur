@@ -794,8 +794,7 @@ func TestSyncSettingsValidation(t *testing.T) {
 		{"sync.primary_dns", ":53", http.StatusBadRequest},
 		{"sync.primary_dns", "", http.StatusNoContent},
 		{"sync.primary_dns", "10.0.0.5:53", http.StatusNoContent},
-		// Written by the first pairing and by nothing else, so every
-		// value is refused for the same reason the pause state is.
+		// Only pairing may set the sync key ID.
 		{"sync.tsig_key_id", "0", http.StatusBadRequest},
 		{"sync.tsig_key_id", "1", http.StatusBadRequest},
 	} {

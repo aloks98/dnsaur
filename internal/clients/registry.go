@@ -36,9 +36,8 @@ type Registry struct {
 	// Serialize reads and publication so a slow rebuild cannot replace a newer
 	// snapshot.
 	mu sync.Mutex
-	// rows is the last client list read from the store, kept so a new lease
-	// table can re-resolve the mac matchers without going back to the store
-	// on the DHCP poll's goroutine.
+	// Cache client rows so lease updates can refresh MAC matchers without querying
+	// the store.
 	rows   []client
 	leases LeaseLookup
 }
@@ -49,9 +48,8 @@ type client struct {
 	info    dnssrv.ClientInfo
 }
 
-// NormalizeMatcher validates a client matcher and returns it in the one spelling
-// Lookup can match, or reports that it is none of the three kinds: an IP, a CIDR, or
-// `mac:<hardware address>`.
+// NormalizeMatcher validates and canonicalises IP, CIDR and mac: matchers for
+// Lookup.
 func NormalizeMatcher(m string) (string, bool) {
 	if mac, ok := strings.CutPrefix(m, macPrefix); ok {
 		canonical, ok := store.CanonicalMAC(mac)
@@ -140,19 +138,14 @@ func (r *Registry) rebuild() {
 		s.exact[ip] = info
 	}
 	for _, c := range r.rows {
-		// Canonicalised here as well as at the API, because rows written
-		// before that validation existed are still in the table and a
-		// matcher that can never match is indistinguishable, from the
-		// dashboard, from one that simply hasn't seen its device yet.
+		// Normalise legacy rows written before API validation was added.
 		m, ok := NormalizeMatcher(c.matcher)
 		if !ok {
 			slog.Warn("client matcher is not an IP, CIDR or MAC, skipping it", "client", c.info.ID, "matcher", c.matcher)
 			continue
 		}
 		if mac, ok := strings.CutPrefix(m, macPrefix); ok {
-			// A MAC with no lease matches nothing: this server knows which
-			// NIC the client named and no address to bind it to, and
-			// guessing one would put somebody else in its group.
+			// A MAC without a lease has no IP to match.
 			if r.leases == nil {
 				continue
 			}

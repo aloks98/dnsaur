@@ -472,8 +472,7 @@ func TestResolverStatusReportsCertificateExpiry(t *testing.T) {
 	})
 }
 
-// writeKeypair puts a keypair on disk, as dnssrv's certs_test.go does for
-// the same reason, and returns the two paths.
+// writeKeypair writes a test certificate and key and returns both paths.
 func writeKeypair(t *testing.T, dir, name string, cert tls.Certificate) (certPath, keyPath string) {
 	t.Helper()
 	certPath = filepath.Join(dir, name+".crt")

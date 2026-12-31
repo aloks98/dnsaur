@@ -27,11 +27,7 @@ function tabs(groupLabel: string): HTMLElement {
   return screen.getByRole("navigation", { name: groupLabel });
 }
 
-/**
- * Stands in for the routed page below the chrome: the tail flag is shared module
- * state (lib/live-tail.ts), and the whole point of it is that the shell's toggle
- * moves what the *page* reads.
- */
+/** Verify that the shell toggle changes the live tail state seen by a routed page. */
 function TailProbe() {
   const { paused } = useLiveTailPaused();
   return <span data-testid="tail-paused">{String(paused)}</span>;
@@ -203,8 +199,6 @@ test("the redirecting /filtering index still lights the Filtering group", async 
   expect(screen.getByRole("button", { name: "Filtering" })).toHaveAttribute("data-active", "true");
 });
 
-// The group is named for the one thing behind it. "Network" promised DHCP,
-// interfaces and encrypted DNS, none of which exist.
 test("Zones highlights its group without repeating the single destination in a second row", async () => {
   renderTopNav({ route: "/zones" });
 

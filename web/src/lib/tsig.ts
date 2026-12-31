@@ -16,10 +16,7 @@ export function algorithmLabel(wire: string): string {
   return wire.endsWith(".") ? wire.slice(0, -1) : wire;
 }
 
-/**
- * Everything the select must be able to show for `current`, which is the known five
- * plus — if the stored value isn't one of them — the stored value itself.
- */
+/** Keep unknown stored algorithms selectable alongside the supported values. */
 export function algorithmOptions(current: string | undefined): string[] {
   const known: string[] = [...TSIG_ALGORITHMS];
   if (current === undefined || current === "" || known.includes(current)) return known;
@@ -44,11 +41,7 @@ export function generateSecret(): string {
   return btoa(binary);
 }
 
-/**
- * Whether the browser can decode this the way the server will
- * (`base64.StdEncoding.DecodeString`, checked at write time because that is how the
- * secret is decoded again at sign time).
- */
+/** Match the server's standard Base64 decoding for TSIG secrets. */
 export function isBase64(value: string): boolean {
   try {
     atob(value);

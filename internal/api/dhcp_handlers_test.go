@@ -372,8 +372,7 @@ func TestDHCPScopePatchRefusesAStrandedReservation(t *testing.T) {
 		t.Fatalf("the scope is %q (err %v) after a refused patch; nothing may have been written", sc.CIDR, err)
 	}
 
-	// The gateway moving onto a reserved address is the same rule from the
-	// other side, and it is refused for the same reason.
+	// Moving the gateway must also respect reservations.
 	w = doReq(t, h, "PATCH", resourceURL("dhcp/scopes", id), `{"gateway":"192.168.1.50"}`, cookie)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("moving the gateway onto a reserved address = %d %s, want 400", w.Code, strings.TrimSpace(w.Body.String()))

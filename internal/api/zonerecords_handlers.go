@@ -147,9 +147,7 @@ func (s *Server) handleZoneRecordCreate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.bumpZoneSerial(r, zid)
-	// Before the reload, not after: the reload below then publishes the
-	// forward record and its PTR together, in one snapshot rebuild, so the
-	// reverse answer is live by the time this request is answered.
+	// Update PTRs before reloading so one snapshot publishes both directions.
 	s.syncPTR(r.Context(), nil, &rec, zone.Name)
 	s.reloadZones(r)
 	s.notifyZones()
@@ -233,11 +231,8 @@ func (s *Server) handleZoneRecordsPatch(w http.ResponseWriter, r *http.Request) 
 		changed = append(changed, rec)
 	}
 
-	// One serial for the whole edit, computed here rather than through
-	// BumpSerial, because ReplaceRecords writes the zone row in the same
-	// transaction as the records — which is the point: records that committed
-	// under a serial that did not move are contents no secondary will ever
-	// come back for.
+	// Commit the SOA serial and records together so secondaries can detect the
+	// edit.
 	zone.SOASerial++
 	zone.ModifiedAt = time.Now().UnixMilli()
 	if err := s.deps.Store.Zones().ReplaceRecords(r.Context(), zone, nil, changed, nil); err != nil {
@@ -299,9 +294,7 @@ func (s *Server) handleZoneRecordUpdate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.bumpZoneSerial(r, zid)
-	// old carries the address the record used to have, which is the only
-	// way to find the PTR this write has to move. See handleZoneRecordCreate
-	// for why this runs before the reload.
+	// Use the previous address to find the PTR that must move.
 	s.syncPTR(r.Context(), &old, &rec, zone.Name)
 	s.reloadZones(r)
 	s.notifyZones()
@@ -343,9 +336,6 @@ func (s *Server) handleZoneRecordDelete(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.bumpZoneSerial(r, zid)
-	// The record is gone, so its PTR goes with it — old is the only copy of
-	// the address left. See handleZoneRecordCreate for why this runs before
-	// the reload.
 	s.syncPTR(r.Context(), &old, nil, zone.Name)
 	s.reloadZones(r)
 	s.notifyZones()

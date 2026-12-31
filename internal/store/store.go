@@ -21,9 +21,8 @@ var (
 	// ErrReference is a foreign-key violation — a write naming a parent row that
 	// does not exist (rules.group_id, clients.group_id, either half of group_lists).
 	ErrReference = errors.New("referenced row does not exist")
-	// ErrStale is a conditional write that lost a race: the row it was computed from
-	// has been modified since it was read, so applying it would revert whatever the
-	// other writer changed.
+	// ErrStale means the row changed after it was read and the conditional write
+	// was rejected.
 	ErrStale = errors.New("modified since read")
 	// ErrNoBackup is Backup on a driver that has no in-process way to take one.
 	ErrNoBackup = errors.New("backups are a sqlite feature; use pg_dump for postgres")
@@ -76,9 +75,8 @@ type AuthToken struct {
 type Store interface {
 	// Ping reports whether the database is reachable right now.
 	Ping(ctx context.Context) error
-	// Backup writes a copy of the database into dir and reports the file it
-	// wrote and how big it is. sqlite only — ErrNoBackup comes back on
-	// postgres, which has pg_dump and needs no help from this process.
+	// Backup writes a SQLite snapshot to dir and returns its path and size.
+	// PostgreSQL returns ErrNoBackup.
 	Backup(ctx context.Context, dir string) (path string, size int64, err error)
 	// ExportBundle reads all shared configuration for replication.
 	ExportBundle(ctx context.Context) (Bundle, error)
@@ -128,9 +126,8 @@ const (
 	ListStatusPending = "pending"
 	// ListStatusOK — fetched (or 304'd) and parsed; entries are live.
 	ListStatusOK = "ok"
-	// ListStatusStale — this attempt failed, but a previously cached copy
-	// is still compiled and enforcing. Entries are real but ageing;
-	// LastRefreshed dates the copy being served.
+	// ListStatusStale means the last fetch failed but a cached copy is still
+	// active. LastRefreshed dates that copy.
 	ListStatusStale = "stale"
 	// ListStatusFailed — the attempt failed and there is no usable copy.
 	// The list is blocking nothing.

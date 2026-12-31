@@ -320,9 +320,8 @@ func TestReplaceRecordsRollsBackEverythingOnFailure(t *testing.T) {
 			nextZone := wantZone
 			nextZone.SOASerial = wantZone.SOASerial + 1
 
-			// The delete lands, then the update names a row that isn't there
-			// — the shape of a record deleted by another request between the
-			// diff and the write. The delete must not survive it.
+			// A concurrent deletion must roll back the entire diff, including the
+			// earlier delete.
 			err := s.Zones().ReplaceRecords(ctx, nextZone,
 				[]int64{doomedID},
 				[]ZoneRecord{{ID: 999999999, ZoneID: zid, Name: "www", Type: "A", TTL: 600, RData: "1.1.1.1", Enabled: true}},

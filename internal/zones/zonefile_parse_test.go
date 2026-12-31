@@ -219,9 +219,8 @@ bad2 IN MX Mx
 	assertErrorLines(t, errs, 6, 7)
 }
 
-// $TTL is never replayed into a recovered statement, but it is still validated, and
-// that check is the only thing that reports a malformed $TTL line when the file has
-// a second problem too.
+// Recovery must report malformed $TTL directives even though it never reapplies
+// them.
 func TestParseReportsAMalformedDollarTTLAlongsideOtherErrors(t *testing.T) {
 	const f = `$ORIGIN e412.in.
 $TTL 300
@@ -975,8 +974,7 @@ func TestParseOfManyOriginDirectivesStaysLinear(t *testing.T) {
 	for i := range 4000 {
 		fmt.Fprintf(&b, "$ORIGIN sub%d.e412.in.\n", i)
 	}
-	// Back to the apex, so the file ends with a record the zone can hold —
-	// this has to be a file Parse accepts, not one it bails out of early.
+	// End at the apex so the fixture parses successfully.
 	b.WriteString("$ORIGIN e412.in.\nhost 300 IN A 1.2.3.4\n")
 
 	start := time.Now()

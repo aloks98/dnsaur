@@ -17,9 +17,7 @@ import (
 	"github.com/miekg/dns"
 )
 
-// TSIGKeys is the one lookup a signed message needs: the key whose owner name
-// the message arrived under. store.TSIGKeyStore satisfies it; the interface is
-// narrowed to a single method so the provider cannot reach the write side.
+// TSIGKeys provides read-only key lookup by owner name for signature verification.
 type TSIGKeys interface {
 	ByName(ctx context.Context, name string) (store.TSIGKey, bool, error)
 }
@@ -138,9 +136,8 @@ func (s *Server) RequireTSIG(w dns.ResponseWriter, m *dns.Msg) (string, error) {
 	return dns.CanonicalName(t.Hdr.Name), nil
 }
 
-// tsigState is the answer Server.serve got from RequireTSIG for a request,
-// carried on the Request so pipeline handlers can ask the same question
-// without a dns.ResponseWriter. A nil *tsigState means nobody asked.
+// tsigState shares the verification result with pipeline handlers. Nil means
+// verification was never requested.
 type tsigState struct {
 	key string
 	err error

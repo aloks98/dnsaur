@@ -306,9 +306,7 @@ func TestNotifyGate(t *testing.T) {
 			wantRcode: dns.RcodeServerFailure,
 		},
 		{
-			// A server with no TSIG subsystem at all (dnssrv.ErrTSIGUnavailable)
-			// means nothing verified the message -- this server's fault, not the
-			// peer's.
+			// Missing TSIG verification is a local failure.
 			name:   "the server has no TSIG subsystem at all",
 			mutate: func(z *store.Zone) { z.TSIGKeyID = 1 },
 			qtype:  dns.TypeSOA,
@@ -442,8 +440,7 @@ func TestNotifyWorkOutlivesTheRequestContext(t *testing.T) {
 	}
 }
 
-// A flood of NOTIFYs is the ordinary case — a primary editing ten records sends ten
-// — and each gets its own immediate NOERROR while they collapse to one probe.
+// Acknowledge each NOTIFY immediately but coalesce the burst into one probe.
 func TestNotifyThrottlesTheWorkNotTheReply(t *testing.T) {
 	clock := newFakeClock(time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC))
 	f := newNotifyFixture(t, notifyZone(), zones.WithNotifyServerNow(clock.now))
@@ -785,9 +782,8 @@ func TestNotifyServerRunWaitsForTheWorkItAdmitted(t *testing.T) {
 	}
 }
 
-// A primary behind NAT reaches its secondary from an address that is not in
-// `primaries` — the NAT's, not its own — so the source check refuses a NOTIFY it has
-// no other way to send.
+// NAT changes the primary's source address, so address checks alone would reject
+// its NOTIFY.
 func TestNotifyFromAnUnlistedSourceIsAcceptedWhenItVerifiesUnderTheZoneKey(t *testing.T) {
 	const (
 		zoneKey  = "primary-nat."

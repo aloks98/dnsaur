@@ -341,9 +341,8 @@ func TestMigrateTXTValuesSurviveIntact(t *testing.T) {
 	})
 }
 
-// A TXT value longer than one character-string (255 bytes, RFC 1035 §3.3) — a
-// 2048-bit DKIM key is the everyday example — is split at 255-byte boundaries per
-// §3.3.14, which the consumer concatenates back.
+// Long TXT values split into 255-byte strings that consumers concatenate (RFC 1035
+// §3.3.14).
 func TestMigrateTXTSplitsOverlongValue(t *testing.T) {
 	value := "v=DKIM1; k=rsa; p=" + strings.Repeat("A", 400)
 	forEachDriver(t, func(t *testing.T, s Store) {

@@ -168,10 +168,7 @@ function TotpEnrollment({
       noValidate
     >
       <div className="flex flex-col items-center gap-2">
-        {/* A fixed white surface regardless of theme — an inverted
-              (light-on-dark) QR isn't reliably scannable by every reader, so
-              this deliberately does not follow the app's dark background.
-              Sized to the 160px image plus its 12px padding each side. */}
+        {/* Keep the QR background white in both themes for scanner compatibility. */}
         <div className="flex size-[184px] items-center justify-center border border-border bg-white p-3">
           <img
             src={`data:image/png;base64,${enrollment.qr_png}`}
@@ -211,11 +208,8 @@ function TotpEnrollment({
   );
 }
 
-/** Same ownership story as TotpEnrollment above: `totpDisable` is created
- * by TotpCard and reset there when this closes, so the entered code doesn't
- * sit in `totpDisable.variables` afterward. Lower stakes than the shared
- * secret (a TOTP code is single-use and time-limited) but the same leak,
- * and free to close once the pattern is in place. */
+/** TotpCard resets this mutation on close to clear the submitted code from its
+ * variables. */
 function TotpDisableDialog({
   open,
   onOpenChange,
@@ -293,9 +287,7 @@ function TotpDisableDialog({
 }
 
 function TotpCard({ enabled }: { enabled: boolean }) {
-  // All three TOTP mutations are owned here, not inside the dialogs that
-  // use them, so this component can reset() the exact instances that hold
-  // the secret once a flow ends — see onEnableOpenChange.
+  // Own the mutations here so closing either dialog can clear its credentials.
   const totpStart = useTotpStart();
   const totpConfirm = useTotpConfirm();
   const totpDisable = useTotpDisable();
@@ -314,9 +306,6 @@ function TotpCard({ enabled }: { enabled: boolean }) {
 
   function onEnableOpenChange(next: boolean) {
     if (!next) {
-      // The secret lives only for the flow's duration — dropped the moment the
-      // dialog closes, whether that's a successful confirm, Cancel, Escape, or a
-      // click outside.
       setEnrollment(null);
       totpStart.reset();
       totpConfirm.reset();
@@ -325,8 +314,7 @@ function TotpCard({ enabled }: { enabled: boolean }) {
 
   function onDisableOpenChange(next: boolean) {
     setDisableOpen(next);
-    // Same reasoning, one step down in stakes: drops the entered code from
-    // totpDisable.variables rather than leaving it in mutation state.
+    // Clear the submitted code from mutation state on close.
     if (!next) totpDisable.reset();
   }
 
@@ -417,10 +405,8 @@ function PasswordCard() {
           close();
         },
         onError: (err) => {
-          // The only 400 that can still reach here is a wrong current
-          // password: length and confirmation are checked above, before
-          // anything is sent. Everything else (429 from the shared login
-          // throttle, 503) is about the request rather than a field.
+          // Local checks cover length and confirmation. Only an incorrect current password
+          // maps a 400 to a field.
           if (err instanceof ApiError && err.status === 400) {
             form.setError("current", { message: err.message });
             form.resetField("current", { keepError: true });
@@ -581,11 +567,8 @@ export function Account() {
           </div>
         )}
 
-        {/* `data !== undefined`, not `isSuccess` — a failed background
-          refetch (every TOTP mutation invalidates `me`) flips isSuccess
-          false while data is still perfectly good, and unmounting these
-          sections mid-flow would throw away the enrollment dialog's state
-          along with them. */}
+        {/* Keep enrollment mounted if a background refetch fails while cached account
+            data is available. */}
         {me.data !== undefined && (
           <>
             {me.isError && (

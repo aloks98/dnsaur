@@ -119,9 +119,8 @@ func withoutKeyStore() xfrOption {
 	return func(c *xfrConfig) { c.noKeys = true }
 }
 
-// withResolvingPipeline swaps the fixture's terminal pipeline handler for one that
-// actually answers ordinary queries through the resolver, instead of failing the
-// test on any reach.
+// withResolvingPipeline lets ordinary queries reach the resolver during transfer
+// tests.
 func withResolvingPipeline() xfrOption {
 	return func(c *xfrConfig) { c.resolving = true }
 }

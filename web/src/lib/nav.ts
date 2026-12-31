@@ -15,11 +15,6 @@ import {
   Users,
 } from "lucide-react";
 
-/**
- * The dashboard. Named because the chrome hangs that screen's own cells off
- * it (components/top-nav.tsx): the stats window selector belongs to this
- * route and to no other.
- */
 export const DASHBOARD_PATH = "/";
 
 export const QUERY_LOG_PATH = "/queries";
@@ -46,11 +41,7 @@ export interface NavGroup {
   /** Stable handle for keys, `data-*` hooks and tests. */
   id: string;
   label: string;
-  /**
-   * Routes under this prefix belong to the group even when no leaf item
-   * matches yet — `/filtering` is the redirecting index of `/filtering/lists`,
-   * and the chrome must not blink back to MONITOR for that one frame.
-   */
+  /** Keep the group active during redirects such as /filtering to /filtering/lists. */
   basePath?: string;
   items: NavItem[];
 }
@@ -85,9 +76,7 @@ const ALL_NAV_GROUPS: NavGroup[] = [
     id: "dhcp",
     label: "DHCP",
     items: [
-      // `/dhcp` *is* Scopes rather than a redirecting index: the section has
-      // a first screen, and a route that only forwards would put a dead
-      // entry in the back stack on every visit.
+      // Render Scopes directly at /dhcp to avoid a redundant history entry.
       { to: DHCP_BASE, label: "Scopes", icon: Network, end: true },
       { to: DHCP_LEASES_PATH, label: "Leases", icon: Router },
       { to: DHCP_RESERVATIONS_PATH, label: "Reservations", icon: Tag },
@@ -99,9 +88,6 @@ const ALL_NAV_GROUPS: NavGroup[] = [
     label: "System",
     items: [
       { to: "/settings", label: "Settings", icon: Settings },
-      // A tab of its own rather than a section inside Settings: a TSIG key
-      // is a credential that another server holds a copy of, not a
-      // preference of this one, and it has its own CRUD screen.
       { to: "/tsig-keys", label: "TSIG keys", icon: KeyRound },
       { to: "/account", label: "Account", icon: CircleUserRound },
     ],

@@ -17,9 +17,6 @@ export function isUnauthorized(error: unknown): boolean {
   return error instanceof ApiError && error.status === 401;
 }
 
-// One retry, soon. A server being restarted answers (or refuses) for a
-// second or two, which is long enough to lose the race against a page load
-// and short enough that waiting once costs nothing.
 const ME_RETRY_DELAY_MS = 500;
 
 /** The signed-in user, plus everything the UI derives from them. */
@@ -32,9 +29,7 @@ export interface Me extends MeResponse {
 /** Initials shown before `me` has resolved (or once it has failed). */
 export const UNKNOWN_INITIALS = "?";
 
-// Module scope, not an inline arrow: query-core re-runs `select` whenever
-// its identity changes, so a stable reference keeps this to one call per
-// fetch instead of one per render.
+// A stable selector prevents React Query from recomputing on every render.
 function withDerived(me: MeResponse): Me {
   const displayName = me.auth_method === "oidc" ? me.display_name || "SSO account" : me.username;
   const initials = Array.from(displayName).slice(0, 2).join("").toUpperCase();
@@ -45,12 +40,8 @@ export function useMe() {
   return useQuery({
     queryKey: authKeys.me,
     queryFn: () => api.get<MeResponse>("/auth/me"),
-    // Avatar initials belong to the account, not to whichever component
-    // happens to draw an avatar — derived once here so every call site
-    // (sidebar footer today, anything else later) agrees on them.
     select: withDerived,
-    // A 401 is an answer and is never retried; anything else is the server failing
-    // to answer, and retrying once keeps a restart from reading as a dead session.
+    // Retry once during a server restart. A 401 already confirms the session is absent.
     retry: (failureCount, error) => failureCount < 1 && !isUnauthorized(error),
     retryDelay: ME_RETRY_DELAY_MS,
     refetchOnWindowFocus: (query) => query.state.status === "success",

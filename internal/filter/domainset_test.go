@@ -73,8 +73,7 @@ func TestDomainSetMatchEdges(t *testing.T) {
 	}
 }
 
-// The empty name is a legal entry but must not act as a root wildcard: the
-// suffix walk stops at the last label rather than falling through to "".
+// An empty entry must never match every domain.
 func TestDomainSetEmptyEntryIsNotAWildcard(t *testing.T) {
 	s := NewDomainSet()
 	s.Add("")

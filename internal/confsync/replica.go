@@ -25,9 +25,8 @@ const (
 	peerURLSetting = "sync.peer_url"
 	tokenSetting   = "sync.token"
 	primaryDNSKey  = "sync.primary_dns"
-	// Bookkeeping the replica writes about its own pulls, with SetInternal:
-	// none of it is configuration, and a version bump per poll would make
-	// the box reconfigure itself every interval.
+	// Use SetInternal for pull metadata so each poll doesn't trigger a
+	// configuration reload.
 	appliedVersionSetting = "sync.applied_version"
 	// appliedPeerSetting is the peer appliedVersionSetting was applied from.
 	appliedPeerSetting = "sync.applied_peer"
@@ -43,18 +42,14 @@ const (
 	bundlePath  = "/api/v1/sync/bundle"
 	pairPath    = "/api/v1/sync/pair"
 
-	// probeTimeout bounds the version probe and the pairing call, both a few
-	// hundred bytes; fetchTimeout bounds the bundle, which carries every
-	// group, client, rule, list assignment, key and zone the main has.
+	// Allow more time for full bundles than for version probes and pairing.
 	probeTimeout  = 10 * time.Second
 	fetchTimeout  = 60 * time.Second
 	maxProbeBytes = 64 << 10
 	// maxBundleBytes is the same for the bundle, which is the only large answer:
 	// every group, client, list, rule, key and zone definition the main holds.
 	maxBundleBytes = 32 << 20
-	// maxPeerMessage is how much of what a peer says about a refusal is
-	// repeated back: enough for a sentence, and short of a peer writing the
-	// settings screen a paragraph.
+	// maxPeerMessage limits the peer error displayed in Settings.
 	maxPeerMessage = 200
 	// peerReadTimeout bounds PeerURL's settings read.
 	peerReadTimeout = 5 * time.Second
@@ -156,9 +151,7 @@ func (r *Replica) Follow(ctx context.Context, peerURL, code string) error {
 		return err
 	}
 	if result.DNSPort > 0 {
-		// The pairing carries the main's DNS port too, so the secondaries
-		// the pull below derives are built on it rather than on 53 until
-		// the first probe that answers one.
+		// Use the paired DNS port until the first successful version probe.
 		r.dnsPort.Store(int64(result.DNSPort))
 	}
 	// One write: half of it is the broken state the settings validator
@@ -207,9 +200,7 @@ func (r *Replica) pair(ctx context.Context, peer string, body []byte) (api.PairR
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	// No Authorization: the code is the proof. The client's
-	// CheckRedirect still applies, so a 3xx is reported rather than
-	// followed — a redirect here would carry the code to whatever answered.
+	// The code authenticates this request. Never forward it on redirects.
 	resp, err := r.client.Do(req)
 	if err != nil {
 		return result, err
@@ -220,15 +211,12 @@ func (r *Replica) pair(ctx context.Context, peer string, body []byte) (api.PairR
 	case http.StatusForbidden:
 		return result, fmt.Errorf("%w: %s", ErrFollowRefused, peerMessage(resp))
 	case http.StatusTooManyRequests:
-		// The main never looked at the code: its throttle is per source
-		// address and measured in a minute, so what this costs is a wait,
-		// not the code.
+		// The per-address throttle runs before code validation, so the code remains
+		// usable.
 		drain(resp)
 		return result, errors.New("the main is refusing attempts for now — wait a minute and try again")
 	case http.StatusNotFound:
-		// A peer with no pairing route is a main too old to pair with,
-		// which the operator fixes by upgrading it — not by retyping the
-		// code, and not by looking for a network fault.
+		// A missing pairing endpoint means the main needs an upgrade.
 		drain(resp)
 		return result, errors.New("that box has no pairing endpoint")
 	case http.StatusConflict:
@@ -249,10 +237,8 @@ func (r *Replica) pair(ctx context.Context, peer string, body []byte) (api.PairR
 	return result, nil
 }
 
-// peerMessage is what the peer said about a refusal — the {"error": …} every
-// handler in this API answers with — and its status when it said nothing
-// this build can read. Clipped, because it ends up in an error the settings
-// screen shows and a peer is not the judge of how long that line is.
+// peerMessage clips the peer's error for Settings and falls back to the HTTP
+// status.
 func peerMessage(resp *http.Response) string {
 	var e struct {
 		Error string `json:"error"`
@@ -267,9 +253,7 @@ func peerMessage(resp *http.Response) string {
 	return e.Error
 }
 
-// ParsePeerURL is the grammar for the main a box follows: an absolute http or https
-// URL, scheme and host and nothing else, returned with the one trailing slash an
-// operator pastes taken back off.
+// ParsePeerURL accepts an HTTP(S) origin and removes an optional trailing slash.
 func ParsePeerURL(s string) (string, error) {
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
@@ -355,9 +339,7 @@ func (r *Replica) pollInterval(ctx context.Context) time.Duration {
 func (r *Replica) PullOnce(ctx context.Context) error {
 	r.pullMu.Lock()
 	defer r.pullMu.Unlock()
-	// The one key that decides whether there is anything to do, before the
-	// whole settings table is read for the rest of them: this runs every
-	// five seconds on a box that follows nobody.
+	// Avoid reading all settings on every poll when this instance has no peer.
 	peer, _, err := r.st.Settings().Get(ctx, peerURLSetting)
 	if err != nil {
 		// The store this would record the failure in is the store that just
@@ -368,9 +350,8 @@ func (r *Replica) PullOnce(ctx context.Context) error {
 		r.mu.Lock()
 		r.last = api.SyncStatus{}
 		r.mu.Unlock()
-		// Clearing sync.peer_url is the promotion: this box owns its configuration
-		// from here, and what it last took from a main is a number it no longer
-		// follows.
+		// Clearing sync.peer_url promotes this instance and ends tracking of the
+		// main's version.
 		if v, _, err := r.st.Settings().Get(ctx, appliedVersionSetting); err == nil && v != "" {
 			r.record(ctx, appliedVersionSetting, "")
 			r.record(ctx, appliedPeerSetting, "")
@@ -404,10 +385,7 @@ func (r *Replica) PullOnce(ctx context.Context) error {
 	r.mu.Unlock()
 
 	if ctx.Err() != nil {
-		// Shutting down. Recording "context canceled" as the last error
-		// would leave the Sync band accusing the peer of something this
-		// process did to itself, and it would still be there after the
-		// restart that cleared it.
+		// Don't persist local shutdown as a peer failure across restarts.
 		return err
 	}
 	// Written on every outcome: clearing the last error is how the warning
@@ -442,15 +420,12 @@ func (r *Replica) pull(ctx context.Context, peer string, all map[string]string, 
 	}
 	s.PeerVersion = probe.ConfigVersion
 	if probe.DNSPort > 0 {
-		// Kept rather than used and dropped, so a probe that answers without
-		// one — an older main — does not move every derived secondary to
-		// port 53 for a cycle.
+		// Retain the last known port when an older main omits it.
 		r.dnsPort.Store(int64(probe.DNSPort))
 	}
 	if probe.InstanceID != "" && probe.InstanceID == r.instanceID {
-		// Pointed at itself: applying its own bundle would be a no-op the
-		// operator would never see, and this box would go on refusing its
-		// own writes as configuration managed by itself.
+		// Following ourselves would disable local writes without importing any new
+		// configuration.
 		return fmt.Errorf("%s reports this box's own instance.id: a replica cannot follow itself "+
 			"(a database restored from the main shares its instance.id — a replica has to be a fresh install)", peer)
 	}
@@ -489,9 +464,7 @@ func (r *Replica) pull(ctx context.Context, peer string, all map[string]string, 
 	if err := r.st.Settings().SetInternal(ctx, appliedAtSetting, strconv.FormatInt(s.AppliedAt, 10)); err != nil {
 		errs = append(errs, err)
 	}
-	// The order the API handlers run after their own writes: clients, then the
-	// ruleset that groups them, then zones, then the settings the forwarder and the
-	// listeners are built from.
+	// Match the API reload order so each stage sees its updated dependencies.
 	for _, step := range []struct {
 		what string
 		run  func(context.Context) error
@@ -531,9 +504,8 @@ func (r *Replica) kickFirstDownload(ctx context.Context) {
 	}
 }
 
-// syncVersion is what GET /sync/version answers: the counter that says
-// whether anything changed, the id of the box that answered — so a replica
-// pointed at itself can see that it is — and the port that box serves DNS on.
+// syncVersion reports the configuration version, instance ID for self-pairing
+// checks and DNS port.
 type syncVersion struct {
 	ConfigVersion int64  `json:"config_version"`
 	InstanceID    string `json:"instance_id"`
@@ -578,19 +550,15 @@ func decodeLimited(body io.Reader, limit int64, url string, out any) error {
 	return nil
 }
 
-// setBearer sends the pull credential, and sends no header at all when there
-// is none: an empty Authorization is a header a proxy or a peer may judge
-// differently from its absence, and "no token configured" is the honest
-// state of a half-configured replica.
+// Omit Authorization until the replica has a credential.
 func setBearer(req *http.Request, token string) {
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 }
 
-// drain reads what is left of an error response so the connection can go
-// back to the idle pool, bounded because a peer answering 500 with a
-// gigabyte of HTML is not something to read in full.
+// Bound the drain so small responses permit connection reuse without reading
+// unbounded error bodies.
 func drain(resp *http.Response) { _, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxProbeBytes)) }
 
 // statusErr turns a refusal into the sentence the Sync band shows.

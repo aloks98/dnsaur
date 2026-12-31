@@ -24,13 +24,11 @@ type StubFetcher struct {
 	zs   store.ZoneStore
 	keys TSIGKeys
 	tsig dns.TsigProvider
-	// res resolves both the masters named by hostname (ParsePrimaries) and
-	// any *out-of-zone* nameserver. nil means net.DefaultResolver — see
-	// Lookup.
+	// Resolve primary and out-of-zone hostnames through res, defaulting to
+	// net.DefaultResolver.
 	res Lookup
-	// now is the clock refreshed_at is stamped from, injected for the same
-	// reason Transferrer.now is — and, like it, deliberately not the clock a
-	// TSIG request is signed with. See signedExchange.
+	// Use the injected clock for refreshed_at and the real clock for TSIG
+	// signatures.
 	now func() time.Time
 	// reload republishes the resolver's snapshot after an install.
 	// See WithStubReload.
@@ -45,9 +43,8 @@ func WithStubNow(now func() time.Time) StubOption {
 	return func(f *StubFetcher) { f.now = now }
 }
 
-// WithStubResolver sets the resolver masters named by hostname, and
-// out-of-zone nameservers, are looked up through. nil (the default) means
-// net.DefaultResolver; production passes dnsaur's own forwarder — see Lookup.
+// WithStubResolver sets the resolver for primaries and out-of-zone nameservers. Nil
+// uses net.DefaultResolver.
 func WithStubResolver(res Lookup) StubOption {
 	return func(f *StubFetcher) { f.res = res }
 }
@@ -57,9 +54,8 @@ func WithStubReload(reload func(context.Context) error) StubOption {
 	return func(f *StubFetcher) { f.reload = reload }
 }
 
-// NewStubFetcher returns a StubFetcher that installs into zs and signs with
-// the keys in keys. keys may be nil, in which case a zone naming a TSIG key
-// fails rather than fetching unsigned.
+// NewStubFetcher installs delegations into zs. A zone requiring TSIG fails if keys
+// is nil.
 func NewStubFetcher(zs store.ZoneStore, keys TSIGKeys, opts ...StubOption) *StubFetcher {
 	if !usableKeys(keys) {
 		keys = nil
@@ -116,9 +112,7 @@ func (f *StubFetcher) Fetch(ctx context.Context, z store.Zone) (StubResult, erro
 
 	var failures []error
 	for _, ap := range masters {
-		// Checked before each attempt rather than only inside the query, so a
-		// cancellation reports itself as one instead of as "every master
-		// failed" with a list of confusing i/o errors.
+		// Report cancellation separately from primary failures.
 		if err := ctx.Err(); err != nil {
 			return StubResult{}, fmt.Errorf("zone %q: %w", z.Name, err)
 		}
@@ -227,9 +221,7 @@ func (f *StubFetcher) nsRecords(ctx context.Context, z store.Zone, ns []dns.RR, 
 		add(apex, "NS", n.Hdr.Ttl, RDataOf(n))
 
 		target := dns.CanonicalName(n.Ns)
-		// One RRset can name the same server twice only if the master is
-		// misbehaving, but resolving it twice would be two lookups and two
-		// copies of every address.
+		// Deduplicate nameservers before resolving their addresses.
 		if seen[target] {
 			continue
 		}
@@ -259,9 +251,7 @@ func (f *StubFetcher) nsRecords(ctx context.Context, z store.Zone, ns []dns.RR, 
 			addrs = found
 		}
 		for _, a := range addrs {
-			// Unmapped so a v4 address is stored and dialled as 10.0.0.1
-			// rather than ::ffff:10.0.0.1 — the same normalisation
-			// primary.resolve applies, and for the same reason.
+			// Store and dial IPv4-mapped addresses in plain IPv4 form.
 			a = a.Unmap()
 			typ := "A"
 			if a.Is6() {
@@ -322,9 +312,7 @@ func glueFor(name string, extra []dns.RR) []netip.Addr {
 
 // install writes the fetched delegation as one transaction and republishes it.
 func (f *StubFetcher) install(ctx context.Context, z store.Zone, ap netip.AddrPort, soa *dns.SOA, recs []store.ZoneRecord, nsCount int) (StubResult, error) {
-	// The write half must not be abandoned because whoever asked for the
-	// fetch went away — same reasoning as Transferrer.install, and the same
-	// transaction underneath. Everything cancellable has already happened.
+	// Finish installing the fetched delegation even if the caller disconnects.
 	ctx = context.WithoutCancel(ctx)
 
 	existing, err := f.zs.Records(ctx, z.ID)
@@ -333,9 +321,7 @@ func (f *StubFetcher) install(ctx context.Context, z store.Zone, ap netip.AddrPo
 	}
 	diff := DiffRecords(z.Name, existing, recs)
 
-	// The operator's *current* row with the new SOA applied on top, not the
-	// copy the fetch started from — see Transferrer.install for the edit this
-	// re-read stops a slow fetch from silently undoing.
+	// Apply the SOA to the latest row so a slow fetch cannot undo concurrent edits.
 	current, err := f.zs.Zone(ctx, z.ID)
 	if err != nil {
 		return StubResult{}, fmt.Errorf("re-reading the zone before installing it: %w", err)
@@ -365,8 +351,7 @@ func (f *StubFetcher) install(ctx context.Context, z store.Zone, ap netip.AddrPo
 		return StubResult{}, err
 	}
 
-	// The install committed, so a reload failure does not undo it and must not be
-	// reported as a failed fetch — same reasoning as Transferrer.install.
+	// A failed reload cannot undo the committed delegation.
 	if f.reload != nil {
 		if err := f.reload(ctx); err != nil {
 			slog.Error("zone reload after a stub fetch failed", "zone", z.Name, "master", ap.String(), "err", err)
@@ -379,9 +364,8 @@ func (f *StubFetcher) install(ctx context.Context, z store.Zone, ap netip.AddrPo
 		NS:          nsCount,
 		Records:     len(recs),
 		RefreshedAt: nowMs,
-		// Derived through the very function the routing table is rebuilt with,
-		// over the very records just written, so what this fetch reports and
-		// what the next reload installs cannot disagree.
+		// Use the reload path's routing logic to report exactly what it will
+		// install.
 		Upstreams: StubUpstreams(NewZone(z, recs)),
 	}, nil
 }

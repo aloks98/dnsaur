@@ -33,9 +33,7 @@ func DeriveListName(rawURL string) string {
 		if host == "github.com" && len(segs) > 2 && (segs[2] == "blob" || segs[2] == "raw") {
 			skip = 4
 		}
-		// Bounds-checked before slicing: a truncated GitHub URL
-		// (/owner, /owner/repo/ref) is a real thing a user can paste, and
-		// it must fall through to the generic rule, not panic.
+		// Incomplete GitHub paths fall through to the generic naming rule.
 		if len(segs) > skip {
 			return truncateName(segs[0] + " " + strings.Join(segs[skip:], "/"))
 		}

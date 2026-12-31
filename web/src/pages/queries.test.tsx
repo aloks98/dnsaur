@@ -384,8 +384,7 @@ test("a failed seed leaves the live tail working", async () => {
 
 // --- the mode readout --------------------------------------------------------
 
-// The two modes are not interchangeable: the live tail is the SSE stream and carries
-// rows with no id at all, the filtered view is `GET /queries` paged by id.
+// Live SSE rows may lack IDs. Filtered queries use stored IDs.
 test("the page publishes which mode is running, and switches when a filter takes over", async () => {
   renderQueryLog();
   await firstSource();
@@ -919,9 +918,8 @@ test("the 'after' operator sends only a lower bound", async () => {
   expect(urls.at(-1)).not.toContain("to=");
 });
 
-/** Run a body with the process in a known zone, so millisecond bounds can be
- * asserted as literals. Node re-reads process.env.TZ per Date construction,
- * and every Date in this page's range arithmetic is built after this runs. */
+/** Set the time zone before constructing dates so the expected timestamps stay
+ * deterministic. */
 async function inTimeZone(tz: string, body: () => Promise<void>) {
   const original = process.env.TZ;
   process.env.TZ = tz;
@@ -947,9 +945,7 @@ function collectQueryUrls(urls: string[], rows: QueryEntry[] = []) {
   );
 }
 
-// The exact arithmetic, pinned to the millisecond in a named zone — a day is local
-// midnight to local 23:59:59.999, and `from`/`to` are inclusive
-// (internal/store/search.go applies `at >= from AND at <= to`).
+// The API includes both local midnight and the final millisecond of the day.
 test("a picked day is exactly local midnight to the last millisecond of that day", async () => {
   await inTimeZone("Asia/Kolkata", async () => {
     const user = userEvent.setup();

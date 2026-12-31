@@ -140,9 +140,7 @@ type App struct {
 	// that pull from this one.
 	replica  *confsync.Replica
 	replicas *confsync.Registry
-	// dhcp is the engine manager, nil when kea_socket is empty — which is
-	// every install that does not run Kea, and the state every DHCP path in
-	// this package checks for first.
+	// dhcp is nil when kea_socket is unset.
 	dhcp *dhcp.Manager
 	// dhcpReady closes when the manager's first discovery, render and poll have
 	// finished.
@@ -164,9 +162,8 @@ type App struct {
 	settingsPasses atomic.Uint64
 	// handler is the shared DNS pipeline for plain, DoT and DoH queries.
 	handler dnssrv.Handler
-	// serving is the encrypted-listener reconciler's own state: which of
-	// DoT and DoH are actually running, and what applySettings last found
-	// out trying to converge them to settings. See serve.go.
+	// serving tracks active DoT and DoH listeners and the last reconciliation
+	// result.
 	serving   servingReconciler
 	servers   []*dnssrv.Server
 	apiSrv    *http.Server
@@ -313,9 +310,8 @@ func (a *App) loadPauses(ctx context.Context) {
 	var p filter.Pauses
 	v, ok, err := a.st.Settings().Get(ctx, filter.PausesKey)
 	if err != nil {
-		// The row could not be read, which is not the same as "nothing is
-		// paused": installing the empty state on a failed read would resume
-		// blocking on a box someone deliberately paused.
+		// Preserve any pause on read failure to avoid accidentally resuming
+		// blocking.
 		slog.Error("reading the stored blocking pauses failed", "err", err)
 		return
 	}
@@ -469,9 +465,8 @@ func (a *App) setDowngrade(reason string) {
 	a.downgrade.Store(&downgradeState{reason: reason})
 }
 
-// namesEncryptedScheme reports whether raw — the stored `upstreams` string,
-// unparsed, because the point is that it would not parse — asks for an encrypted
-// transport anywhere in it.
+// namesEncryptedScheme detects encryption requests even when upstream parsing
+// fails.
 func namesEncryptedScheme(raw string) bool {
 	for entry := range strings.SplitSeq(raw, ",") {
 		e := strings.ToLower(strings.TrimSpace(entry))
@@ -520,9 +515,7 @@ func (a *App) applySettings(ctx context.Context) {
 	rawUpstreams := a.getSetting(ctx, "upstreams")
 	upstreams := strings.Split(rawUpstreams, ",")
 	strategy := a.getSetting(ctx, "upstream.strategy")
-	// Empty unless the ladder below reaches its last rung with an encrypted
-	// value stored; see setDowngrade, and note that it is written on every
-	// successful path too, because clearing matters as much as setting.
+	// Clear the downgrade warning whenever encrypted upstreams become usable again.
 	var downgradeReason string
 	fwd, err := buildForwarder(upstreams, strategy)
 	if err != nil {
@@ -537,9 +530,7 @@ func (a *App) applySettings(ctx context.Context) {
 		slog.Error("invalid upstream settings, retrying with default strategy", "err", err, "strategy", strategy)
 		fwd, err = buildForwarder(upstreams, "race")
 		if err != nil {
-			// Upstream addresses themselves are unusable too: fall all the
-			// way back to the hardcoded defaults so the server can resolve
-			// something instead of staying dead.
+			// Use the built-in defaults if even the upstream addresses are invalid.
 			slog.Error("invalid upstream settings, using defaults", "err", err)
 			// The defaults use plaintext. Surface a downgrade whenever invalid
 			// encrypted settings force a fallback.
@@ -548,9 +539,7 @@ func (a *App) applySettings(ctx context.Context) {
 			}
 			fwd, err = buildForwarder(strings.Split(defaultSettings()["upstreams"], ","), "race")
 			if err != nil {
-				// The hardcoded defaults are static and known-good; this
-				// should be unreachable, but don't panic — leave the
-				// forwarder unset and let Recover() keep serving SERVFAIL.
+				// Leave the forwarder unset so Recover can still return SERVFAIL.
 				slog.Error("default upstream config failed to build", "err", err)
 				return
 			}
@@ -562,9 +551,7 @@ func (a *App) applySettings(ctx context.Context) {
 	a.installConditional(fwd)
 	old := a.fwd.set(fwd)
 	a.routeMu.Unlock()
-	// Set beside the forwarder it describes, and on every path that reaches
-	// here, so a later apply that succeeds clears what an earlier one
-	// recorded.
+	// Clear any previous downgrade warning on successful reconfiguration.
 	a.setDowngrade(downgradeReason)
 	if old != nil && old != fwd {
 		// After the swap and outside routeMu: the new forwarder is already serving,
@@ -599,9 +586,8 @@ func (a *App) Start(ctx context.Context) error {
 	if a.dhcp != nil {
 		// Explicit zone records take precedence over inferred DHCP names.
 		stages = append(stages, dhcp.Names(a.dhcp, a.dhcpScopes, a.zoneHas))
-		// The `mac` client matcher resolves through the same table, and
-		// re-resolves on every swap, so a device keeps its group across a
-		// renewal that moved it.
+		// Refresh MAC matchers on lease changes so devices keep their groups across
+		// IP changes.
 		a.dhcp.Subscribe(func(t *dhcp.Table) { a.registry.SetLeaseLookup(leaseAddrOf(t)) })
 	}
 	stages = append(stages, a.resolver.Middleware(), a.dnsCache.Middleware())
@@ -629,9 +615,8 @@ func (a *App) Start(ctx context.Context) error {
 		slog.Error("compiling filters from the list cache at startup failed", "err", err)
 	}
 
-	// Also before binding: the first query a listener answers must already
-	// know about a pause the previous run was in the middle of. runCtx, not
-	// ctx, because the sink it installs outlives Start.
+	// Restore pauses before binding. The sink needs runCtx because it outlives
+	// Start.
 	a.restorePauses(runCtx)
 
 	for _, addr := range a.cfg.DNSListen {
@@ -678,9 +663,8 @@ func (a *App) Start(ctx context.Context) error {
 		DataDir:        a.cfg.DataDir,
 	}
 	if a.dhcp != nil {
-		// Both left nil on a box with no engine, which is what makes every
-		// /dhcp route but the status one a 404 and leaves every query-log row
-		// exactly as it is stored.
+		// Without Kea, only DHCP status is available and query logs skip lease
+		// enrichment.
 		deps.DHCP = a.dhcp
 		deps.LeaseHostname = a.leaseHostname
 	}
@@ -802,9 +786,7 @@ func (a *App) HTTPAddr() string { return a.apiAddr }
 
 func (a *App) ReloadClients(ctx context.Context) error { return a.registry.Reload(ctx) }
 
-// ReloadZones rebuilds the served snapshot and installs the routing table it
-// implies, in that order: the table is derived from the snapshot, so pushing it
-// first would publish the previous reload's routes.
+// ReloadZones publishes the snapshot before deriving routes from it.
 func (a *App) ReloadZones(ctx context.Context) error {
 	if err := a.resolver.Reload(ctx); err != nil {
 		return err
@@ -825,9 +807,8 @@ func (a *App) RefreshList(ctx context.Context, id int64) error {
 }
 func (a *App) NextFilterRefresh() int64 { return a.refresher.NextRefresh() }
 
-// ReloadSettings rebuilds everything applySettings owns — the forwarder, the
-// blocking mode, the encrypted listeners — for a caller that wrote settings straight
-// into the store rather than through the API.
+// ReloadSettings reapplies forwarder, blocking and listener settings after direct
+// store writes.
 func (a *App) ReloadSettings(ctx context.Context) error {
 	a.applySettings(ctx)
 	a.loadPauses(ctx)
@@ -870,9 +851,8 @@ func (a *App) Pair(ctx context.Context, req api.PairRequest) (api.PairResult, er
 	if err != nil {
 		return api.PairResult{}, err
 	}
-	// After the code is spent, not before: Registry.Pair refuses a bad code without
-	// a side effect, and a key minted ahead of it would be one more key on the TSIG
-	// page for every guess somebody made.
+	// Mint the TSIG key only after pairing succeeds so invalid attempts cannot
+	// create keys.
 	if _, err := a.ensureSyncKey(ctx); err != nil {
 		return api.PairResult{}, err
 	}
@@ -993,9 +973,7 @@ func (a *App) replicaNotifyTargets(ctx context.Context) ([]zones.NotifyTarget, e
 	if len(reps) == 0 {
 		return nil, nil
 	}
-	// No designated key means no replica is following this main's zones at
-	// all: a replica's derived secondaries transfer under the sync key, so
-	// there is nothing an unsigned NOTIFY would usefully invite.
+	// Replicas need the sync key to transfer zones, so skip unsigned notifications.
 	syncKey := a.replicas.SyncKeyName(ctx)
 	if syncKey == "" {
 		return nil, nil
@@ -1005,10 +983,8 @@ func (a *App) replicaNotifyTargets(ctx context.Context) ([]zones.NotifyTarget, e
 		if r.Stale {
 			continue
 		}
-		// dns_addr is exactly the `host:port` half of one notify_to entry, so
-		// it is read by that format's own parser rather than assembled here:
-		// an address the format cannot express is dropped with a line saying
-		// so, instead of becoming a target nothing can ever send to.
+		// Parse dns_addr as a NOTIFY target to catch unusable addresses before
+		// sending.
 		ts, err := zones.ParseNotifyTo(r.DNSAddr + " key:" + syncKey)
 		if err != nil {
 			slog.Warn("a registered replica's dns_addr is not a usable notify target",
@@ -1068,9 +1044,7 @@ func (a *App) Shutdown(ctx context.Context) error {
 	if f := a.fwd.forwarder(); f != nil {
 		_ = f.Close()
 	}
-	// Joined rather than "first wins": a socket that would not close is a
-	// separate fact from a store that would not close, and the caller
-	// (cmd/dnsaur) prints whatever comes back.
+	// Report all shutdown failures to the caller.
 	errs = append(errs, a.st.Close())
 	return errors.Join(errs...)
 }

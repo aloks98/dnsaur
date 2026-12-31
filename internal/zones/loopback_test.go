@@ -444,9 +444,7 @@ func TestLoopbackUnsignedNotifyToAKeyedSecondaryIsRefused(t *testing.T) {
 		t.Fatal("an unsigned NOTIFY to a keyed secondary caused a transfer")
 	}
 
-	// The absence above proves only that no transfer happened — which is also what a
-	// NOTIFY that never left the process, or never reached the secondary, would look
-	// like.
+	// Verify delivery too because a lost NOTIFY would also produce no transfer.
 	rows, err := primary.st.Notifies().ByZone(ctx, primary.zoneID)
 	if err != nil {
 		t.Fatalf("ByZone: %v", err)

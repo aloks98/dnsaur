@@ -93,9 +93,7 @@ type Forwarder struct {
 	fmu       sync.Mutex
 	failCache map[failKey]time.Time
 
-	// closed records that Close has run, so a second call is a real no-op rather
-	// than a second walk over every exchanger, and so an owner's lifecycle handling
-	// can be asserted on.
+	// closed makes repeated Close calls idempotent.
 	closed atomic.Bool
 }
 
@@ -128,9 +126,6 @@ func New(cfg Config) (*Forwarder, error) {
 	for _, u := range ups {
 		f.def = append(f.def, newUp(u, cfg.Timeout))
 	}
-	// The conditional table is built through the same path a runtime swap
-	// takes, so there is one construction path and the existing
-	// conditional-routing tests are the proof construction did not change.
 	if err := f.SetConditional(cfg.Conditional); err != nil {
 		return nil, err
 	}
@@ -224,18 +219,16 @@ func (f *Forwarder) SetConditional(routes map[string][]string) error {
 	}
 
 	t := &condTable{
-		// One shared DomainSet across all suffixes so Match's
-		// most-specific-wins gives deterministic longest-suffix routing,
-		// instead of iterating per-suffix sets in randomized map order.
+		// Use one DomainSet so the longest suffix wins independently of map
+		// iteration order.
 		set:    filter.NewDomainSet(),
 		routes: make(map[string][]*up, len(routes)),
 	}
 	kept := map[*up]bool{}
 	for suffix, addrs := range routes {
 		if len(addrs) == 0 {
-			// A suffix with no upstreams still claims the name: pick returns
-			// an empty slice, every attempt fails, and the handler answers
-			// SERVFAIL rather than falling through to the defaults.
+			// An empty route still claims its suffix and must return SERVFAIL
+			// without using default upstreams.
 			t.set.Add(suffix)
 			t.routes[strings.ToLower(strings.TrimSuffix(suffix, "."))] = nil
 			continue
@@ -380,11 +373,8 @@ func (f *Forwarder) race(ctx context.Context, m *dns.Msg, ups []*up) (*dns.Msg, 
 	ch := make(chan result, len(ups))
 	for _, u := range ups {
 		go func(u *up) {
-			// dnssrv.Recover wraps the handler's own goroutine, and this is
-			// not it: a panic below the transport seam has nothing between
-			// it and the runtime, and takes the whole server down rather
-			// than one query. Reported as a failure of this attempt, so the
-			// other upstreams still decide the query.
+			// Recover in each worker because the handler cannot catch its panics.
+			// Other upstreams can still answer.
 			defer func() {
 				if p := recover(); p != nil {
 					slog.Error("panic in upstream exchange", "addr", u.addr, "panic", p)

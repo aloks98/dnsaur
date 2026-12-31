@@ -100,9 +100,7 @@ func TestBuildRecordRefusesTypesTheServerCannotServe(t *testing.T) {
 	}
 }
 
-// A row whose rdata does not parse is skipped at query time and says nothing — the
-// record simply stops existing, and inside a zone that is an authoritative NODATA
-// rather than a lookup that goes elsewhere.
+// Unparseable data yields authoritative NODATA without forwarding the query.
 func TestNewZoneWarnsAboutARowItCannotServe(t *testing.T) {
 	var buf bytes.Buffer
 	prev := slog.Default()

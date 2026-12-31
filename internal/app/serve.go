@@ -47,9 +47,8 @@ type running struct {
 	certPath, keyPath string
 }
 
-// servingReconciler owns the two encrypted listeners' lifecycle: which are up, the
-// servingState the last reconcile pass computed, and the one CertProvider both of
-// them are built from.
+// servingReconciler manages DoT and DoH listeners and their shared certificate
+// provider.
 type servingReconciler struct {
 	// passMu serialises whole reconcile passes against each other, and against
 	// shutdownAll.
@@ -77,9 +76,7 @@ func (r *servingReconciler) snapshot() (dot, doh *running) {
 	return r.dot, r.doh
 }
 
-// certProviderFor returns the CertProvider DoT and DoH should both build their
-// tls.Config from for certPath/keyPath, building a fresh one only when those paths
-// differ from what is already cached.
+// certProviderFor reuses the shared provider until either certificate path changes.
 func (r *servingReconciler) certProviderFor(certPath, keyPath string) *dnssrv.CertProvider {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -113,9 +110,8 @@ func (r *servingReconciler) dropCertProvider() {
 	r.certPath, r.keyPath = "", ""
 }
 
-// commit installs the outcome of a reconcile pass — the listeners now
-// running (or nil) and the state describing them — after every Start and
-// Shutdown that pass needed has already happened.
+// commit publishes listeners and their status after all starts and shutdowns
+// finish.
 func (r *servingReconciler) commit(dot, doh *running, state servingState) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -161,9 +157,7 @@ type protoWant struct {
 	certPath, keyPath string
 }
 
-// settingsSnapshot is everything reconcileServing needs from the settings
-// store, read together so a single read failure can abort the whole pass
-// rather than being absorbed key by key.
+// settingsSnapshot lets a single read failure abort the entire reconciliation.
 type settingsSnapshot struct {
 	certPath, keyPath string
 	dot, doh          protoWant
@@ -325,15 +319,12 @@ func reconcileOne(cur *running, want protoWant, start func(addr string) (listene
 	unchanged := cur != nil && cur.addr == want.addr &&
 		cur.certPath == want.certPath && cur.keyPath == want.keyPath
 	if unchanged {
-		// Leave strictly alone: the desired configuration has not changed, so
-		// nothing here may touch the socket — including the certificate it is
-		// serving.
+		// Keep the live socket and certificate untouched when settings are
+		// unchanged.
 		return cur, protocolState{Enabled: true, Listening: true, Addr: cur.l.Addr()}
 	}
 	if cur != nil {
-		// The configuration changed — address, certificate, or both:
-		// stop-then-start, because the new listener cannot bind while the
-		// old one still holds the address.
+		// Release the address before trying to bind its replacement.
 		shutdownListener(cur.l)
 	}
 

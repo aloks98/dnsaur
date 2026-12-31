@@ -22,9 +22,8 @@ import (
 // NOERROR.
 var ErrNotifyDelivered = errors.New("notify answered")
 
-// ErrNotifyUnreachable marks RFC 1996 §3.6's second stop condition, "an ICMP message
-// indicating that the port is unreachable", which Go surfaces as ECONNREFUSED on the
-// read from a connected UDP socket.
+// ErrNotifyUnreachable maps UDP ECONNREFUSED to the ICMP stop condition in RFC 1996
+// §3.6.
 var ErrNotifyUnreachable = errors.New("notify target unreachable")
 
 // defaultNotifySendTimeout bounds how long one Send waits for a response before it
@@ -75,9 +74,8 @@ func (s *udpSender) Send(ctx context.Context, target NotifyTarget, zone string, 
 	var failures []error
 	unreachable := 0
 	for _, addr := range addrs {
-		// Checked before each attempt, exactly as Transfer's own primary loop
-		// does, so a cancellation mid-fan-out reports as one instead of as a
-		// confusing per-address I/O error.
+		// Check cancellation before each address so shutdown isn't reported as a
+		// peer error.
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -140,11 +138,7 @@ func (s *udpSender) sendTo(ctx context.Context, addr string, zone string, key *s
 		reply, err := co.ReadMsg()
 		if err != nil {
 			if reply == nil {
-				// A socket-level failure — the deadline elapsed, the kernel
-				// returned ECONNREFUSED, or the connection is otherwise
-				// gone. co.ReadMsgHeader only returns a nil message when the
-				// underlying read itself failed (dns.Conn.ReadMsg), so
-				// nothing more is coming; end the attempt.
+				// A nil reply means the socket read failed. End this attempt.
 				return classifyNotifyErr(err)
 			}
 			// A message-level failure: the packet didn't even unpack, or it carried

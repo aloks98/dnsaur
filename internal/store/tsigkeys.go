@@ -93,9 +93,7 @@ func (t *tsigKeyStore) Update(ctx context.Context, k TSIGKey) error {
 	if n > 0 {
 		return nil
 	}
-	// Nothing was updated, and the two reasons for that are different
-	// answers to the caller — the same split Delete makes: the key never
-	// existed (404), or it is spoken for by name (409).
+	// Distinguish a missing key (404) from a key referenced by name (409).
 	if _, found, err := t.Get(ctx, k.ID); err != nil {
 		return err
 	} else if !found {
@@ -142,9 +140,7 @@ func (t *tsigKeyStore) Delete(ctx context.Context, id int64) error {
 	if n > 0 {
 		return nil
 	}
-	// Nothing was deleted, and the two reasons for that are different
-	// answers to the caller: the key never existed (404), or it is spoken
-	// for (409).
+	// Distinguish a missing key (404) from one still in use (409).
 	if _, found, err := t.Get(ctx, id); err != nil {
 		return err
 	} else if !found {

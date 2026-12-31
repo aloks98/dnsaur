@@ -64,10 +64,8 @@ func WithMaxConcurrentTransfers(n int) TransferServerOption {
 	}
 }
 
-// ReplicaAllow answers whether a transfer of a primary zone, verified under
-// keyName from peer, is a registered replica's pull. internal/app answers it
-// from the replica registry: the key is the one sync.tsig_key_id designates,
-// and the peer is the host of some registered replica's dns_addr.
+// ReplicaAllow checks the verified sync key and peer address against registered
+// replicas.
 type ReplicaAllow func(keyName string, peer netip.Addr) bool
 
 // WithReplicaAllow installs that clause. Production passes it on a main;
@@ -105,9 +103,8 @@ type refusal struct {
 // ServeTransfer answers one transfer query.
 func (t *TransferServer) ServeTransfer(ctx context.Context, w dns.ResponseWriter, q *dns.Msg, key string, tsigErr error) {
 	if err := t.serve(ctx, w, q, key, tsigErr); err != nil {
-		// Nothing above can act on it: the connection is this handler's, and
-		// a peer that has gone away mid-transfer is the ordinary case rather
-		// than a fault of this server.
+		// The peer may disconnect mid-transfer, and the caller cannot recover this
+		// connection.
 		slog.Warn("zone transfer ended early", "qname", qnameOf(q), "peer", peerAddr(w), "err", err)
 	}
 }
@@ -118,9 +115,7 @@ func (t *TransferServer) serve(ctx context.Context, w dns.ResponseWriter, q *dns
 
 	_, isUDP := w.RemoteAddr().(*net.UDPAddr)
 	if ref == nil && isUDP && q.Question[0].Qtype == dns.TypeAXFR {
-		// RFC 5936 §4.2: "AXFR sessions over UDP transport are not defined."
-		// It names no rcode, so NOTIMP is ours, and it is the honest one for
-		// a transport this server does not implement.
+		// AXFR over UDP is undefined (RFC 5936 §4.2). We answer NOTIMP.
 		ref = &refusal{rcode: dns.RcodeNotImplemented, reason: "AXFR over UDP is not defined"}
 	}
 
@@ -141,9 +136,7 @@ func (t *TransferServer) serve(ctx context.Context, w dns.ResponseWriter, q *dns
 			slog.Info("zone transfer answered with a serial",
 				"zone", z.Name, "peer", peer, "key", key, "serial", z.SOASerial,
 				"transport", "tcp", "client_serial", serial)
-			// Recorded like any other transfer request that arrived over TCP:
-			// a peer asked and was answered, which is what last_xfr_at and
-			// last_xfr_peer say.
+			// The transfer history includes refused TCP requests.
 			t.note(context.WithoutCancel(ctx), z, peer, "")
 			return answerSOAOnly(w, q, z, key, tsigErr)
 		}
@@ -188,24 +181,16 @@ func (t *TransferServer) serve(ctx context.Context, w dns.ResponseWriter, q *dns
 	// deadline itself.
 	stopWatchdog := watchStalledWrite(ctx, w)
 	envelopes, err := stream(ctx, w, q, answer, key, tsigErr)
-	// Before freeSlot, and unconditionally: past this point the stream is over
-	// and the connection is the server's to keep, so a ctx that ends a moment
-	// later (dnssrv cancels it the instant ServeTransfer returns) must not
-	// close a connection that is no longer being written to.
+	// Stop the watchdog before releasing the slot so later cancellation cannot
+	// close a connection returned to the server.
 	stopWatchdog()
 	// The slot bounds a stalled WriteMsg; it has nothing to do with the bookkeeping
 	// below, which is a synchronous database write.
 	freeSlot()
 	if err != nil {
-		// A stream that errors partway (a peer gone mid-transfer) is not a
-		// served transfer: ServeTransfer's own "zone transfer ended early"
-		// warning covers it, and nothing here claims otherwise.
 		return err
 	}
 
-	// dur and the envelope count are only known once the stream has
-	// actually finished, which is why the served log and the state write
-	// both happen after it rather than before, unlike every refusal above.
 	dur := t.now().Sub(start)
 	slog.Info("zone transfer served",
 		"zone", z.Name, "peer", peer, "key", key, "serial", z.SOASerial,
@@ -225,9 +210,8 @@ func (t *TransferServer) refuse(ctx context.Context, w dns.ResponseWriter, q *dn
 	} else {
 		attrs = append([]any{"qname", qnameOf(q)}, attrs...)
 	}
-	// Warn is for the refusal an operator is hunting: a peer the ACL turned away
-	// from a zone this server holds, which is what "ns2 has stopped updating" nearly
-	// always is.
+	// Warn on ACL refusals for hosted zones so operators can diagnose stalled
+	// secondaries.
 	level := slog.LevelWarn
 	if z == nil || isUDP {
 		level = slog.LevelDebug
@@ -260,9 +244,7 @@ func (t *TransferServer) note(ctx context.Context, z *Zone, peer netip.Addr, rea
 	t.lastNote[z.ID] = noteState{at: now, reason: reason}
 	t.mu.Unlock()
 
-	// peer.String(): netip.Addr carries no port at all — peerAddr already
-	// discarded it, since an ephemeral source port is a different number
-	// every time and identifies nothing.
+	// Omit the ephemeral source port when identifying the peer.
 	if err := t.zs.NoteTransferRequest(ctx, z.ID, now.UnixMilli(), peer.String(), reason); err != nil {
 		// The records are what the transfer is for; the bookkeeping is not worth
 		// failing it over.
@@ -288,9 +270,8 @@ func (t *TransferServer) decide(q *dns.Msg, peer netip.Addr, key string, tsigErr
 		return nil, &refusal{rcode: dns.RcodeFormatError, reason: fmt.Sprintf("qtype %s is neither AXFR nor IXFR", dns.Type(question.Qtype))}
 	}
 
-	// Apex, not Find: an AXFR names an apex exactly, and walking suffixes would
-	// answer a query for sub.e412.in with e412.in — a zone the peer did not ask for
-	// and may not be permitted.
+	// Match the exact apex. Suffix lookup could return a parent zone the peer never
+	// requested.
 	z := t.res.Snapshot().Apex(question.Name)
 	switch {
 	case z == nil:
@@ -320,9 +301,7 @@ func (t *TransferServer) decide(q *dns.Msg, peer netip.Addr, key string, tsigErr
 		case errors.Is(tsigErr, dnssrv.ErrTSIGUnsigned):
 			key = ""
 		case errors.Is(tsigErr, dns.ErrSecret), errors.Is(tsigErr, dns.ErrKeyAlg):
-			// A key is the triple (name, algorithm, secret), so a name this
-			// server does not hold and a name under an algorithm it was not
-			// created with are the same answer: we have no such key.
+			// A key name with the wrong algorithm is also an unknown key.
 			return z, &refusal{rcode: dns.RcodeNotAuth, tsigCode: dns.RcodeBadKey, reason: "TSIG key is unknown or names the wrong algorithm"}
 		case errors.Is(tsigErr, dns.ErrSig):
 			return z, &refusal{rcode: dns.RcodeNotAuth, tsigCode: dns.RcodeBadSig, reason: "TSIG signature did not verify"}
@@ -337,9 +316,7 @@ func (t *TransferServer) decide(q *dns.Msg, peer netip.Addr, key string, tsigErr
 
 	entries, err := ParseACL(z.AllowTransfer)
 	if err != nil {
-		// Fails closed. The API validates on write, so an unparseable value
-		// means a hand-edited database; honouring the entries before the bad
-		// one would make a typo silently widen the ACL.
+		// Reject the entire malformed ACL so a typo cannot widen access.
 		return z, &refusal{rcode: dns.RcodeRefused, reason: fmt.Sprintf("allow_transfer does not parse, refusing every transfer: %v", err)}
 	}
 	if !ACLAllows(entries, peer, key) && !t.replicaMayPull(z, peer, key, tsigErr) {
@@ -374,9 +351,7 @@ func zoneAnswer(z *Zone) ([]dns.RR, error) {
 				// two places for one.
 				continue
 			}
-			// ToRR is the renderer the query path uses, so what a secondary
-			// receives is what a querier is answered with rather than a
-			// second spelling of it.
+			// Render records exactly as the query path does.
 			rr, err := ToRR(RecordFQDN(z.Name, name), rec)
 			if err != nil {
 				return nil, fmt.Errorf("zone %s: record %s %s will not render: %w", z.Name, name, rec.Type, err)
@@ -418,18 +393,15 @@ func stream(ctx context.Context, w dns.ResponseWriter, q *dns.Msg, answer []dns.
 			m.SetEdns0(dns.DefaultMsgSize, false)
 		}
 		if req != nil {
-			// RFC 8945 §5.3.1: "The TSIG MUST be included on all DNS messages
-			// in the response." A fresh stub per message, because WriteMsg
-			// fills this one in and chains its MAC into the next.
+			// Give each reply a fresh TSIG so WriteMsg can chain signatures (RFC
+			// 8945 §5.3.1).
 			m.Extra = append(m.Extra, dnssrv.ReplyTSIG(m, key, req))
 		}
 		if err := w.WriteMsg(m); err != nil {
 			return i, err
 		}
-		// After the first, §5.3.1 digests only the timers: "Note that only
-		// the timers are included in the second and subsequent messages, not
-		// all the TSIG variables." The flag lives on the writer, next to the
-		// running MAC it belongs with, so it is set here rather than carried.
+		// After the first message, only the TSIG timers enter the digest (RFC 8945
+		// §5.3.1).
 		w.TsigTimersOnly(true)
 	}
 	return len(envelopes), nil
@@ -532,9 +504,8 @@ func errorTSIG(q *dns.Msg, code uint16, now time.Time) *dns.TSIG {
 		OrigId:     q.Id,
 	}
 	if code == dns.RcodeBadTime {
-		// The client's own time goes back in Time Signed, so the peer can
-		// verify a reply its clock disagrees with; ours goes in Other Data,
-		// so it can see by how much.
+		// Echo the client's time for verification and put the server's time in
+		// Other Data to show clock skew.
 		rr.TimeSigned = req.TimeSigned
 		var b [6]byte
 		secs := uint64(now.Unix())
@@ -547,9 +518,7 @@ func errorTSIG(q *dns.Msg, code uint16, now time.Time) *dns.TSIG {
 	return rr
 }
 
-// requestTSIG returns the TSIG a reply to q must be signed under, or nil when there
-// is nothing to sign with: a request that carried no signature, or one whose
-// signature did not verify.
+// requestTSIG returns the verified request signature or nil.
 func requestTSIG(q *dns.Msg, key string, tsigErr error) *dns.TSIG {
 	if tsigErr != nil || key == "" {
 		return nil
@@ -557,9 +526,8 @@ func requestTSIG(q *dns.Msg, key string, tsigErr error) *dns.TSIG {
 	return q.IsTsig()
 }
 
-// signIfVerified attaches the stub TSIG that makes WriteMsg sign m under the key the
-// request verified under, for the paths that write one message and so need no room
-// reserved for the signature in advance.
+// signIfVerified asks WriteMsg to sign a single reply with the verified request
+// key.
 func signIfVerified(m *dns.Msg, q *dns.Msg, key string, tsigErr error) {
 	if req := requestTSIG(q, key, tsigErr); req != nil {
 		m.Extra = append(m.Extra, dnssrv.ReplyTSIG(m, key, req))
@@ -597,9 +565,7 @@ func watchStalledWrite(ctx context.Context, w dns.ResponseWriter) func() {
 	stopped := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
 		defer close(stopped)
-		// The peer receives whatever the kernel already accepted and then a
-		// closed connection, which is what a transfer that ran out of time
-		// looks like from the far end. It retries on its own SOA schedule.
+		// Closing a stalled stream lets the peer retry on its SOA schedule.
 		_ = w.Close()
 	})
 	return func() {

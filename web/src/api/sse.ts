@@ -20,9 +20,7 @@ export function subscribeQueries(
   onEntry: (entry: QueryEntry) => void,
   onState: (state: SseState) => void,
 ): () => void {
-  // Every browser dnsaur targets has EventSource; this guard only matters
-  // for environments that don't (jsdom has no EventSource at all), so a
-  // stray render doesn't throw — report "closed" and no-op.
+  // Treat environments without EventSource, including jsdom, as disconnected.
   if (typeof EventSource === "undefined") {
     onState("closed");
     return () => {};

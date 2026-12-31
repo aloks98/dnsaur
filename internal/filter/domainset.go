@@ -15,10 +15,8 @@ func (s *DomainSet) Add(domain string) { s.m[normalize(domain)] = struct{}{} }
 // Match returns the most-specific entry that is qname or a parent
 // domain of qname, matching only on whole-label boundaries.
 func (s *DomainSet) Match(qname string) (string, bool) {
-	// Walking outwards from the full name means the first hit is the most
-	// specific one, so there is nothing to compare afterwards. Each step
-	// reslices past a label separator: no allocation, and `notexample.com`
-	// never reaches `example.com` because the walk only lands on boundaries.
+	// Walk label boundaries from the full name to find the most specific match
+	// first.
 	for q := normalize(qname); ; {
 		if _, ok := s.m[q]; ok {
 			return q, true

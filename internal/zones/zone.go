@@ -121,9 +121,7 @@ func NewIndex(zs []Zone) *Index {
 	return idx
 }
 
-// Apex returns a pointer into the Index's own zone slice, or nil — the served zone
-// itself and not a copy, so it is to be read and never written (see
-// Resolver.Snapshot for what writing through it costs).
+// Apex returns a read-only pointer into the shared zone index, or nil if absent.
 func (idx *Index) Apex(name string) *Zone {
 	i, ok := idx.byApex[normalizeName(name)]
 	if !ok {

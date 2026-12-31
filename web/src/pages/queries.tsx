@@ -426,9 +426,6 @@ const QUERY_COLUMNS: ColumnDef<QueryEntry>[] = [
       return (
         <>
           {selected && (
-            // Also what tints the row: styles/app.css has no hand-written
-            // rule for this — `has-data-selected:bg-card` on the row picks
-            // this element up. One marker, both effects.
             <span
               data-selected=""
               aria-hidden="true"
@@ -732,9 +729,7 @@ function QueryTable({
 interface RawField {
   name: string;
   value: string;
-  /** What a zero/empty value actually means. The contract's zero values are
-   * not "missing data" — each one says something specific — and an
-   * unannotated `list_id 0` reads as a bug in the log. */
+  /** Explain the API's sentinel values, such as list_id zero. */
   note?: string;
 }
 
@@ -777,9 +772,7 @@ function rawRow(entry: QueryEntry): RawField[] {
   ];
 }
 
-/** What matched, in one line. The group is named, not assumed: a rule that
- * governs this row lives in the row's *client's* group (see groupForEntry),
- * and "rule #1" means nothing without saying which group's rule #1. */
+/** Rule IDs need the client's group for context. */
 function matchTitle(entry: QueryEntry, groupName?: string, list?: List): string {
   if (entry.rule_id > 0) {
     return groupName === undefined
@@ -878,9 +871,7 @@ function ActionStrip({
 }) {
   const action = entry.decision === "blocked" ? "allow" : "block";
   const done = status === "blocked" || status === "allowed";
-  // A rule needs a pattern, and a row with no question has none: the POST
-  // would carry `pattern: ""` and come back 400, after the button had
-  // already promised to write it.
+  // A query without a question has no pattern to submit.
   const unnamed = entry.q_name === "";
   const held = disabled || unnamed;
   const heldReason = unnamed ? "This query carried no name to write a rule for" : disabledReason;
@@ -903,9 +894,6 @@ function ActionStrip({
             type="button"
             className="h-11 min-w-32 shrink-0 sm:h-9"
             disabled={status === "pending" || held}
-            // Still visible while unavailable, just visibly inert and carrying
-            // the reason — silently having no affordance is how "why can't I
-            // block from here?" starts.
             title={held ? heldReason : undefined}
             onClick={() => onQuickRule(action, entry)}
           >
@@ -1145,9 +1133,7 @@ function Footer({
 // --- page --------------------------------------------------------------------
 
 export function QueryLog() {
-  // `replace`, everywhere the filters are written: they are a view setting,
-  // not a navigation, and typing eight characters into the search box is not
-  // eight entries in the back stack.
+  // Replace the current history entry so typing a filter doesn't fill the back stack.
   const [params, setParams] = useSearchParams();
   const [range, setRange] = useState<QueryRange>(emptyRange);
   const filters = useMemo(() => filtersFromParams(params, queryBounds(range)), [params, range]);
@@ -1196,9 +1182,7 @@ export function QueryLog() {
     [groups.data, selectedGroupId],
   );
 
-  // Only once a row is selected: with nothing selected there is no group to
-  // ask about, and falling back to group 1 fetched a ruleset the page had no
-  // use for on every mount.
+  // Wait for a selection before fetching its group's rules.
   const rules = useRules(selectedGroupId ?? DEFAULT_GROUP_ID, {
     enabled: selectedGroupId !== null,
   });
@@ -1244,10 +1228,8 @@ export function QueryLog() {
   );
 
   const copyRow = useCallback((entry: QueryEntry) => {
-    // Optional-chaining the call would `await undefined` and then toast a
-    // success for a copy that never happened — the clipboard API is absent
-    // outside secure contexts, which is exactly where a homelab instance
-    // reached over plain HTTP lives.
+    // Guard against missing clipboard access on HTTP so a skipped copy cannot report
+    // success.
     if (!navigator.clipboard) {
       toast.error("Couldn't copy — this browser won't allow clipboard access here");
       return;
@@ -1392,10 +1374,6 @@ export function QueryLog() {
       />
       <div className="flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {/* The one surface this page never had: a background or next-page
-              fetch that fails with rows still in hand used to render
-              nothing at all, leaving a stale table that looked live. Every
-              other screen shows this over still-valid data. */}
           {paged.isError && pagedEntries.length > 0 && (
             <Prose className="border-b border-border">
               <StaleDataAlert

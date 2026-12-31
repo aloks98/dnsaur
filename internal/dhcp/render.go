@@ -34,10 +34,8 @@ var clientClassesFrom = [3]int{3, 0, 0}
 // Peer is one member of the HA pair as the hook wants it.
 type Peer struct{ Name, URL, Role string }
 
-// RenderInput is everything the engine's configuration is made of: the
-// synced tables, the settings that back them, and the handful of local facts
-// (socket, interfaces, hook directory, engine version, own address) that
-// differ between the two boxes of a pair.
+// RenderInput combines synced DHCP configuration with host-specific engine and
+// network details.
 type RenderInput struct {
 	Scopes       []store.Scope
 	Reservations []store.Reservation
@@ -68,9 +66,7 @@ type RenderInput struct {
 	ThisServer string
 	Peers      []Peer
 
-	// DNSServers is the automatic domain-name-servers list in the order clients are
-	// handed it — the same order on both boxes of a pair, which is what DHCP-level
-	// failover needs from DNS.
+	// DNSServers lists resolvers in the same failover order on both peers.
 	DNSServers []string
 	LocalAddrs []netip.Prefix
 }
@@ -130,9 +126,7 @@ func renderHooks(in RenderInput) ([]any, error) {
 	}
 	peers := make([]any, 0, len(in.Peers))
 	for _, p := range in.Peers {
-		// Both entries, not just this box's own: the pair is rendered
-		// identically on both boxes, so a partner with no host is this
-		// box's configuration to refuse as much as its own is.
+		// Validate both hosts because each peer renders the entire pair.
 		if u, err := url.Parse(p.URL); err != nil || u.Hostname() == "" {
 			return nil, noPeerHost(in)
 		}
@@ -202,9 +196,7 @@ func renderSubnets(in RenderInput) ([]any, []any, error) {
 			return nil, nil, err
 		}
 		subnet := map[string]any{"id": s.ID, "subnet": s.CIDR}
-		// No pools at all is how Kea is told "reservations only": there is
-		// no flag for it, and a pool the scope still carries is not one the
-		// engine should be handing out of.
+		// Kea implements reservations-only subnets by omitting all pools.
 		if !s.ReservationsOnly && len(s.Pools) > 0 {
 			pools, guard, err := renderPools(in.KeaVersion, s, classes)
 			if err != nil {
@@ -221,9 +213,7 @@ func renderSubnets(in RenderInput) ([]any, []any, error) {
 		if !s.MatchClientID {
 			subnet["match-client-id"] = false
 		}
-		// A subnet that overrides the lifetime needs its own timers too:
-		// left to inherit the global ones, a short-lease scope would tell
-		// clients to renew after their lease had already expired.
+		// Recalculate timers for shorter leases so renewal precedes expiry.
 		if s.LeaseSeconds > 0 {
 			subnet["valid-lifetime"] = s.LeaseSeconds
 			subnet["renew-timer"] = renewTimer(s.LeaseSeconds)
@@ -313,9 +303,8 @@ func renderClasses(cs []store.Class) ([]any, error) {
 		if options := renderClientOptions(c.ClientOptions, c.DNSServers, c.Domain); len(options) > 0 {
 			class["option-data"] = options
 		}
-		// The fixed header fields are not options, and a class's win over
-		// the subnet's (Kea sets them from the classes after the subnet), so
-		// a class with no pool still boots its members from its own file.
+		// Kea applies class boot fields after subnet fields, even for classes
+		// without a pool.
 		pxeFields(class, c.ClientOptions)
 		out = append(out, class)
 	}
@@ -452,9 +441,7 @@ func localAddrIn(local []netip.Prefix, s store.Scope) (string, error) {
 		return "", fmt.Errorf("scope %s: parsing cidr %q: %w", s.Name, s.CIDR, err)
 	}
 	for _, p := range local {
-		// Unmap first: a v4 address the kernel reported in its 4-in-6
-		// spelling is the same address, and neither Is4 nor Contains would
-		// say so while it wears ::ffff:.
+		// Unmap IPv4-mapped addresses before Is4 and prefix checks.
 		if a := p.Addr().Unmap(); a.Is4() && !a.IsLoopback() && cidr.Contains(a) {
 			return a.String(), nil
 		}

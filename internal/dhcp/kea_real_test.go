@@ -157,9 +157,8 @@ func TestRealEngine(t *testing.T) {
 	}
 }
 
-// engineFacts is what the manager reads out of config-get before it renders: the
-// directory the engine's own hook libraries sit in, and the control socket it was
-// started with.
+// engineFacts reads the hook directory and control socket from Kea's active
+// configuration.
 func engineFacts(t *testing.T, cfg map[string]any, socket string) (hookDir, socketName string) {
 	t.Helper()
 	dhcp4, _ := cfg["Dhcp4"].(map[string]any)
@@ -208,8 +207,8 @@ func realClasses(t *testing.T, c *dhcp.Client, base dhcp.RenderInput) {
 	in.Classes = []store.Class{
 		{ID: 1, Name: "iot", Matchers: []string{"mac:a4:cf:12"},
 			ClientOptions: store.ClientOptions{DNSServers: "172.17.0.9", Domain: "iot.lan"}},
-		// No pool names it. Its DNS server is one the scope sets, so it must
-		// lose; its boot file is one the scope leaves blank, so it must win.
+		// The scope overrides this class's DNS server but leaves its boot file in
+		// effect.
 		{ID: 2, Name: "pxe", Matchers: []string{"vendor:PXEClient"},
 			ClientOptions: store.ClientOptions{DNSServers: "172.17.0.99", BootFile: "bootx64.efi"}},
 	}

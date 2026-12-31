@@ -192,9 +192,7 @@ const matcherSchema = z
       return fail("Zone IDs can't be combined with a CIDR range — drop the /prefix, or the %zone");
     }
     if (!/^\d+$/.test(prefix)) return fail("CIDR prefix must be a number");
-    // netip.ParsePrefix rejects any multi-character prefix not starting
-    // 1-9, so "/024" and "/+4" are errors there even though they'd parse
-    // as 24 and 4 by themselves. "/0" alone is fine.
+    // Match netip.ParsePrefix by rejecting signs and leading zeros while allowing /0.
     if (prefix.length > 1 && !/^[1-9]/.test(prefix)) {
       return fail("CIDR prefix can't have a leading zero — write /24, not /024");
     }

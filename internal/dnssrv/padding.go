@@ -2,9 +2,7 @@ package dnssrv
 
 import "github.com/miekg/dns"
 
-// PaddingBlockQuery is RFC 8467 §4.1's recommended client block size: every
-// query is rounded up to a multiple of this, so its length says nothing
-// about the name inside it.
+// PaddingBlockQuery is the recommended query block size in RFC 8467 §4.1.
 const PaddingBlockQuery = 128
 
 // PaddingBlockResponse is RFC 8467 §4.2's server profile.
@@ -30,9 +28,8 @@ func Pad(m *dns.Msg, block int) error {
 		pad = &dns.EDNS0_PADDING{}
 		opt.Option = append(opt.Option, pad)
 	}
-	// Measured with the option present but empty, so the four bytes of
-	// option header are already counted and the padding added below is the
-	// only thing that still has to fit.
+	// Include the empty option so the size already accounts for its four-byte
+	// header.
 	pad.Padding = nil
 	wire, err := m.Pack()
 	if err != nil {

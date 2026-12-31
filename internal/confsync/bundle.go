@@ -1,7 +1,5 @@
-// Package confsync holds the pure logic a replica's pull loop runs on a
-// bundle before it ever reaches the store: turning the main's zones into the
-// replica's own, and refusing a bundle whose references don't hold
-// together before ImportBundle spends a transaction on it.
+// Package confsync derives replica zones and validates bundle references before
+// import.
 package confsync
 
 import (

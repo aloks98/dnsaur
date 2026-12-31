@@ -19,9 +19,8 @@ const (
 	pairingMaxAttempts = 5
 )
 
-// pairingState is the live code, as `sync.pairing` holds it: never the code
-// itself, only what is needed to recognise it, time it out and count the
-// guesses against it.
+// pairingState stores verification data, expiry and the attempt count without
+// retaining the plaintext code.
 type pairingState struct {
 	Hash      string `json:"hash"`
 	ExpiresAt int64  `json:"expires_at"`

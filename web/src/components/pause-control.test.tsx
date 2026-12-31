@@ -119,10 +119,7 @@ test("a failed pause shows an error toast and doesn't get stuck", async () => {
   expect(screen.getByText("Blocking active")).toBeInTheDocument();
 });
 
-/**
- * Make the next poll fail and let the failure land: the query settles into `error`
- * with its previous data intact, and React is given time to commit a render off it.
- */
+/** Wait for the failed poll to settle with cached data intact. */
 async function failPollAndSettle(queryClient: QueryClient) {
   await act(async () => {
     await queryClient.refetchQueries({ queryKey: blockingKeys.status(0) });

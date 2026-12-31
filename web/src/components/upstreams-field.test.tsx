@@ -4,10 +4,6 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { parseUpstreams } from "../lib/upstreams";
 import { UpstreamsField } from "./upstreams-field";
 
-// UpstreamsField has no react-query/router dependency (unlike pause-control.tsx), so
-// plain `render` is enough — see dnsaur-logo.test.tsx for the same no-providers
-// shape.
-
 test("given a plain value, the Plain transport is selected and there is no Server name field", () => {
   render(
     <UpstreamsField value="1.1.1.1:53,1.0.0.1:53" onChange={vi.fn<(next: string) => void>()} />,

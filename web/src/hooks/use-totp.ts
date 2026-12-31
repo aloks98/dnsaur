@@ -17,9 +17,6 @@ export function useTotpStart() {
   });
 }
 
-// Confirms enrollment and flips the account into 2FA-enabled — `me`
-// (totp_enabled) is the only client state that reflects this, so that's
-// what gets invalidated.
 export function useTotpConfirm() {
   const qc = useQueryClient();
   return useMutation({

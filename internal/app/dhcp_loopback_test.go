@@ -209,8 +209,7 @@ func TestDHCPPairRendersFromThePairing(t *testing.T) {
 		t.Fatalf("the two boxes rendered different HA peers:\n  main:    %v\n  replica: %v",
 			mainHA["peers"], replicaHA["peers"])
 	}
-	// And the one thing that must differ, or both Keas believe they are the
-	// same server.
+	// Each Kea instance needs its own this-server-name.
 	if mainHA["this-server-name"] != mainID || replicaHA["this-server-name"] != replicaID {
 		t.Fatalf("this-server-name = %q on the main and %q on the replica, want %q and %q",
 			mainHA["this-server-name"], replicaHA["this-server-name"], mainID, replicaID)
@@ -447,8 +446,8 @@ func TestDHCPRefusesAPairWithNoAddressToPairOn(t *testing.T) {
 	if status.Engine != "config rejected" {
 		t.Fatalf("engine = %q (%q), want config rejected", status.Engine, status.Message)
 	}
-	// The message is what the operator acts on, so it names the setting, and what
-	// that setting says now, and an address on this machine that would do instead.
+	// The warning should identify the setting, its invalid value and a local
+	// alternative.
 	if !strings.Contains(status.Message, "dns_listen") {
 		t.Errorf("message = %q, want it to name the setting to fix", status.Message)
 	}

@@ -28,14 +28,10 @@ var BuiltinZones = []string{
 	"0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.ip6.arpa", // ::
 	"1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.ip6.arpa", // ::1
 
-	// §4.4 (IPv6 locally-assigned local addresses, d.f.ip6.arpa) is
-	// deliberately not here — see the exclusion list in the doc comment
-	// above: fd00::/8 is ULA, a homelab's own IPv6 LAN space.
+	// Leave d.f.ip6.arpa to local ULA networks (fd00::/8).
 
-	// §4.5: IPv6 link-local addresses (RFC 4291 §2.5.6), four zones —
-	// fe80::/10 leaves two bits free within this label's nibble, which
-	// gives it four possible hex values (8-b), and the RFC lists all four
-	// individually rather than one zone per possible boundary.
+	// fe80::/10 spans four reverse zones because the next nibble ranges from 8 to b
+	// (RFC 4291 §2.5.6).
 	"8.e.f.ip6.arpa",
 	"9.e.f.ip6.arpa",
 	"a.e.f.ip6.arpa",
@@ -102,18 +98,13 @@ func seedBuiltinZones(ctx context.Context, db dbtx, dialect string) error {
 	return seedBuiltinZoneRecords(ctx, db, dialect)
 }
 
-// seedBuiltinZoneRecords inserts each builtinRecords entry that doesn't already
-// exist at its (zone, name, type) — the record-level twin of seedBuiltinZones's
-// zone-level existence check.
+// seedBuiltinZoneRecords inserts missing (zone, name, type) entries.
 func seedBuiltinZoneRecords(ctx context.Context, db dbtx, dialect string) error {
 	for _, rec := range builtinRecords {
 		var zoneID int64
 		var zoneType string
 		err := db.QueryRowContext(ctx, rebind(dialect, `SELECT id, type FROM zones WHERE name = ?`), rec.Zone).Scan(&zoneID, &zoneType)
 		if errors.Is(err, sql.ErrNoRows) {
-			// The zone itself hasn't been seeded (shouldn't happen when
-			// called from seedBuiltinZones, but a missing zone means there
-			// is nothing to add a record to either way).
 			continue
 		}
 		if err != nil {

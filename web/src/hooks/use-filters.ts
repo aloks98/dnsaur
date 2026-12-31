@@ -5,20 +5,12 @@ import type { List, Rule } from "../api/types";
 
 export const filterKeys = {
   lists: ["filters", "lists"] as const,
-  /** The common prefix of every groupLists(n) key. react-query matches
-   * invalidations by key *prefix*, and `lists` (["filters","lists"]) is a
-   * sibling of this, not a parent — so a mutation that changes which lists
-   * exist has to invalidate this too, or the Groups & Clients tab's
-   * per-group assignments keep showing a list that's already gone. */
   groups: ["filters", "groups"] as const,
   groupLists: (groupId: number) => ["filters", "groups", groupId, "lists"] as const,
   rules: (groupId: number) => ["filters", "rules", groupId] as const,
 };
 
-// Adding, toggling, or deleting a list changes both the lists table and
-// every group's assigned-list set (deleting a list removes it from the
-// groups it was assigned to, server-side), so both key trees are
-// invalidated together.
+// List changes also affect group assignments, which use a separate cache key.
 function invalidateListsEverywhere(qc: ReturnType<typeof useQueryClient>) {
   void qc.invalidateQueries({ queryKey: filterKeys.lists });
   void qc.invalidateQueries({ queryKey: filterKeys.groups });

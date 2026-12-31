@@ -56,9 +56,7 @@ import { SystemHeader, systemDialog, dialogActions } from "../components/system-
 const GRID =
   "grid grid-cols-[minmax(0,2.2fr)_1.2fr_1fr_minmax(175px,1.45fr)_44px] items-center gap-3 px-5 lg:px-8";
 const keyFormSchema = z.object({
-  // The same check the zones list's name field makes, and for the same
-  // reason: both are `dns.CanonicalName` on the other side — see
-  // lib/dns-name.ts.
+  // Apply the same DNS name rules to zones and TSIG keys.
   name: dnsNameSchema("Enter a domain name, e.g. xfer.example.com"),
   // Allow stored algorithms unknown to this build so users can still rename the key.
   algorithm: z.string().min(1),

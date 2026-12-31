@@ -58,11 +58,7 @@ interface ZoneCreateInput {
    * key:<tsig name> — see lib/acl.ts for the format.
    */
   allow_transfer?: string;
-  /**
-   * Who this zone tells when it changes (DNS NOTIFY, RFC 1996): a comma-separated
-   * list of host[:port] with an optional key:<tsig name> suffix — see lib/notify.ts
-   * for the format.
-   */
+  /** See lib/notify.ts for NOTIFY target syntax and optional signing keys. */
   notify_to?: string;
   soa_ns?: string;
   soa_mbox?: string;
@@ -143,10 +139,7 @@ export function useDeleteZone() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => api.del<void>(`/zones/${id}`),
-    // Records too, and every zone's: deleting a zone drops its own records
-    // (which no longer have a page to be stale on) but also retires the PTRs
-    // they owned from a reverse zone that is still there — see
-    // invalidateZoneAndRecords.
+    // Deleting a zone can also remove PTRs from other zones.
     onSuccess: (_data, id) => {
       void qc.invalidateQueries({ queryKey: zoneKeys.all });
       void qc.invalidateQueries({ queryKey: zoneKeys.detail(id) });
@@ -160,10 +153,7 @@ export function useZoneRecords(zoneId: number, { enabled = true }: { enabled?: b
   return useQuery({
     queryKey: zoneRecordKeys.list(zoneId),
     queryFn: () => api.get<ZoneRecord[]>(`/zones/${zoneId}/records`),
-    // The zones list asks for a count per row and there is no record_count
-    // on GET /zones to read it from, so it holds this back until the row is
-    // actually on screen — see RecordsCell (pages/zones/list.tsx). The detail
-    // page, which is the records, never passes it.
+    // Fetch counts only for visible list rows because GET /zones omits record counts.
     enabled,
   });
 }
@@ -178,9 +168,7 @@ export interface ZoneNotify {
   notified_serial: number;
   /** Unix ms of the last round that landed; 0 = never delivered. */
   notified_at: number;
-  /** How many times the current round has been tried. Reset to 0 by a
-   * delivery that lands, and by the zone's serial moving on — a budget spent
-   * against an older serial is not this round's. */
+  /** Attempts reset on successful delivery or a new zone serial. */
   attempts: number;
   /** The round budget attempts is compared against — sent alongside
    * attempts so "try 3/5" never hardcodes the denominator. */
@@ -314,10 +302,8 @@ export interface ZoneRecordChange {
   to: ZoneRecord;
 }
 
-/** The three-way diff between a zone as it stands and the file that would
- * replace it — the answer to both the dry run and the commit. `errors` is
- * empty on success; on a rejection it carries one message per problem and
- * the three lists are empty. */
+/** Dry runs and imports return the same diff. Rejections return errors with all three
+ * lists empty. */
 export interface ZoneFileDiff {
   add: ZoneRecord[];
   change: ZoneRecordChange[];

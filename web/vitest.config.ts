@@ -8,10 +8,7 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
-    // e2e/ holds Playwright specs (see playwright.config.ts) — they import
-    // `test`/`expect` from @playwright/test, not vitest, and run against a
-    // real built binary, not jsdom. Vitest's default include pattern would
-    // otherwise pick up *.spec.ts here and fail trying to run them.
+    // Exclude Playwright specs from Vitest discovery.
     exclude: [...configDefaults.exclude, "e2e/**"],
   },
 });

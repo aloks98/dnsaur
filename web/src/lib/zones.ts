@@ -40,9 +40,7 @@ export function transferErrorLead(message: string): string {
   if (cut === -1) return message;
   const head = message.slice(0, cut).trim();
   const tail = message.slice(cut + 2).trim();
-  // Both halves have to be real for the cut to be worth making: a message that
-  // ends in ": " has no failure after it, and one that starts with it has no
-  // context in front of it to set aside.
+  // Split only when both context and error text are present.
   if (head === "" || tail === "") return message;
   return tail;
 }

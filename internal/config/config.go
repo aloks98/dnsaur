@@ -37,9 +37,7 @@ type Config struct {
 	HTTPListen         string            `yaml:"http_listen"`
 	DataDir            string            `yaml:"data_dir"`
 	LogLevel           string            `yaml:"log_level"`
-	// LogFormat picks the slog handler: "json" (the default, and what every
-	// install that predates this key was already emitting) or "text", which
-	// is what a human reading `journalctl` actually wants.
+	// LogFormat selects the slog handler. Defaults to JSON.
 	LogFormat string `yaml:"log_format"`
 	// KeaSocket is the kea-dhcp4 Unix control socket. An empty path disables DHCP.
 	KeaSocket string `yaml:"kea_socket"`
@@ -92,9 +90,7 @@ func (c *Config) Effective() []Entry {
 	return out
 }
 
-// dsnPassword matches the keyword/value DSN spelling pgx also accepts
-// ("host=db password=hunter2"), which is not a URL and so is invisible to
-// net/url.
+// dsnPassword covers keyword DSNs that net/url cannot parse.
 var dsnPassword = regexp.MustCompile(`(?i)password=\S+`)
 
 func redactDSN(dsn string) string {
@@ -122,9 +118,7 @@ func listenAddrs(k *koanf.Koanf) []string {
 	return out
 }
 
-// trustedProxies reads trusted_proxies from either shape it can arrive in — a YAML
-// list or a comma-separated env value, both already flattened by koanf — and parses
-// each entry.
+// trustedProxies accepts both YAML lists and comma-separated environment values.
 func trustedProxies(k *koanf.Koanf) ([]netip.Prefix, error) {
 	raw := k.Strings("trusted_proxies")
 	if s, ok := k.Get("trusted_proxies").(string); ok {
@@ -216,9 +210,7 @@ func Load(path string) (*Config, error) {
 		sources["trusted_proxies"] = "env"
 	}
 
-	// Handle DNSAUR_DNS_LISTEN specially (comma-separated list). The entries
-	// are trimmed by listenAddrs below, along with the file's, so the two
-	// ways of writing the same list produce the same value.
+	// listenAddrs trims both file and environment entries.
 	if v := os.Getenv("DNSAUR_DNS_LISTEN"); v != "" {
 		if err := k.Set("dns_listen", strings.Split(v, ",")); err != nil {
 			return nil, fmt.Errorf("set dns_listen: %w", err)
@@ -271,9 +263,8 @@ func Load(path string) (*Config, error) {
 	if len(c.DNSListen) == 0 {
 		return nil, fmt.Errorf("dns_listen must name at least one address")
 	}
-	// sun_path is 108 bytes with its terminator; connect() on a longer one
-	// fails with EINVAL, which Go reports as "invalid argument" and which
-	// says nothing about why.
+	// sun_path allows 108 bytes including the terminator. Longer paths fail with
+	// EINVAL.
 	if len(c.KeaSocket) > 107 {
 		return nil, fmt.Errorf("kea_socket is %d bytes; a unix socket path is capped at 107", len(c.KeaSocket))
 	}
@@ -283,10 +274,8 @@ func Load(path string) (*Config, error) {
 	if err := lvl.UnmarshalText([]byte(c.LogLevel)); err != nil {
 		return nil, fmt.Errorf("unknown log_level %q: must be one of debug, info, warn, error", c.LogLevel)
 	}
-	// Checked here rather than where the handler is built, for the reason
-	// log_level is: cmd/dnsaur picks a handler from this value and has no
-	// way to refuse one, so an unreadable format would silently stay json
-	// and an operator who asked for text logs would get none.
+	// Reject invalid formats here because the logger otherwise silently falls back
+	// to JSON.
 	if c.LogFormat != "json" && c.LogFormat != "text" {
 		return nil, fmt.Errorf("unknown log_format %q: must be one of text, json", c.LogFormat)
 	}

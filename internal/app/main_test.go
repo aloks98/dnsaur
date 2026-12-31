@@ -10,10 +10,6 @@ import (
 	"github.com/aloks98/dnsaur/internal/storetest"
 )
 
-// internal/store has run every case on both drivers for a long time (store_test.go,
-// forEachDriver) and internal/zones now does for the cases where a driver difference
-// could bite (its own main_test.go).
-
 // pgDSN is the maintenance DSN every per-test database is created from.
 var pgDSN string
 

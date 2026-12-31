@@ -390,8 +390,7 @@ func TestApexSOAIsAnswered(t *testing.T) {
 	}
 }
 
-// The apex exists by definition — its SOA is right there — so a query for a
-// type it has no records of is NODATA. NXDOMAIN would deny the whole zone.
+// The apex always exists, so a missing record type yields NODATA.
 func TestApexWithoutRecordsIsNoDataNotNXDomain(t *testing.T) {
 	z := newZone(t)
 	m := reply("e412.in.", dns.TypeA)

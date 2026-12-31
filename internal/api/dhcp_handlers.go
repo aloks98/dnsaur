@@ -32,9 +32,8 @@ func (s *Server) dhcpRoutes() {
 	s.route("PATCH /api/v1/dhcp/reservations/{id}", s.requireAuth(s.managed(s.dhcpEnabled(s.handleDHCPReservationPatch))))
 	s.route("DELETE /api/v1/dhcp/reservations/{id}", s.requireAuth(s.managed(s.dhcpEnabled(s.handleDHCPReservationDelete))))
 	s.route("GET /api/v1/dhcp/leases", s.requireAuth(s.dhcpEnabled(s.handleDHCPLeases)))
-	// Not managed: a lease belongs to the engine rather than to the
-	// configuration, and HA propagates the release. A replica's
-	// Release button stays live.
+	// Replicas can release leases because the engine propagates releases through
+	// HA.
 	s.route("DELETE /api/v1/dhcp/leases/{ip}", s.requireAuth(s.dhcpEnabled(s.handleDHCPLeaseDelete)))
 	s.route("POST /api/v1/dhcp/leases/{ip}/reserve", s.requireAuth(s.managed(s.dhcpEnabled(s.handleDHCPLeaseReserve))))
 	// The one /dhcp route that answers on a box with no engine: "is DHCP
@@ -147,11 +146,8 @@ func bodyKeys(raw []byte) map[string]json.RawMessage {
 	return keys
 }
 
-// dropLists nils every list the body names, so the merge replaces it whole.
-// encoding/json decodes an array into the existing slice's elements in
-// place: a body's one pool without class_id, laid over a stored pool that
-// had one, would otherwise keep the class — the open range silently
-// becoming the class's.
+// dropLists clears submitted lists before decoding so reused slice elements cannot
+// retain omitted fields such as class_id.
 func dropLists(keys map[string]json.RawMessage, lists map[string]func()) {
 	for k, clear := range lists {
 		if _, ok := keys[k]; ok {
@@ -354,9 +350,8 @@ func (s *Server) handleDHCPClass(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, c)
 }
 
-// A class body decodes strictly through decode: store.Class has no
-// UnmarshalJSON of its own, so DisallowUnknownFields sees every key, the
-// embedded options' included.
+// Strict decoding also covers embedded options because Class has no custom JSON
+// decoder.
 func (s *Server) handleDHCPClassCreate(w http.ResponseWriter, r *http.Request) {
 	c, ok := decodeOr400[store.Class](w, r)
 	if !ok {
@@ -445,9 +440,7 @@ func (s *Server) handleDHCPClassPatch(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleDHCPClassDelete answers 409 in the store's own words while a pool
-// names the class: deleting it would turn that pool into one serving
-// anyone.
+// Deleting a referenced class would open its pools to every client.
 func (s *Server) handleDHCPClassDelete(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r)
 	if !ok {
@@ -503,9 +496,7 @@ func (s *Server) handleDHCPReservationCreate(w http.ResponseWriter, r *http.Requ
 	created(w, resourceURL("dhcp/reservations", id), res)
 }
 
-// addReservation stores one row, canonicalising nothing: the store does
-// that (normaliseReservation), which is what makes the two unique indexes
-// mean "this NIC" and "this address".
+// The store normalises addresses and NIC identifiers before checking uniqueness.
 func (s *Server) addReservation(w http.ResponseWriter, r *http.Request, res store.Reservation) (int64, bool) {
 	now := time.Now().UnixMilli()
 	res.CreatedAt, res.ModifiedAt = now, now
@@ -537,9 +528,7 @@ func (s *Server) handleDHCPReservationPatch(w http.ResponseWriter, r *http.Reque
 	if !decodeInto(w, r, &res) {
 		return
 	}
-	// A reservation does not change scope: the store refuses to move
-	// scope_id (UpdateReservation), and an address validated against one
-	// subnet must not be carried into another.
+	// Keep the original scope because the address was validated against its subnet.
 	res.ID, res.ScopeID, res.CreatedAt = cur.ID, cur.ScopeID, cur.CreatedAt
 	sc, ok := s.dhcpScopeFor(w, r, res.ScopeID)
 	if !ok {
@@ -583,9 +572,7 @@ type leaseRow struct {
 
 func (s *Server) handleDHCPLeases(w http.ResponseWriter, r *http.Request) {
 	entries := s.deps.DHCP.Table().All()
-	// By address, which is the order the page shows them in and the only
-	// one that is stable across polls: the engine pages its lease database
-	// in whatever order it holds it.
+	// Engine page order can vary between polls.
 	slices.SortFunc(entries, func(a, b dhcp.LeaseEntry) int { return a.IP.Compare(b.IP) })
 	rows := make([]leaseRow, 0, len(entries))
 	for _, e := range entries {
@@ -650,10 +637,8 @@ func (s *Server) handleDHCPLeaseReserve(w http.ResponseWriter, r *http.Request) 
 	}
 	res := store.Reservation{
 		ScopeID: sc.ID, MAC: e.MAC, IP: e.IP.String(),
-		// The client's own name, sanitised the way the DNS stage sanitises
-		// it: what a reservation may hold is an RFC 1123 label, and a
-		// device that called itself "Anna's iPad" would otherwise make this
-		// button answer 400 with a complaint about a name nobody typed.
+		// Sanitise device names to fit the reservation's RFC 1123 label
+		// requirement.
 		Hostname: dhcp.SanitizeLabel(e.Hostname),
 	}
 	if err := store.ValidateReservation(res, sc, others); err != nil {
@@ -685,18 +670,14 @@ type dhcpStatusView struct {
 type dhcpHAView struct {
 	Mode       string `json:"mode"`
 	LocalState string `json:"local_state"`
-	// Peer is what the partner calls itself, as the engine that is talking to it
-	// reports the name — the "<peer>" in the Scopes page's "Engine 2.6.3 ·
-	// hot-standby with <peer> · hot-standby".
+	// Peer is the partner name reported by the local engine.
 	Peer                     string `json:"peer,omitempty"`
 	RemoteState              string `json:"remote_state"`
 	CommunicationInterrupted bool   `json:"communication_interrupted"`
 	UnackedClients           int    `json:"unacked_clients"`
 }
 
-// dhcpScopeUsage is how full one scope's pool is. leased may exceed
-// pool_size after a pool is shrunk: the engine keeps the leases it has
-// already handed out until they expire.
+// dhcpScopeUsage can exceed capacity until leases from a larger pool expire.
 type dhcpScopeUsage struct {
 	ID       int64 `json:"id"`
 	PoolSize int   `json:"pool_size"`

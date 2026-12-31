@@ -29,10 +29,7 @@ func (u *userStore) Create(ctx context.Context, usr User) (int64, error) {
 const createIfNoneQuery = `INSERT INTO users (username, password_hash, totp_secret, created_at)
 	SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users WHERE oidc_issuer IS NULL)`
 
-// pgSetupLockKey is an arbitrary fixed key for the postgres advisory lock
-// CreateIfNone takes around first-admin creation; the value has no meaning
-// beyond being a stable constant distinct from other advisory locks this
-// codebase might take in the future.
+// pgSetupLockKey reserves a stable advisory lock ID for first-admin creation.
 const pgSetupLockKey = 8199244102
 
 // CreateIfNone ignores OIDC identities when provisioning the local fallback.
@@ -59,9 +56,7 @@ func (u *userStore) createIfNonePostgres(ctx context.Context, usr User) (bool, e
 	}
 	defer func() { _ = tx.Rollback() }() // no-op once committed
 
-	// Transaction-scoped advisory lock: blocks concurrent CreateIfNone
-	// callers until this transaction commits or rolls back, so the
-	// WHERE NOT EXISTS check below can't race with another caller's insert.
+	// Serialise the existence check and insert until the transaction ends.
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, pgSetupLockKey); err != nil {
 		return false, err
 	}

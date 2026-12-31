@@ -46,9 +46,7 @@ type Reloader interface {
 	NotifyZones()
 }
 
-// ZoneRefresher transfers one secondary zone on demand — the manual path behind POST
-// /zones/{id}/refresh, as opposed to the SOA schedule the same component runs on its
-// own.
+// ZoneRefresher handles on-demand secondary transfers outside the SOA schedule.
 type ZoneRefresher interface {
 	Refresh(ctx context.Context, zoneID int64) (zones.TransferResult, error)
 	// Status is the scheduler's process-local view of one zone: when the next
@@ -348,9 +346,8 @@ func storeErrDup(w http.ResponseWriter, err error, dupMsg string) {
 	storeErrDupRef(w, err, dupMsg, "")
 }
 
-// storeErrDupRef is storeErrDup with the reference case named too, for a write whose
-// foreign key came from the request *body*: refMsg says which field named a row that
-// does not exist, and the answer is 400.
+// storeErrDupRef reports missing references in the request body as field-specific
+// 400 errors.
 func storeErrDupRef(w http.ResponseWriter, err error, dupMsg, refMsg string) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -449,9 +446,7 @@ func (s *Server) isTrustedProxy(addr netip.Addr) bool {
 	return false
 }
 
-// fromTrustedProxy reports whether this request's X-Forwarded-* headers may
-// be believed: it arrived from one of the networks the operator named in
-// trusted_proxies.
+// fromTrustedProxy checks whether the sender may supply forwarding headers.
 func (s *Server) fromTrustedProxy(r *http.Request) bool {
 	addr, ok := remoteIP(r)
 	return ok && s.isTrustedProxy(addr)

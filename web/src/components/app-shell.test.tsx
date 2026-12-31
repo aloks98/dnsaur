@@ -42,10 +42,8 @@ function renderOnOtherRoute() {
   );
 }
 
-/** Waits until GET /resolver/status has actually resolved, so a following
- * "nothing is wrong" assertion is about the answer rather than about its
- * absence. `result` is renderWithProviders' return, which carries the
- * QueryClient. */
+/** Wait for the status response so an empty loading state cannot pass a negative
+ * assertion. */
 async function settledStatus(result: { queryClient: QueryClient }): Promise<void> {
   await waitFor(() =>
     expect(result.queryClient.getQueryState(settingsKeys.resolverStatus)?.status).toBe("success"),
@@ -368,8 +366,6 @@ test("the panel does not come back open when a new fact arrives after the last o
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
-// A fact that cleared and came back is a new arrival, and `reorder` already treated
-// it as one — it took a fresh place at the bottom of its band.
 test("a fact that clears and comes back is NEW again", async () => {
   mockResolverStatus({ certificate: EXPIRING });
 

@@ -21,9 +21,7 @@ func WithNotifies(n Notifies) Option {
 	return func(s *Server) { s.notifies = n }
 }
 
-// isNotify reports whether m is a NOTIFY: an opcode, not a qtype, which is why this
-// is a second branch rather than another case in isTransferQuery — there is no qtype
-// that means "notify".
+// NOTIFY is a DNS opcode, independent of the question type.
 func isNotify(m *dns.Msg) bool {
 	return m.Opcode == dns.OpcodeNotify
 }

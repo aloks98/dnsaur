@@ -47,9 +47,7 @@ export function PauseControl({
 
   const pausedUntil = status.data?.paused_until ?? 0;
 
-  // The clock is state, never a Date.now() read while rendering: render has
-  // to be pure, and one that reads the clock can print two different seconds
-  // for the same frame.
+  // Keep the countdown consistent throughout each render.
   const [menuOpen, setMenuOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   // …floored at the moment this answer arrived.
@@ -65,20 +63,15 @@ export function PauseControl({
   const remainingMs = Math.max(0, pausedUntil - asOf);
   const busy = pauseBlocking.isPending || resumeBlocking.isPending;
 
-  // A failed or not-yet-answered GET /blocking must not render as a
-  // confident "Blocking active" — that's the one state this control can't
-  // honestly claim without having read it. It stays operable either way:
-  // pause/resume are still worth attempting, and the mutations carry their
-  // own error toasts.
+  // Until the first successful status read, allow pause and resume without claiming
+  // blocking is active.
   const {
     icon: StateIcon,
     label,
     buttonTone,
     chromeTone,
   } = triggerView(status, isPaused, remainingMs);
-  // Having read the state once is what counts, not whether the *latest* poll
-  // succeeded: a 30s poll that blips must not un-grey Resume under a pause
-  // this control already knows about.
+  // Keep the last known pause state through transient polling failures.
   const stateKnown = status.data !== undefined;
   // Resume only ever clears this control's own scope.
   const ownScope = clientId ? "client" : groupId ? "group" : "global";
@@ -263,9 +256,6 @@ export function PauseControl({
 interface TriggerView {
   icon: LucideIcon;
   label: string;
-  /** Extra classes for the `"button"` variant — amber while paused, since a
-   * pause is temporary and about to end (the tone the old StatusIndicator's
-   * "fixing" carried). */
   buttonTone?: string;
   chromeTone: string;
 }
@@ -289,9 +279,6 @@ function triggerView(
       icon: CircleAlert,
       label: "Status unavailable",
       buttonTone: "text-muted-foreground",
-      // Loud enough not to be skimmed past in a one-row bar, and — by not
-      // being a fill at all — impossible to mistake for the filled cell
-      // that means "blocking is on".
       chromeTone: "text-destructive hover:bg-accent/60",
     };
   if (isPaused)

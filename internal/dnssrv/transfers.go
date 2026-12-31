@@ -10,9 +10,8 @@ import (
 // TransferTimeout bounds one outbound zone transfer.
 const TransferTimeout = 2 * time.Minute
 
-// Transfers answers AXFR and IXFR, which the pipeline cannot: Handler returns
-// exactly one *Response and serve writes exactly one message, while a transfer is a
-// sequence of messages on one connection.
+// Transfers handles AXFR and IXFR streams that can span multiple replies on one
+// connection.
 type Transfers interface {
 	ServeTransfer(ctx context.Context, w dns.ResponseWriter, q *dns.Msg, key string, tsigErr error)
 }

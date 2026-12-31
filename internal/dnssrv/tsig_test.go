@@ -646,9 +646,7 @@ func TestTsigSignedReplyTruncatedToNothingIsNOERROR(t *testing.T) {
 	verifyReplyMAC(t, raw, requestMAC)
 }
 
-// The NOERROR above has to hold for an extended rcode as well, and that one does not
-// live in the header: it is the top byte of the OPT's TTL, which Msg.Unpack ORs back
-// into Rcode (msg.go:871).
+// Msg.Unpack restores extended rcodes from the OPT TTL, so check that byte too.
 func TestTsigSignedReplyTruncatedToNothingClearsTheExtendedRcode(t *testing.T) {
 	keys := sizeKeys(t)
 	ns := answerOfLen(t, sizeQName, 1200)

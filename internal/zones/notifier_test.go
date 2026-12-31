@@ -165,8 +165,7 @@ func TestNotifierIsQuietWhenNothingChanged(t *testing.T) {
 	}
 }
 
-// The trigger is serial detection, so a serial bumped by *any* path — here, written
-// straight to the store with no notifier call at all — is picked up.
+// Direct store writes should trigger notifications through serial detection alone.
 func TestNotifierNoticesASerialBumpNobodyAnnounced(t *testing.T) {
 	f := newNotifierFixture(t, "10.0.0.2:53", 47)
 	f.pass(t)
@@ -312,9 +311,7 @@ func TestNotifierSkipsAZoneThatIsNotServing(t *testing.T) {
 	}
 }
 
-// A disabled zone answers nothing (Zone.Serving), so its own NOTIFY would invite a
-// transfer this server would REFUSE — handing a third party's secondary a retry
-// loop.
+// A disabled zone must not invite a transfer it would refuse.
 func TestNotifierSkipsDisabledZones(t *testing.T) {
 	f := newNotifierFixture(t, "10.0.0.2:53", 47)
 	f.pass(t)

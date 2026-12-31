@@ -25,15 +25,11 @@ type LeaseEntry struct {
 	Hostname  string
 	ExpiresAt time.Time
 	Reserved  bool
-	// Suffix is the domain this entry's name sits under: the suffix of the class
-	// whose pool the address came from, else its scope's, else the dhcp.domain
-	// setting.
+	// Suffix defaults from pool class to scope to dhcp.domain.
 	Suffix string
 }
 
-// Table is one poll's leases, indexed the three ways they are asked for: by address
-// (the query log and the reverse stage), by MAC (the client matcher) and by name
-// (the forward stage).
+// Table indexes one lease snapshot by address, MAC and name.
 type Table struct {
 	at      time.Time
 	entries []LeaseEntry
@@ -248,9 +244,7 @@ func claimed(index map[string]int, key string, e LeaseEntry, entries []LeaseEntr
 	return taken && !outranks(e, entries[held])
 }
 
-// outranks decides which of two entries claiming one key keeps it:
-// the newer lease, and a reservation over any lease, because a reservation is
-// what the operator typed and has no expiry to compare.
+// Reservations outrank leases. Between leases, the newer one wins.
 func outranks(a, b LeaseEntry) bool {
 	if a.Reserved != b.Reserved {
 		return a.Reserved

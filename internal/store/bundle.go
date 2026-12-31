@@ -188,18 +188,14 @@ const (
 	upsertZoneSQL = `INSERT INTO zones (id, name, type, enabled, soa_ns, soa_mbox, soa_serial, soa_refresh, soa_retry, soa_expire, soa_minimum, soa_ttl, primaries, tsig_key_id, allow_transfer, notify_to, forward_to, created_at, modified_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET name = excluded.name, type = excluded.type, enabled = excluded.enabled, soa_ns = excluded.soa_ns, soa_mbox = excluded.soa_mbox, soa_refresh = excluded.soa_refresh, soa_retry = excluded.soa_retry, soa_expire = excluded.soa_expire, soa_minimum = excluded.soa_minimum, soa_ttl = excluded.soa_ttl, primaries = excluded.primaries, tsig_key_id = excluded.tsig_key_id, allow_transfer = excluded.allow_transfer, notify_to = excluded.notify_to, forward_to = excluded.forward_to, modified_at = excluded.modified_at`
-	// created_at is in the INSERT and not in the DO UPDATE, as everywhere
-	// else here: a row being created takes the main's creation date, and one
-	// that already exists does not have it rewritten.
+	// Only new rows inherit the main's creation time.
 	upsertScopeSQL = `INSERT INTO dhcp_scopes (id, name, cidr, gateway, dns_servers, domain, lease_seconds, enabled, domain_search, ntp_servers, static_routes, next_server, server_hostname, boot_file, options, match_client_id, reservations_only, created_at, modified_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET name = excluded.name, cidr = excluded.cidr, gateway = excluded.gateway, dns_servers = excluded.dns_servers, domain = excluded.domain, lease_seconds = excluded.lease_seconds, enabled = excluded.enabled, domain_search = excluded.domain_search, ntp_servers = excluded.ntp_servers, static_routes = excluded.static_routes, next_server = excluded.next_server, server_hostname = excluded.server_hostname, boot_file = excluded.boot_file, options = excluded.options, match_client_id = excluded.match_client_id, reservations_only = excluded.reservations_only, modified_at = excluded.modified_at`
 	upsertClassSQL = `INSERT INTO dhcp_classes (id, name, matchers, dns_servers, domain, domain_search, ntp_servers, static_routes, next_server, server_hostname, boot_file, options, created_at, modified_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET name = excluded.name, matchers = excluded.matchers, dns_servers = excluded.dns_servers, domain = excluded.domain, domain_search = excluded.domain_search, ntp_servers = excluded.ntp_servers, static_routes = excluded.static_routes, next_server = excluded.next_server, server_hostname = excluded.server_hostname, boot_file = excluded.boot_file, options = excluded.options, modified_at = excluded.modified_at`
-	// A plain insert: every pool was deleted by the prune, since a scope's
-	// pools are rewritten whole on the main too and there is no row here
-	// worth keeping.
+	// Pruning removes every pool before the full replacement.
 	insertPoolSQL        = `INSERT INTO dhcp_pools (id, scope_id, position, start, "end", class_id) VALUES (?, ?, ?, ?, ?, ?)`
 	upsertReservationSQL = `INSERT INTO dhcp_reservations (id, scope_id, mac, ip, hostname, comment, created_at, modified_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -221,9 +217,8 @@ var parkedKeys = []struct{ table, column, where string }{
 	{table: "zones", column: "name", where: ` WHERE type <> '` + zoneTypeInternal + `'`},
 	{table: "dhcp_scopes", column: "name"},
 	{table: "dhcp_classes", column: "name"},
-	// Both of a reservation's unique keys, because either can be swapped on
-	// its own: two machines trading addresses, or one NIC replaced in each
-	// of two machines.
+	// Allow swaps of either unique key, including address trades and NIC
+	// replacements.
 	{table: "dhcp_reservations", column: "mac"},
 	{table: "dhcp_reservations", column: "ip"},
 }
@@ -282,9 +277,8 @@ func (s *sqlStore) ImportBundle(ctx context.Context, b Bundle) error {
 		{table: "lists", keep: bundleIDs(b.Lists, func(l BundleList) int64 { return l.ID })},
 		{table: "groups", keep: bundleIDs(b.Groups, func(g Group) int64 { return g.ID })},
 		{table: "tsig_keys", keep: bundleIDs(b.TSIGKeys, func(k TSIGKey) int64 { return k.ID })},
-		// Reservations and pools before scopes: the foreign keys to it carry no ON
-		// DELETE CASCADE, so a scope the main dropped can only go once its children
-		// have.
+		// Delete children before scopes because the foreign keys lack cascading
+		// deletes.
 		{table: "dhcp_reservations", keep: bundleIDs(b.Reservations, func(r Reservation) int64 { return r.ID })},
 		{table: "dhcp_pools"},
 		{table: "dhcp_scopes", keep: bundleIDs(b.Scopes, func(sc Scope) int64 { return sc.ID })},
@@ -295,9 +289,8 @@ func (s *sqlStore) ImportBundle(ctx context.Context, b Bundle) error {
 		}
 	}
 
-	// The prune exempts built-in zones, so the upsert has to as well: an id in the
-	// bundle that lands on one would quietly rewrite an RFC 6303 zone into a synced
-	// one.
+	// Protect built-in zones from synced ID collisions during upsert as well as
+	// pruning.
 	evicted, err := s.evictBuiltinCollisions(ctx, tx, zoneIDs)
 	if err != nil {
 		return err
@@ -323,10 +316,7 @@ func (s *sqlStore) ImportBundle(ctx context.Context, b Bundle) error {
 		}
 	}
 	for _, l := range b.Lists {
-		// l.Name is never blank on the way out of Lists() — a blank one is
-		// resolved through DeriveListName — so this stores the label the
-		// main renders rather than the blank it may hold. Same name, and
-		// the replica does not render lists of its own anyway.
+		// Lists resolves blank names, so replicas store the main's displayed label.
 		if err := s.execTx(ctx, tx, upsertListSQL, l.ID, l.URL, l.Name, l.Kind, l.Enabled); err != nil {
 			return err
 		}
@@ -407,10 +397,8 @@ func (s *sqlStore) ImportBundle(ctx context.Context, b Bundle) error {
 		return err
 	}
 
-	// postgres hands out ids from a sequence that an explicit insert does
-	// not advance, so without this the first row created after a promotion
-	// collides with one the main already used. sqlite's AUTOINCREMENT
-	// tracks an explicit id itself, in sqlite_sequence, and needs nothing.
+	// Advance PostgreSQL sequences after explicit ID inserts to avoid collisions
+	// after promotion. SQLite does this automatically.
 	if s.dialect == "postgres" {
 		for _, table := range syncedTables {
 			if _, err := tx.ExecContext(ctx, resetSequenceSQL(table)); err != nil {
@@ -463,9 +451,8 @@ func (s *sqlStore) importSettings(ctx context.Context, tx *sql.Tx, values map[st
 	return nil
 }
 
-// staleSettings is the synced keys this box holds that keep does not, sorted,
-// read in full before anything else runs on tx — a transaction has one
-// connection, so the rows have to be closed before the deletes begin.
+// Close the query before deleting stale settings because the transaction shares one
+// connection.
 func staleSettings(ctx context.Context, tx *sql.Tx, keep map[string]string) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT key FROM settings ORDER BY key`)
 	if err != nil {
@@ -524,9 +511,7 @@ func (s *sqlStore) pruneMissing(ctx context.Context, tx *sql.Tx, table string, k
 	return s.execTx(ctx, tx, q, anyIDs(keep)...)
 }
 
-// execTx is ExecContext on a transaction with the dialect's placeholders and
-// wrapDBErr, so a bundle naming a parent row that does not exist comes back
-// as ErrReference rather than as a raw driver error.
+// execTx translates placeholders and maps missing parents to ErrReference.
 func (s *sqlStore) execTx(ctx context.Context, tx *sql.Tx, q string, args ...any) error {
 	_, err := tx.ExecContext(ctx, s.q(q), args...)
 	return wrapDBErr(err)

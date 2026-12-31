@@ -237,8 +237,7 @@ test("the done screen reports the compiled entry count, not a pending download",
   expect(screen.queryByText(/counts appear once the first fetch lands/i)).not.toBeInTheDocument();
 });
 
-// If that read fails the wizard must not print a confident zero — it does
-// not know the count, which is a different thing from knowing it is none.
+// A failed read leaves the count unknown.
 test("an unreadable count preserves the successful assignment", async () => {
   const user = userEvent.setup();
   mockAccountCreation();

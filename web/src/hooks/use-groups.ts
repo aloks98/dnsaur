@@ -56,9 +56,6 @@ export function useDeleteGroup() {
   });
 }
 
-// Lists currently assigned to one group — the read side of
-// use-filters.ts's useAssignGroupLists (PUT /groups/{id}/lists), which owns
-// the write and the shared cache key.
 export function useGroupLists(groupId: number) {
   return useQuery({
     queryKey: filterKeys.groupLists(groupId),

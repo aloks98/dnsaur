@@ -22,9 +22,7 @@ type Server struct {
 	notifies  Notifies
 	udp       *dns.Server
 	tcp       *dns.Server
-	// The sockets the two dns.Servers above were activated on, kept so
-	// Shutdown can close them itself when miekg declines to -- see
-	// Shutdown.
+	// Keep the sockets so Shutdown can close them if the DNS library does not.
 	pc    net.PacketConn
 	ln    net.Listener
 	bound string
@@ -192,10 +190,8 @@ func (s *Server) serve(w dns.ResponseWriter, m *dns.Msg) {
 	}
 
 	if s.notifies != nil && isNotify(m) {
-		// Its own deadline and its own writer, and none of the pipeline —
-		// which for a NOTIFY is not merely inapplicable but actively wrong:
-		// before this branch existed, a NOTIFY for an apex this server does
-		// not hold reached the terminal forwarder and was sent upstream.
+		// Bypass the query pipeline so NOTIFY for an unknown zone is never
+		// forwarded upstream.
 		ctx, cancel := context.WithTimeout(context.Background(), NotifyTimeout)
 		defer cancel()
 		s.notifies.ServeNotify(ctx, w, m, key, tsigErr)
@@ -212,9 +208,8 @@ func (s *Server) serve(w dns.ResponseWriter, m *dns.Msg) {
 		ip, _ = netip.AddrFromSlice(a.IP)
 	}
 	req := &Request{Msg: m, ClientIP: ip.Unmap()}
-	// Nothing is refused here -- verification is non-enforcing by design, and
-	// no path in the pipeline is transfer-only. key and tsigErr are what was
-	// computed above, before the branch; see req.RequireTSIG().
+	// Pass verification results to the pipeline. Handlers opt into enforcement via
+	// RequireTSIG.
 	req.tsig = &tsigState{key: key, err: tsigErr}
 
 	// Finish shaping the response before WriteMsg computes the TSIG signature.
@@ -246,9 +241,7 @@ func shapeReply(req *Request, resp *Response, err error, encrypted bool) *Respon
 		resp = Servfail(req)
 	}
 
-	// RFC 6891: echo EDNS on any OPT-less reply to an EDNS query, which covers both
-	// a locally synthesized response (SetReply/SetRcode) and an upstream one that
-	// dropped its OPT.
+	// Restore OPT on local or upstream replies to EDNS queries (RFC 6891).
 	if opt := req.Msg.IsEdns0(); opt != nil {
 		if resp.Msg.IsEdns0() == nil {
 			resp.Msg.SetEdns0(1232, opt.Do())
@@ -257,9 +250,7 @@ func shapeReply(req *Request, resp *Response, err error, encrypted bool) *Respon
 		dropOPT(resp.Msg)
 	}
 
-	// RFC 8467 §4.2. Only when the client padded, and only on an encrypted
-	// transport: a plaintext reply gains nothing from padding and costs
-	// bytes.
+	// Only pad encrypted replies to padded requests (RFC 8467 §4.2).
 	if encrypted && hasPadding(req.Msg) {
 		if err := Pad(resp.Msg, PaddingBlockResponse); err != nil {
 			slog.Error("padding the reply", "err", err)

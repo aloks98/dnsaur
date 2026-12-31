@@ -40,11 +40,7 @@ export function useDHCPStatus() {
   });
 }
 
-/**
- * Whether this box has an engine at all, off the status the shell already holds — so
- * the nav and the command palette can drop the whole DHCP section without a request
- * of their own.
- */
+/** Use the shell's cached engine status to hide DHCP from navigation and search. */
 export function useDHCPEnabled(): boolean {
   return useResolverStatus().data?.dhcp?.enabled ?? false;
 }

@@ -50,9 +50,7 @@ var (
 // Replica is one registered replica as the main records and reports it.
 type Replica struct {
 	InstanceID string `json:"instance_id"`
-	// DNSAddr is where this replica answers DNS (host:port) — the address
-	// an AXFR arrives from and a NOTIFY is sent to, which is why it is
-	// validated as an address rather than stored as whatever was sent.
+	// DNSAddr provides the replica host for AXFR checks and the NOTIFY destination.
 	DNSAddr        string `json:"dns_addr"`
 	VersionApplied int64  `json:"version_applied"`
 	LastSeen       int64  `json:"last_seen"`
@@ -99,16 +97,11 @@ func (s *Server) syncRoutes() {
 	s.route("GET /api/v1/sync/version", s.managed(s.requireReplica(s.handleSyncVersion)))
 	s.route("GET /api/v1/sync/bundle", s.managed(s.requireReplica(s.handleSyncBundle)))
 	s.route("GET /api/v1/sync/status", s.requireAuth(s.handleSyncStatus))
-	// Minting a code and spending one are both a main's business: a replica
-	// keeps no registry, so a box that paired with it would be recorded
-	// where nothing notifies it and no transfer is let through.
+	// Only the main keeps the replica registry used for NOTIFY and transfer access.
 	s.route("POST /api/v1/sync/pairing-code", s.requireAuth(s.managed(s.handlePairingCode)))
 	// No auth: the code the operator carried from the main's screen is the
 	// proof. See handlePair for what stands in for a credential.
 	s.route("POST /api/v1/sync/pair", s.managed(s.handlePair))
-	// The replica's own side of the same handshake, and not managed: it is
-	// what makes this box a replica, and a box that already follows one is
-	// refused by the handler with the peer it is following.
 	s.route("POST /api/v1/sync/follow", s.requireAuth(s.handleFollow))
 	s.route("DELETE /api/v1/sync/replicas/{instance_id}", s.requireAuth(s.handleReplicaForget))
 }
@@ -140,9 +133,7 @@ func (s *Server) managed(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// requireReplica is the credential the two pull-loop reads take: the secret one
-// paired replica was given, presented as a bearer token, and never a session or an
-// API token.
+// requireReplica only accepts the bearer secret issued during pairing.
 func (s *Server) requireReplica(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		header := r.Header.Get("Authorization")
@@ -195,9 +186,7 @@ func (s *Server) handleSyncVersion(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
-	// instance.id is seeded at first start and never absent in practice;
-	// an empty string is a truthful answer either way, and not a reason to
-	// fail a probe.
+	// A missing instance ID should not fail the probe.
 	id, _, err := settings.Get(r.Context(), instanceIDSetting)
 	if err != nil {
 		storeErr(w, err)
@@ -217,9 +206,8 @@ const (
 	// syncPeerURLSetting is the main this instance follows, and the one
 	// setting that decides which kind of instance it is.
 	syncPeerURLSetting = "sync.peer_url"
-	// syncReplicasSetting is the main's registry of registered replicas —
-	// bookkeeping, not configuration, and stripped from GET /settings for
-	// the reason the rollup watermark is.
+	// syncReplicasSetting holds the main's replica registry and is excluded from
+	// GET /settings.
 	syncReplicasSetting = "sync.replicas"
 	// syncPairingSetting is the live pairing code — its hash, its expiry and the
 	// guesses made against it.
@@ -269,9 +257,8 @@ func (s *Server) handlePairingCode(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, pairingCode{Code: code, ExpiresAt: expiresAt})
 }
 
-// handlePair is the one unauthenticated write in this API: a box that has not paired
-// yet holds no credential to present, so the code the operator carried from this
-// main's screen is the proof.
+// handlePair authenticates new replicas with a pairing code before they have
+// credentials.
 func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	if !s.throttle(w, r) {
 		return
@@ -292,9 +279,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, http.StatusBadRequest, "instance_id must not contain a slash")
 		return
 	}
-	// clientIP falls back to RemoteAddr verbatim when that is not an address
-	// at all (a unix socket), and a dns_addr completed from it then fails
-	// hostPort below — closed, with the 400 saying so, never recorded.
+	// hostPort rejects non-IP fallbacks such as Unix socket addresses.
 	addr := withClientHost(body.DNSAddr, s.clientIP(r))
 	if err := hostPort(addr); err != nil {
 		errJSON(w, http.StatusBadRequest, "dns_addr "+err.Error())
@@ -342,9 +327,7 @@ type followReq struct {
 const syncFollowTimeout = 15 * time.Second
 
 func (s *Server) handleFollow(w http.ResponseWriter, r *http.Request) {
-	// Not s.managed: following is what makes this box a replica, and the
-	// answer to "follow a second main" is to stop following the first, not
-	// to go and ask it.
+	// A replica must stop following its current main before switching.
 	if peer := s.peerURL(); peer != "" {
 		errJSON(w, http.StatusConflict, "already following "+peer)
 		return
@@ -374,9 +357,7 @@ func (s *Server) handleFollow(w http.ResponseWriter, r *http.Request) {
 	err := s.deps.Sync.Follow(ctx, peer, body.Code)
 	switch {
 	case errors.Is(err, ErrFollowRefused):
-		// 502: this box did its part and the far one said no. The message
-		// is fixed, because what the main was willing to say about which
-		// way the code was wrong is not much.
+		// Use a generic error when the main rejects the pairing code.
 		errJSON(w, http.StatusBadGateway, "the main refused the pairing code")
 	case err != nil:
 		errJSON(w, http.StatusBadGateway, err.Error())

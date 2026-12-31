@@ -35,10 +35,8 @@ type Upstream struct {
 	Canonical  string
 }
 
-// ParseError is a rejected entry, carrying a stable Code beside the human
-// message. web/src/lib/upstreams.ts mirrors these codes and renders its own
-// copy, so the two parsers can be held to the same fixture without either
-// one's wording becoming an interface.
+// ParseError exposes a stable Code shared with the web parser so fixtures can
+// ignore message wording.
 type ParseError struct {
 	Entry string
 	Code  string
@@ -61,9 +59,7 @@ func ParseUpstreams(s string) ([]Upstream, error) {
 	return parseEntries(strings.Split(s, ","))
 }
 
-// parseEntries parses already-split entries. upstream.New calls this with
-// Config.Upstreams, so a Forwarder built directly in a test takes the same grammar
-// as one built from the stored setting.
+// Use the same grammar for direct and settings-based forwarder configuration.
 func parseEntries(entries []string) ([]Upstream, error) {
 	out := make([]Upstream, 0, len(entries))
 	for _, raw := range entries {
@@ -151,9 +147,8 @@ func parsePlainEntry(raw, hostPort string) (Upstream, error) {
 	return Upstream{Scheme: SchemePlain, Addr: addr, Canonical: addr}, nil
 }
 
-// checkEncryptedAuthority validates the authority of a tls:// or https:// entry by
-// hand, independent of url.Parse: an unbracketed IPv6 literal first, then the port
-// -- literal digits, in range 1-65535.
+// checkEncryptedAuthority checks IPv6 brackets and port range before url.Parse
+// so errors can identify the invalid part of the address.
 func checkEncryptedAuthority(raw string) *ParseError {
 	authority := raw[strings.Index(raw, "://")+3:]
 	if i := strings.IndexAny(authority, "/?#"); i >= 0 {
@@ -162,8 +157,7 @@ func checkEncryptedAuthority(raw string) *ParseError {
 	if i := strings.LastIndexByte(authority, '@'); i >= 0 {
 		authority = authority[i+1:] // drop userinfo; bad_url handles it later
 	}
-	// Two or more colons with no bracket in front of them: an IPv6 literal
-	// written bare. One colon is host:port, which is the ordinary case.
+	// A single colon may separate the host and port.
 	if strings.Count(authority, ":") >= 2 && !strings.HasPrefix(authority, "[") {
 		return failf(raw, "bad_addr",
 			"%q is an IPv6 address and needs brackets here: write [%s]", authority, authority)
@@ -196,9 +190,7 @@ func splitHostPort(hostport string) (host, port string) {
 	return hostport, ""
 }
 
-// parseEncryptedEntry handles tls:// and https://, which share every rule
-// that makes an encrypted upstream different: the host must be an address,
-// and the certificate name must be stated.
+// Both encrypted transports require an IP address and a certificate name.
 func parseEncryptedEntry(raw string, u *url.URL, scheme Scheme, defaultPort, defaultPath string) (Upstream, error) {
 	host, port := u.Hostname(), u.Port()
 	if host == "" {
@@ -227,9 +219,7 @@ func parseEncryptedEntry(raw string, u *url.URL, scheme Scheme, defaultPort, def
 		VerifyName: u.Fragment,
 	}
 	if defaultPath != "" {
-		// EscapedPath, not Path: u.Path is decoded, so a configured "%2F" would
-		// arrive here as a real path separator and doh.go would ask the server for a
-		// different resource than the operator typed.
+		// Preserve escaped slashes so %2F cannot change the requested resource.
 		up.Path = u.EscapedPath()
 		if up.Path == "" || up.Path == "/" {
 			up.Path = defaultPath

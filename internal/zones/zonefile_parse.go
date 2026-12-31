@@ -27,9 +27,8 @@ type ParsedRecord struct {
 // ("... at line: 12:5").
 var atLineRE = regexp.MustCompile(`\s*at line: (\d+):\d+$`)
 
-// errLine returns the 1-based line number dns.ParseError embedded in err's
-// message, relative to whatever text was handed to that parser, or 0 if
-// the message doesn't have the expected shape.
+// errLine extracts the parser's one-based line number or returns zero if
+// unavailable.
 func errLine(err error) int {
 	m := atLineRE.FindStringSubmatch(err.Error())
 	if m == nil {
@@ -42,9 +41,7 @@ func errLine(err error) int {
 	return n
 }
 
-// withoutLine strips the "at line: L:C" dns.ParseError appends, since that
-// position is relative to a single statement's own text and Parse reports
-// its own file-absolute line number instead.
+// Drop statement-relative positions because Parse reports file-relative lines.
 func withoutLine(err error) string {
 	return atLineRE.ReplaceAllString(err.Error(), "")
 }
@@ -118,9 +115,8 @@ type statement struct {
 	recordLine int
 }
 
-// splitStatements groups physical lines for diagnostics and source positions.
-// Preserve multiline records and directive context. Only the full parser can safely
-// resolve omitted owners across origin changes.
+// splitStatements tracks multiline spans for diagnostics. Only the full parser
+// resolves inherited owners across origin changes.
 func splitStatements(text, origin string) []statement {
 	lines := strings.Split(text, "\n")
 	// Parse guarantees text ends in "\n", so strings.Split always leaves a final
@@ -148,10 +144,7 @@ func splitStatements(text, origin string) []statement {
 		return strings.Join(stmtLines, "\n") + "\n", lineNumbers
 	}
 
-	// validated reports whether idx's lines, replayed after the origin in
-	// effect and with no record following, parse without error — see
-	// splitStatements' doc comment for why a $TTL line is checked this way
-	// and then dropped.
+	// validated checks an isolated statement under its active origin.
 	validated := func(idx []int) bool {
 		text, _ := linesFor(idx)
 		zp := dns.NewZoneParser(strings.NewReader(text), origin, "")
@@ -184,9 +177,7 @@ func splitStatements(text, origin string) []statement {
 			i++
 			continue
 		case dirTTL:
-			// Checked on its own, never replayed — see the doc comment.
-			// What it would set is unobservable here; being malformed is
-			// not.
+			// Validate $TTL separately without applying it to recovered records.
 			if probe := []int{i}; !validated(probe) {
 				out = append(out, directiveStatement(kind, probe, i))
 			}
@@ -198,9 +189,7 @@ func splitStatements(text, origin string) []statement {
 			continue
 		}
 
-		// A statement always begins outside a quoted character-string, so
-		// the span starts with inQuote false and carries the state forward
-		// from line to line — see parenDelta.
+		// Quotes can span physical lines within a statement.
 		start := i
 		depth, inQuote := parenDelta(lines[i], false)
 		span := 1
@@ -226,9 +215,8 @@ func splitStatements(text, origin string) []statement {
 // origin back out of dns.ZoneParser.
 const originProbe = "@ 0 IN A 0.0.0.0\n"
 
-// effectiveOrigin returns the origin in effect after line (a $ORIGIN directive),
-// given the origin line currently in effect and the file's base origin, and reports
-// whether line is usable at all.
+// effectiveOrigin resolves a valid $ORIGIN directive against the current and base
+// origins.
 func effectiveOrigin(originLine, line, base string) (string, bool) {
 	text := line + "\n" + originProbe
 	if originLine != "" {
@@ -244,9 +232,8 @@ func effectiveOrigin(originLine, line, base string) (string, bool) {
 	return rr.Header().Name, true
 }
 
-// recordStatementLines returns the 1-based start line of every record statement in
-// text, in file order — the ordinal map parseClean attributes ParsedRecord.Line
-// from.
+// recordStatementLines maps record order to one-based source lines for
+// ParsedRecord.Line.
 func recordStatementLines(text, origin string) []int {
 	var out []int
 	for _, stmt := range splitStatements(text, origin) {
@@ -274,9 +261,7 @@ func recordProblem(rr dns.RR, apex string) string {
 	return ""
 }
 
-// isApexSOA reports whether rr is this zone's own SOA — the one record a
-// zone must have exactly one of (RFC 1034 §4.1.1), which both passes
-// therefore have to count.
+// Both passes must count exactly one apex SOA (RFC 1034 §4.1.1).
 func isApexSOA(rr dns.RR, apex string) bool {
 	_, isSOA := rr.(*dns.SOA)
 	return isSOA && RelName(rr.Header().Name, apex) == apexName
@@ -297,9 +282,8 @@ func classify(rr dns.RR, apex string, line int) (*ParsedRecord, *dns.SOA) {
 	}, nil
 }
 
-// Parse reads a BIND master file and returns its SOA, apex-relative records and
-// diagnostics. Only the whole-file parse supplies records. Recovery collects
-// additional errors without reconstructing zone data. A zero SOA TTL is invalid.
+// Parse reads a BIND master file into an SOA and relative records. Zero SOA TTL is
+// invalid. Recovery only adds diagnostics.
 func Parse(text, apex string) (ParsedZone, []string) {
 	// At EOF the parser can silently zero a missing final SOA field. A newline
 	// makes it report the same error as a malformed record earlier in the file.
@@ -394,15 +378,12 @@ func parseClean(text, apex, origin string) (ParsedZone, int, []string) {
 	return pz, soaLine, nil
 }
 
-// parseWithRecovery names the bad lines of a file parseClean has already
-// rejected, and returns nothing else — see Parse's doc comment for why
-// records are not among them.
+// parseWithRecovery collects diagnostics after whole-file parsing fails.
 func parseWithRecovery(text, apex, origin string) []string {
 	var errs []string
 	var seenSOA bool
-	// Recovery expands every $GENERATE again, so it needs the same budget
-	// parseClean has — without it, the file that made parseClean give up
-	// would simply be expanded a second time to say so.
+	// Apply the same expansion budget during recovery because it runs $GENERATE
+	// again.
 	budget := maxZoneFileRecords
 
 	for _, stmt := range splitStatements(text, origin) {
@@ -413,9 +394,8 @@ func parseWithRecovery(text, apex, origin string) []string {
 				return append(errs, fmt.Sprintf("line %d: %s", stmt.recordLine, tooManyRecords))
 			}
 			if rr.Header().Name == "" {
-				// A continuation line, cut off from the owner it inherits (RFC 1035
-				// §5.1) by the very splitting that lets recovery get past a bad
-				// statement.
+				// Splitting statements can isolate a continuation from its
+				// inherited owner (RFC 1035 §5.1).
 				continue
 			}
 			if problem := recordProblem(rr, apex); problem != "" {

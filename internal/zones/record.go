@@ -15,8 +15,7 @@ import (
 // signed 32-bit range.
 const maxRecordTTL uint32 = 2147483647
 
-// RecordWrite is one record as its writer has it, before validation: a name in
-// whatever form they had it, rdata as typed or as it came off the wire.
+// RecordWrite holds an unvalidated owner name and its original record data.
 type RecordWrite struct {
 	Name  string
 	Type  string
@@ -36,9 +35,6 @@ type RecordProblem struct {
 
 func (p *RecordProblem) Error() string { return p.Msg }
 
-// invalidRecord and conflictingRecord are the two constructors, named so a
-// reader of BuildRecord sees which kind of refusal each check is without
-// having to decode a boolean at every call site.
 func invalidRecord(format string, args ...any) error {
 	return &RecordProblem{Msg: fmt.Sprintf(format, args...)}
 }
@@ -59,9 +55,7 @@ func RelRecordName(raw, zoneName string) string {
 	return RelName(name, zoneName)
 }
 
-// RecordFQDN rebuilds a record's owner FQDN from its zone-relative name — the same
-// "relative + apex" construction answer.go uses when it builds an owner name to hand
-// to ToRR.
+// RecordFQDN combines a zone-relative owner name with the zone apex.
 func RecordFQDN(zoneName, relName string) string {
 	if relName == apexName {
 		return zoneName
@@ -81,9 +75,8 @@ func validRecordName(name string) bool {
 	if name == "" || strings.ContainsAny(name, forbiddenNameChars) {
 		return false
 	}
-	// A '$' only opens a directive as the first token on a line, which is
-	// exactly where Render writes the name: a record called "$ttl" exports
-	// as a line the parser reads as $TTL.
+	// Reject leading '$' because an exported owner such as "$ttl" would become a
+	// directive on import.
 	if strings.HasPrefix(name, "$") {
 		return false
 	}
@@ -143,9 +136,7 @@ func BuildRecord(zone store.Zone, w RecordWrite, existing []store.ZoneRecord, se
 		Comment: w.Comment,
 	}
 
-	// A name is not just rdata's owner: it is written at the start of a line
-	// on every export and read back off one on every import, and the parser
-	// tolerates far more there than survives that trip. See validRecordName.
+	// Owner names must survive a zone-file round trip.
 	if !validRecordName(name) {
 		return store.ZoneRecord{}, invalidRecord("name %q is not a valid record name", w.Name)
 	}
@@ -190,15 +181,11 @@ func BuildRecord(zone store.Zone, w RecordWrite, existing []store.ZoneRecord, se
 		if sib.Name != name || (hasSelf && sib.ID == selfID) {
 			continue
 		}
-		// RFC 1034 §3.6.2: a CNAME must be the only record at its name, in
-		// both write orders — a CNAME landing beside an existing record, or
-		// a record landing beside an existing CNAME.
+		// Enforce CNAME exclusivity in both insertion orders (RFC 1034 §3.6.2).
 		if recType == "CNAME" || sib.Type == "CNAME" {
 			return store.ZoneRecord{}, conflictingRecord("CNAME cannot coexist with another record at the same name")
 		}
-		// RFC 2181 §5.2: every RR in an RRSet (same name, same type) must
-		// share one TTL, or the zone answers differently depending on which
-		// row a lookup happens to read first.
+		// All records in an RRset must share a TTL (RFC 2181 §5.2).
 		if sib.Type == recType && sib.TTL != rec.TTL {
 			return store.ZoneRecord{}, conflictingRecord("records in the same RRSet must share one TTL")
 		}

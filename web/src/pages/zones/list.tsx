@@ -84,11 +84,7 @@ const addZoneSchema = z
     type: z.enum(CREATABLE_TYPES),
     /** Comma-separated `host[:port]`. */
     primaries: z.string(),
-    /**
-     * Where a forwarder sends the queries it claims — a separate key from
-     * `primaries` above, because they are separate columns and the server 400s each
-     * on the type the other belongs to.
-     */
+    /** Forwarders and secondaries use mutually exclusive destination fields. */
     forward_to: z.string(),
     /** The chosen key's **id**, as the select's string value; "" is no key. */
     tsig_key_id: z.string(),
@@ -140,14 +136,10 @@ function zoneStatus(zone: Zone): { dot: string; text: string; label: string } {
     case "never":
     case "expired":
       return { ...bad, label: "Not answering" };
-    // Not "Serving, transfer failing": the tooltip ends in "Still serving the
-    // copy from 31h ago.", which says the serving half better than a clause in
-    // a status cell can — including *what* is being served and how old it is.
+    // The tooltip already identifies the served copy and its age.
     case "failing":
       return { ...warn, label: fetches ? "Fetch failing" : "Transfer failing" };
-    // Overdue keeps its "Serving," because its own sentence does not say it:
-    // nothing has transferred, and that sentence is about the schedule rather
-    // than about what is being answered. A secondary's alone, like `expired`.
+    // An overdue secondary can still serve its last copy.
     case "overdue":
       return { ...warn, label: "Serving, transfer overdue" };
     default:
@@ -164,14 +156,7 @@ function zoneStatus(zone: Zone): { dot: string; text: string; label: string } {
 /** Enabled routes can still have unreachable upstreams. */
 const FORWARDER_STATUS_TIP = "Upstream health isn’t tracked.";
 
-/**
- * The warning under a pulled zone that is not in good standing, or null when it is —
- * for either type that pulls, with every noun switched on which.
- */
-/**
- * The pull action's label, which follows the type and nothing else: a stub *fetches*
- * an NS set, a secondary *transfers* a copy.
- */
+/** A stub fetches an NS set. A secondary transfers the zone. */
 function pullVerbFor(zone: Zone): { retry: string; retrying: string } {
   const fetches = zone.type === "stub";
   return {
@@ -393,9 +378,7 @@ function AddZoneRow({ onClose }: { onClose: () => void }) {
     const upstreams = pullsFromAMaster(values.type)
       ? {
           primaries: values.primaries.trim(),
-          // "" means an unsigned pull, which is 0 on the wire — and 0 is also
-          // what the server reads an omitted field as, so the key is only
-          // named when one was actually chosen.
+          // Omitting the key ID requests an unsigned transfer.
           ...(values.tsig_key_id === "" ? {} : { tsig_key_id: Number(values.tsig_key_id) }),
         }
       : values.type === "forwarder" && values.forward_to.trim() !== ""
@@ -404,9 +387,7 @@ function AddZoneRow({ onClose }: { onClose: () => void }) {
     createZone.mutate(
       {
         name: values.name.trim(),
-        // Omitted at the default: handleZoneCreate already treats a
-        // missing type as "primary" (zones_handlers.go), so there is no
-        // need to say it explicitly in the common case.
+        // The server defaults new zones to primary.
         ...(values.type === "primary" ? {} : { type: values.type }),
         ...upstreams,
       },
@@ -505,9 +486,6 @@ function StatusCell({
   status: ReturnType<typeof zoneStatus>;
   warning: ReturnType<typeof pullWarning>;
 }) {
-  // Baseline-aligned rather than centred, and nudged down to sit on the
-  // status word's own baseline — so a two-line cell keeps the dot beside the
-  // line it is about instead of floating between the two.
   const dot = warning ? (
     <TriangleAlert className={cn("size-3.5 shrink-0 self-start mt-1", status.text)} />
   ) : (
@@ -530,9 +508,6 @@ function StatusCell({
           <span data-testid="zone-pull-attempt" className="shrink-0 whitespace-nowrap">
             {warning.when}
           </span>
-          {/* The server's own words, and the one thing in this cell with no bound on
-              its length — so it is the only thing here that gives way when the column
-              runs out of width. */}
           {warning.cause && (
             <span data-testid="zone-pull-error" className="min-w-0 truncate opacity-80">
               {warning.cause.lead}
@@ -584,10 +559,7 @@ function StatusCell({
             {warning.cause && (
               <span
                 data-testid="zone-status-tip-cause"
-                // break-all because this is the one string here with no
-                // bound and no spaces to break at: a dial error is one long
-                // token, and without it the popup grows past its own width
-                // instead of wrapping.
+                // Dial errors may contain unbroken strings wider than the popup.
                 className="font-mono text-xs break-all opacity-[0.78]"
               >
                 {warning.cause.full}
@@ -641,11 +613,6 @@ function ZoneRow({
     });
   }
 
-  /**
-   * Enable or disable, ported verbatim from the zone detail page's own
-   * `onToggleEnabled` (detail.tsx) — same PATCH of `{ enabled }`, same two toasts,
-   * and deliberately the same *absence* of a confirmation.
-   */
   function onToggleEnabled() {
     updateZone.mutate(
       { id: zone.id, enabled: !zone.enabled },
@@ -761,10 +728,8 @@ function ZoneRow({
                     <DropdownMenuSeparator />
                   </>
                 )}
-                {/* A second site's zone is this one with a different apex:
-                    the same hosts, the same ACL, the same notify targets.
-                    The server does the copying (POST /zones/{id}/clone) —
-                    this only asks for the one value a copy cannot inherit. */}
+                {/* Cloning inherits the records and transfer settings. Only the new
+                    apex is required. */}
                 <DropdownMenuItem disabled={sharedReadOnly} onClick={onClone}>
                   Clone
                 </DropdownMenuItem>
@@ -776,9 +741,6 @@ function ZoneRow({
                   {zone.enabled ? "Disable" : "Enable"}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                {/* The one item that cannot be undone, so it is the one item
-                    behind a confirmation — and the only one drawn in the
-                    destructive variant. */}
                 <DropdownMenuItem
                   variant="destructive"
                   disabled={sharedReadOnly}
@@ -828,9 +790,7 @@ export function ZonesList() {
   const deleteZone = useDeleteZone();
   const cloneZone = useCloneZone();
   const sharedReadOnly = useSharedReadOnly();
-  // The Records column is the one thing here a transfer changes that the
-  // zones response does not carry, so it follows the zone rather than
-  // polling on its own — see useRecordsFollowTransfers.
+  // Refresh record counts after transfers because the zone response omits them.
   useRecordsFollowTransfers(zones.data);
 
   const [addOpen, setAddOpen] = useState(false);
@@ -984,10 +944,6 @@ export function ZonesList() {
           <span className="hidden lg:block">Modified</span>
         </div>
       )}
-      {/* Blank rather than pre-filled with the source's name: the one value a
-          copy cannot inherit is the one being asked for, and a field holding
-          a name the server will refuse is a field that has to be cleared
-          before it can be used. */}
       <RenameDialog
         fullScreenOnPhone
         targetId={cloneTarget?.id ?? null}

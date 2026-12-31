@@ -120,10 +120,7 @@ function entry(overrides: Partial<QueryEntry> = {}): QueryEntry {
   };
 }
 
-/** Push entries through the mocked stream and let useLiveTail's 100ms
- * coalescing window close. Waits on the *last* entry emitted: it's the
- * newest, so it's the one guaranteed to be on screen however many were
- * sent. */
+/** Wait for the newest entry to appear after the live tail batches updates. */
 async function emitAll(source: FakeEventSource, entries: QueryEntry[]) {
   act(() => source.emitOpen());
   act(() => {
@@ -289,8 +286,7 @@ test("errors and authoritative answers get their own band, and the three still t
 
   renderWithProviders(<Dashboard />, { route: "/?window=1h" });
 
-  // 10 forwarded + 2 cached + 2 stale = 14 served; 5 blocked; 3 error + 2
-  // authoritative = 5 other. 14 + 5 + 5 = 24, the total the strip reports.
+  // The three bands must add up to the overview total of 24.
   expect(await screen.findByText(`${SERVED}: 14`)).toBeInTheDocument();
   expect(screen.getByText(`${BLOCKED}: 5`)).toBeInTheDocument();
   expect(screen.getByText(`${OTHER}: 5`)).toBeInTheDocument();
@@ -610,8 +606,7 @@ test("a client with no name renders its IP", async () => {
   expect(within(liveRow("nameless.example")).getByText("192.168.1.10")).toBeInTheDocument();
 });
 
-// The rail labels a top client by its registry name where one exists; an
-// empty name is not one, and the address it really was beats a blank row.
+// Fall back to the IP when the client has no registry name.
 test("a top client with no name falls back to its address", async () => {
   server.use(
     http.get("/api/v1/clients", () =>

@@ -170,10 +170,8 @@ func migrateLocalRecords(ctx context.Context, db dbtx, dialect string) error {
 					hasOther = true
 				}
 			}
-			// The zone's SOA (and, once set up, its NS) always occupies the
-			// apex, even though neither is a local_records row — so a CNAME
-			// there conflicts unconditionally, not only when some other
-			// local_records row also names "@".
+			// The apex always has an SOA, even when local_records has no apex row,
+			// so a CNAME conflicts.
 			siblingConflict := hasCNAME && hasOther
 			apexCNAME := rel == "@" && hasCNAME
 
@@ -181,9 +179,8 @@ func migrateLocalRecords(ctx context.Context, db dbtx, dialect string) error {
 				slog.Warn("migrate: asterisk is not the leftmost label; kept as a literal label, not a wildcard (RFC 4592 §2.1.1)", "name", group[0].Name)
 			}
 
-			// Drop illegal CNAMEs first, then reconcile TTLs within each
-			// surviving (name, type) RRset — a dropped CNAME must not pull
-			// down the TTL of the type it was illegally sharing a name with.
+			// Drop invalid CNAMEs before reconciling RRset TTLs so discarded
+			// records cannot lower a surviving TTL.
 			var kept []LocalRecord
 			for _, r := range group {
 				if r.Type == "CNAME" {
@@ -225,10 +222,8 @@ func migrateLocalRecords(ctx context.Context, db dbtx, dialect string) error {
 	return nil
 }
 
-// migrateInsert runs an INSERT against db and returns the new row id,
-// mirroring sqlStore.insert (sql.go) — duplicated in miniature rather than
-// shared, because db here may be a *sql.Tx and sqlStore.db is a concrete
-// *sql.DB, so sqlStore's own insert helper can't be reused directly.
+// migrateInsert accepts transactions as well as database handles, unlike
+// sqlStore.insert.
 func migrateInsert(ctx context.Context, db dbtx, dialect, q string, args ...any) (int64, error) {
 	if dialect == "postgres" {
 		var id int64

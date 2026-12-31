@@ -13,9 +13,8 @@ var (
 	ErrBadCredentials = errors.New("bad credentials")
 	ErrTOTPRequired   = errors.New("totp code required")
 	ErrSetupDone      = errors.New("setup already completed")
-	// ErrInvalidInput wraps CreateAdmin validation failures so callers can
-	// distinguish "bad request" from "storage unavailable" via errors.Is,
-	// without the handler layer inspecting store-shaped errors.
+	// ErrInvalidInput lets callers distinguish invalid admin details from storage
+	// errors with errors.Is.
 	ErrInvalidInput = errors.New("invalid input")
 )
 
@@ -91,10 +90,7 @@ func (s *Service) CreateAdmin(ctx context.Context, username, password string) er
 // setup and at every change since.
 const minPasswordLen = 8
 
-// validatePassword is the one place that rule lives, so setup and a later
-// change cannot enforce different minimums — which is exactly the drift
-// that lets an account end up with a password the install would refuse to
-// create today.
+// Apply the same minimum password length during setup and password changes.
 func validatePassword(pw string) error {
 	if len(pw) < minPasswordLen {
 		return fmt.Errorf("%w: password must be at least %d characters", ErrInvalidInput, minPasswordLen)

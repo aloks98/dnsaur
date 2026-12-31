@@ -147,8 +147,7 @@ test("a mistyped confirmation never reaches the server", async () => {
   expect(calls).toBe(0);
 });
 
-// A wrong current password is a 400, not a 401, so it must land on the field
-// that was wrong rather than as a toast about a session that is still fine.
+// A wrong password is a field error (400) and leaves the session valid.
 test("a wrong current password is shown on the field", async () => {
   mockMe();
   mockTokens([]);

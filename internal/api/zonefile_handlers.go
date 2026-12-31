@@ -58,9 +58,7 @@ type zoneFileImport struct {
 // zoneFileImportResult describes the proposed or applied import and any validation
 // errors.
 type zoneFileImportResult struct {
-	// The three-way diff, spelled out field by field rather than embedding
-	// zones.RecordDiff, so the wire shape this endpoint answers with stays a
-	// property of this file and cannot be changed from another package.
+	// Explicit fields keep the wire format independent of zones.RecordDiff.
 	Add    []store.ZoneRecord   `json:"add"`
 	Change []zones.RecordChange `json:"change"`
 	Delete []store.ZoneRecord   `json:"delete"`
@@ -90,19 +88,13 @@ func importRecordError(pr zones.ParsedRecord, msg string) string {
 	return fmt.Sprintf("%s %s %s: %s", pr.Name, pr.Type, pr.RData, msg)
 }
 
-// readZoneFileImport decodes an import request body, distinguishing a body that is
-// too large from one that is malformed, and returns the status and message to answer
-// with when it is neither.
+// readZoneFileImport distinguishes oversized requests from malformed imports.
 func readZoneFileImport(r *http.Request) (zoneFileImport, int, string) {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, zoneFileMaxBytes+1))
 	if err != nil {
 		return zoneFileImport{}, http.StatusBadRequest, "invalid json"
 	}
 	if len(raw) > zoneFileMaxBytes {
-		// 413 rather than another 400: "too large" and "malformed" are
-		// different problems with different fixes, and a client that can
-		// only tell them apart by matching on message text cannot really
-		// tell them apart.
 		return zoneFileImport{}, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body too large: the limit is %d bytes", zoneFileMaxBytes)
 	}
 
@@ -128,9 +120,7 @@ func (s *Server) handleZoneFileImport(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
-	// An import is the largest write there is, so the zones whose contents are
-	// authored elsewhere refuse it exactly as they refuse a single record — see
-	// recordWriteRefusal (zonerecords_handlers.go).
+	// Imports follow the same ownership rules as individual record writes.
 	if msg := recordWriteRefusal(zone); msg != "" {
 		errJSON(w, http.StatusConflict, msg)
 		return
@@ -214,10 +204,8 @@ func diffZoneRecords(zoneName string, existing, want []store.ZoneRecord, result 
 // applyZoneFile commits the SOA and record diff together. Delete old rows before
 // inserting replacements to avoid transient conflicts.
 func (s *Server) applyZoneFile(r *http.Request, zone store.Zone, pz zones.ParsedZone, diff zoneFileImportResult) error {
-	// The write half of an import must not be abandoned because the client
-	// hung up mid-request — same reasoning as reloadZones (zones_handlers.go),
-	// and more pressing here, since stopping part-way through leaves the zone
-	// neither the file nor what it was.
+	// Finish the import even if the client disconnects to avoid a partially updated
+	// zone.
 	ctx := context.WithoutCancel(r.Context())
 
 	// The two halves of the diff in the form ReplaceRecords takes them:
@@ -232,9 +220,7 @@ func (s *Server) applyZoneFile(r *http.Request, zone store.Zone, pz zones.Parsed
 	zone.SOARetry = pz.SOA.Retry
 	zone.SOAExpire = pz.SOA.Expire
 	zone.SOAMinimum = pz.SOA.Minttl
-	// Guaranteed non-zero by zones.Parse (soaTTLProblem): a zero here would
-	// make every NXDOMAIN this zone hands out uncacheable — see
-	// defaultSOATTL in zones_handlers.go.
+	// zones.Parse rejects zero SOA TTLs to preserve negative caching.
 	zone.SOATTL = pz.SOA.Hdr.Ttl
 	zone.SOASerial = max(pz.SOA.Serial, zone.SOASerial) + 1
 	zone.ModifiedAt = time.Now().UnixMilli()

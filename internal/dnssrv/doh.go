@@ -76,9 +76,8 @@ func NewDoHServer(addr string, h Handler, tlsCfg *tls.Config) *DoHServer {
 	return s
 }
 
-// Start binds a TLS listener and begins serving in the background, the same
-// contract as Server.Start: a nil return means the socket is bound and
-// Addr() is valid, not that serving has necessarily begun yet.
+// Start binds the TLS socket before returning and serves asynchronously. Addr is
+// valid on success.
 func (s *DoHServer) Start() error {
 	ln, err := tls.Listen("tcp", s.addr, s.tlsConfig)
 	if err != nil {
@@ -135,10 +134,8 @@ func (s *DoHServer) handle(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	req := &Request{Msg: m, ClientIP: clientAddr(r)}
-	// Nobody verified a signature on this request: there is no miekg parse
-	// on the DoH path for a TsigProvider to run during, so RequireTSIG must
-	// report ErrTSIGUnavailable rather than let a handler read an
-	// unexamined message as "checked and fine". See tsig.go's tsigState.
+	// The DoH path bypasses TSIG verification, so RequireTSIG must report
+	// ErrTSIGUnavailable.
 	req.tsig = unverifiedTSIG()
 
 	// Apply the same SERVFAIL, EDNS and padding rules as the other transports.
@@ -165,9 +162,8 @@ func acceptQuery(m *dns.Msg) (*dns.Msg, bool) {
 	if len(m.Question) != 1 || len(m.Answer) > 1 || len(m.Ns) > 1 || len(m.Extra) > 2 {
 		reply := new(dns.Msg)
 		reply.SetRcode(m, dns.RcodeFormatError)
-		// SetReply copies the request's opcode, and for a FORMERR that has
-		// to be forced back to QUERY the way miekg does it: the reply
-		// carries none of the sections the other opcode's counts describe.
+		// Reset the opcode copied by SetReply because FORMERR omits the original
+		// operation's sections.
 		reply.Opcode = dns.OpcodeQuery
 		return reply, false
 	}
@@ -219,9 +215,7 @@ func readQuery(r *http.Request) ([]byte, int, error) {
 		if err := checkDoHContentType(r.Header.Get("Content-Type")); err != nil {
 			return nil, http.StatusUnsupportedMediaType, err
 		}
-		// A Content-Length that already announces more than the limit is rejected
-		// before a single byte of the body is read — "rejected rather than read",
-		// not merely truncated after the fact.
+		// Reject oversized requests before reading their bodies.
 		if r.ContentLength > dns.MaxMsgSize {
 			return nil, http.StatusRequestEntityTooLarge, fmt.Errorf("body of %d bytes exceeds the %d-byte limit", r.ContentLength, dns.MaxMsgSize)
 		}
@@ -238,10 +232,7 @@ func readQuery(r *http.Request) ([]byte, int, error) {
 		if enc == "" {
 			return nil, http.StatusBadRequest, errors.New("missing dns query parameter")
 		}
-		// base64.RawURLEncoding never decodes to more bytes than it was
-		// given, so bounding the encoded string is enough to keep an
-		// oversized parameter from being decoded — and held in memory
-		// decoded — at all.
+		// Bound the encoded parameter before allocating a decode buffer.
 		if base64.RawURLEncoding.DecodedLen(len(enc)) > dns.MaxMsgSize {
 			return nil, http.StatusRequestEntityTooLarge, fmt.Errorf("dns parameter decodes to more than the %d-byte limit", dns.MaxMsgSize)
 		}

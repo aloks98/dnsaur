@@ -9,9 +9,8 @@ import (
 	"github.com/pquerna/otp/totp"
 )
 
-// totpPeriod and totpSkew are the defaults totp.Validate applies: 30-second
-// time steps, and a code accepted one step either side of now so a clock a
-// little out of true, or a code typed slowly, still works.
+// Match totp.Validate defaults of 30 seconds per step and one step of clock skew
+// each way.
 const (
 	totpPeriod = 30
 	totpSkew   = 1
@@ -51,9 +50,7 @@ func (s *Service) EnableTOTPConfirm(ctx context.Context, userID int64, secret, c
 	return s.tokens.DeleteSessions(ctx, userID, keepSessionID)
 }
 
-// DisableTOTP turns the second factor off, and revokes the other sessions
-// for the same reason EnableTOTPConfirm does — more so, since this is the
-// direction an attacker would want.
+// DisableTOTP turns off two-factor authentication and revokes other sessions.
 func (s *Service) DisableTOTP(ctx context.Context, userID int64, code string, keepSessionID int64) error {
 	u, ok, err := s.users.ByID(ctx, userID)
 	if err != nil || !ok {

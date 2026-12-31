@@ -12,8 +12,8 @@ import (
 
 const aclKeyPrefix = "key:"
 
-// ACLEntry is one parsed entry: an address prefix or a TSIG key name, never
-// both. A key entry's Prefix is the zero Prefix; a prefix entry's Key is "".
+// ACLEntry holds either an address prefix or a TSIG key name. The unused field
+// stays zero.
 type ACLEntry struct {
 	Prefix netip.Prefix
 	Key    string
@@ -49,10 +49,8 @@ func parseACLEntry(field string) (ACLEntry, error) {
 		if !validDNSName(name, keyNameForbidden) {
 			return ACLEntry{}, fmt.Errorf("allow_transfer %q: key name must be a domain name", field)
 		}
-		// Canonical (lowercase, trailing dot) because that is how tsig_keys
-		// stores names (normalizeTSIGName, internal/api) and how a verified
-		// key name arrives from dnssrv.RequireTSIG. Three spellings of one
-		// name is three chances for a match to silently fail.
+		// Match the canonical names used by both the TSIG store and signature
+		// verification.
 		return ACLEntry{Key: dns.CanonicalName(name)}, nil
 	}
 	if p, err := netip.ParsePrefix(field); err == nil {
@@ -61,9 +59,7 @@ func parseACLEntry(field string) (ACLEntry, error) {
 		if p.Addr().Is4In6() {
 			return ACLEntry{}, fmt.Errorf("allow_transfer %q: write this as an IPv4 prefix (e.g. 10.0.0.0/24), not an IPv4-mapped IPv6 one", field)
 		}
-		// Masked so 10.0.0.5/24 is stored as the range it actually matches,
-		// rather than keeping host bits that Prefix.Contains ignores and a
-		// reader does not.
+		// Strip host bits so the stored prefix shows the range it actually matches.
 		return ACLEntry{Prefix: p.Masked()}, nil
 	}
 	if addr, err := netip.ParseAddr(field); err == nil {
@@ -106,9 +102,8 @@ func ACLKeys(s string) []string {
 	return out
 }
 
-// ACLAllows reports whether a peer at addr, having verified under tsigKey ("" when
-// the request was unsigned or did not verify), matches any entry. addr is unmapped
-// here rather than at the call site.
+// ACLAllows checks the unmapped peer address and verified key against the ACL. Use
+// an empty key for unsigned or unverified requests.
 func ACLAllows(es []ACLEntry, addr netip.Addr, tsigKey string) bool {
 	addr = addr.Unmap()
 	key := dns.CanonicalName(tsigKey)

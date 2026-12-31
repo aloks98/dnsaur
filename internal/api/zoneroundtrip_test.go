@@ -327,9 +327,8 @@ func TestZoneFileRoundTripPreservesAwkwardRData(t *testing.T) {
 				{name: "spf", recType: "TXT", ttl: 300, rdata: `"v=spf1 -all; not a comment"`},
 				{name: "quoted", recType: "TXT", ttl: 300, rdata: `"say \"hi\""`},
 				{name: "long", recType: "TXT", ttl: 300, rdata: `"` + longTXT + `"`},
-				// An unquoted semicolon is a comment in master-file syntax, so
-				// dns.NewRR keeps only "hello" and that is what the record means
-				// from the moment it is accepted.
+				// An unquoted semicolon starts a master-file comment, so the parsed
+				// value ends at "hello".
 				{name: "note", recType: "TXT", ttl: 300, rdata: "hello; the rest is a comment"},
 			},
 			asks: []roundTripAsk{

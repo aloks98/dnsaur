@@ -77,9 +77,8 @@ func (l *Logger) reportDropped(now time.Time) {
 	l.reported, l.lastReport = n, now
 }
 
-// SetPrivacy updates the privacy mode read by Middleware on every query,
-// letting qlog.privacy be changed live (e.g. via settings hot-reload)
-// without recreating the Logger.
+// SetPrivacy changes the mode used by subsequent queries without recreating the
+// logger.
 func (l *Logger) SetPrivacy(p string) {
 	if p == "" {
 		p = "full"

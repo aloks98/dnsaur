@@ -11,11 +11,7 @@ export class ApiError extends Error {
   }
 }
 
-/**
- * The API-wide error envelope is a flat `{"error": "<message>"}` (docs/api.md,
- * "Conventions"), so the message comes off `.error` when there is one and off the
- * status line when there isn't.
- */
+/** The API returns errors in a flat { error } envelope. */
 function apiError(res: Response, text: string): ApiError {
   let msg = res.statusText || `HTTP ${res.status}`;
   try {

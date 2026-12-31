@@ -68,9 +68,6 @@ func TestParseNotifyTo(t *testing.T) {
 			want: []zones.NotifyTarget{{Host: "10.0.0.2", Port: 53}, {Host: "10.0.0.3", Port: 53}},
 		},
 		{
-			// Skipped rather than rejected, exactly as splitPrimaries and ParseACL
-			// do: a trailing comma names no target, so there is nothing to be wrong
-			// about.
 			name: "a trailing comma names no target",
 			in:   "10.0.0.2,",
 			want: []zones.NotifyTarget{{Host: "10.0.0.2", Port: 53}},

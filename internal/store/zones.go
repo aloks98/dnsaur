@@ -23,10 +23,8 @@ type Zone struct {
 	// SOAMinimum is the negative-cache TTL for NXDOMAINs this zone hands
 	// out (RFC 2308), not a floor on positive answers.
 	SOAMinimum uint32 `json:"soa_minimum"`
-	// SOATTL is the header TTL of the SOA record itself, which is a
-	// different thing from SOAMinimum: RFC 2308 §5 makes a negative
-	// answer's TTL min(SOAMinimum, SOATTL), so the two have to be
-	// separately settable for that minimum to mean anything.
+	// SOATTL is the SOA header TTL. Negative answers use min(SOAMinimum, SOATTL)
+	// per RFC 2308 §5.
 	SOATTL uint32 `json:"soa_ttl"`
 
 	Primaries string `json:"primaries"`
@@ -53,9 +51,8 @@ type Zone struct {
 	// host[:port] [key:<tsig name>], in zones.FormatNotifyTo's canonical spelling.
 	NotifyTo string `json:"notify_to"`
 
-	// ForwardTo is where a `forwarder` zone sends the queries it claims: a
-	// comma-separated list of host[:port] in zones.FormatForwardTo's canonical
-	// spelling.
+	// ForwardTo lists canonical host[:port] targets for a forwarder zone, separated
+	// by commas.
 	ForwardTo string `json:"forward_to"`
 
 	CreatedAt  int64 `json:"created_at"`
@@ -98,9 +95,8 @@ type ZoneStore interface {
 	// ReplaceRecords applies record changes in one transaction. The caller owns
 	// serial arithmetic and logs transfer attempts separately.
 	ReplaceRecords(ctx context.Context, z Zone, deleteIDs []int64, updates, adds []ZoneRecord) error
-	// NoteTransferAttempt records how one transfer attempt went: at is when it
-	// finished (unix ms) and errText is the transfer's own error, or "" when it
-	// succeeded.
+	// NoteTransferAttempt records completion time in Unix milliseconds and an empty
+	// error on success.
 	NoteTransferAttempt(ctx context.Context, zoneID int64, at int64, errText string) error
 	// NoteTransferRequest records an outbound transfer request. An empty errText
 	// indicates success.
@@ -157,8 +153,7 @@ func (z *zoneStore) AddZone(ctx context.Context, zn Zone) (int64, error) {
 		zn.Name, zn.Type, zn.Enabled, zn.SOANS, zn.SOAMbox, zn.SOASerial, zn.SOARefresh, zn.SOARetry, zn.SOAExpire, zn.SOAMinimum, zn.SOATTL, zn.Primaries, zn.TSIGKeyID, zn.ExpiresAt, zn.RefreshedAt, zn.AllowTransfer, zn.NotifyTo, zn.ForwardTo, zn.CreatedAt, zn.ModifiedAt)
 }
 
-// The four write statements below are each written once and used twice: on their
-// own, through the sqlStore helpers that autocommit, and inside ReplaceRecords'
+// Share these statements between autocommit writes and the ReplaceRecords
 // transaction.
 const (
 	updateZoneSQL   = `UPDATE zones SET name = ?, type = ?, enabled = ?, soa_ns = ?, soa_mbox = ?, soa_serial = ?, soa_refresh = ?, soa_retry = ?, soa_expire = ?, soa_minimum = ?, soa_ttl = ?, primaries = ?, tsig_key_id = ?, expires_at = ?, refreshed_at = ?, allow_transfer = ?, notify_to = ?, forward_to = ?, modified_at = ? WHERE id = ?`
@@ -185,10 +180,8 @@ func (z *zoneStore) UpdateZone(ctx context.Context, zn Zone) error {
 	return z.s.configExecOne(ctx, updateZoneSQL, updateZoneArgs(zn)...)
 }
 
-// updateZoneIfUnchangedSQL is updateZoneSQL with the optimistic predicate
-// appended rather than a second statement of its own: the column list is the
-// thing that must not drift between the two paths (see the const block
-// above), and a copy would drift the first time a column is added.
+// Reuse the update column list so optimistic writes cannot drift from ordinary
+// writes.
 const updateZoneIfUnchangedSQL = updateZoneSQL + ` AND modified_at = ?`
 
 func (z *zoneStore) UpdateZoneIfUnchanged(ctx context.Context, zn Zone, prevModifiedAt int64) error {
@@ -199,9 +192,7 @@ func (z *zoneStore) UpdateZoneIfUnchanged(ctx context.Context, zn Zone, prevModi
 	if n > 0 {
 		return nil
 	}
-	// Nothing was updated, and the two reasons for that are different
-	// answers to the caller: the zone is gone (404), or it moved under the
-	// read this write was computed from (409, after a retry).
+	// Distinguish a deleted zone (404) from a concurrent update (409 after retry).
 	if _, err := z.Zone(ctx, zn.ID); err != nil {
 		return err
 	}
@@ -319,9 +310,7 @@ func (z *zoneStore) ReplaceRecords(ctx context.Context, zn Zone, deleteIDs []int
 			return wrapDBErr(err)
 		}
 	}
-	// Last, and inside the same transaction: this is the write that carries
-	// the new SOA serial, and the failure this method exists to prevent is
-	// exactly this statement failing after the records committed.
+	// Commit the SOA serial in the same transaction as the records.
 	if err := execOneTx(ctx, tx, z.s.dialect, updateZoneSQL, updateZoneArgs(zn)...); err != nil {
 		return wrapDBErr(err)
 	}

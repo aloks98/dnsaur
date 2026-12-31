@@ -46,9 +46,7 @@ type Transferrer struct {
 	// res resolves primaries named by hostname. nil means
 	// net.DefaultResolver — see Lookup and ParsePrimaries.
 	res Lookup
-	// now is the clock the refreshed_at and expires_at stamps come from, injected
-	// for the same reason Resolver's is: crossing a zone's expiry is a decision a
-	// test has to be able to drive rather than wait for.
+	// Use the injected clock for refresh and expiry timestamps.
 	now func() time.Time
 	// reload republishes the resolver's snapshot after an install.
 	reload     func(context.Context) error
@@ -61,15 +59,13 @@ type Transferrer struct {
 // TransferOption configures a Transferrer at construction.
 type TransferOption func(*Transferrer)
 
-// WithTransferNow replaces the clock refreshed_at and expires_at are stamped
-// from. See Transferrer.now for why this does not reach TSIG.
+// WithTransferNow sets the refresh and expiry clock. TSIG still uses real time.
 func WithTransferNow(now func() time.Time) TransferOption {
 	return func(t *Transferrer) { t.now = now }
 }
 
-// WithTransferResolver sets the resolver primaries named by hostname are
-// looked up through. nil (the default) means net.DefaultResolver; production
-// passes dnsaur's own forwarder — see Lookup.
+// WithTransferResolver selects the resolver for primary hostnames. Nil uses
+// net.DefaultResolver.
 func WithTransferResolver(res Lookup) TransferOption {
 	return func(t *Transferrer) { t.res = res }
 }
@@ -97,9 +93,8 @@ func WithNotifyWake(wake func()) TransferOption {
 	return func(t *Transferrer) { t.notifyWake = wake }
 }
 
-// NewTransferrer returns a Transferrer that installs into zs and signs with
-// the keys in keys. keys may be nil, in which case a zone naming a TSIG key
-// fails rather than transferring unsigned.
+// NewTransferrer installs transfers into zs. A zone requiring TSIG fails if keys is
+// nil.
 func NewTransferrer(zs store.ZoneStore, keys TSIGKeys, opts ...TransferOption) *Transferrer {
 	if !usableKeys(keys) {
 		keys = nil
@@ -110,9 +105,7 @@ func NewTransferrer(zs store.ZoneStore, keys TSIGKeys, opts ...TransferOption) *
 		now:        time.Now,
 		maxRecords: DefaultMaxTransferRecords,
 	}
-	// The provider that verifies inbound signatures is the one that generates
-	// outbound ones — same keys, same algorithm check, same store read on every
-	// message.
+	// Share key lookup and algorithm checks with inbound TSIG verification.
 	if keys != nil {
 		t.tsig = dnssrv.NewTSIGProvider(keys)
 	}
@@ -175,9 +168,7 @@ func (t *Transferrer) Sync(ctx context.Context, z store.Zone) (TransferResult, e
 // markChecked writes the two stamps a successful check earns, for a zone whose
 // primary confirmed it is already current.
 func (t *Transferrer) markChecked(ctx context.Context, z store.Zone, ap netip.AddrPort) (TransferResult, error) {
-	// The write must not be abandoned because whoever asked for the attempt
-	// went away: everything cancellable has already happened. install's own
-	// context is stripped for the same reason.
+	// Finish the write even if the caller disconnects.
 	ctx = context.WithoutCancel(ctx)
 	// Re-read for the reason install re-reads.
 	current, err := t.zs.Zone(ctx, z.ID)
@@ -233,9 +224,7 @@ func (t *Transferrer) Transfer(ctx context.Context, z store.Zone) (TransferResul
 
 	var failures []error
 	for _, ap := range primaries {
-		// Checked before each attempt rather than only inside the dial, so a
-		// cancellation reports itself as one instead of as "every primary
-		// failed" with a list of confusing i/o errors.
+		// Report cancellation separately from primary failures.
 		if err := ctx.Err(); err != nil {
 			return TransferResult{}, fmt.Errorf("zone %q: %w", z.Name, err)
 		}
@@ -267,9 +256,8 @@ func (t *Transferrer) zoneKey(ctx context.Context, z store.Zone) (*store.TSIGKey
 	return zoneTSIGKey(ctx, t.keys, z)
 }
 
-// zoneTSIGKey resolves z's tsig_key_id against keys, or returns nil when the zone
-// names none. keys may be nil, which a zone naming a key treats as a failure rather
-// than as permission to send unsigned.
+// zoneTSIGKey returns nil for unsigned zones and fails if a configured key cannot
+// be loaded.
 func zoneTSIGKey(ctx context.Context, keys TSIGKeys, z store.Zone) (*store.TSIGKey, error) {
 	if z.TSIGKeyID == 0 {
 		return nil, nil
@@ -324,11 +312,8 @@ func (t *Transferrer) fetch(ctx context.Context, zoneName string, ap netip.AddrP
 		q.SetTsig(dns.CanonicalName(key.Name), dns.CanonicalName(key.Algorithm), tsigFudge, time.Now().Unix())
 	}
 
-	// The connection is dialled here rather than left to Transfer.In so the
-	// context reaches it: In takes none, and a transfer that cannot be
-	// cancelled while it is connecting is one a shutdown has to wait out.
-	// AXFR is TCP-only (RFC 5936 §2.2), so there is no UDP attempt to fall
-	// back from.
+	// Dial TCP explicitly for AXFR (RFC 5936 §2.2) so shutdown can cancel setup
+	// before Transfer.In.
 	d := net.Dialer{Timeout: transferDialTimeout}
 	conn, err := d.DialContext(ctx, "tcp", ap.String())
 	if err != nil {
@@ -436,9 +421,8 @@ func (t *Transferrer) probeOne(ctx context.Context, zoneName string, ap netip.Ad
 		}
 		return soa.Serial, nil
 	}
-	// A NOERROR with no SOA is a primary that answered the wrong question,
-	// which is a failure of this probe rather than of the zone — reported so
-	// the next primary is tried instead of the zone being called current.
+	// A successful reply without an SOA cannot establish freshness. Try the next
+	// primary.
 	return 0, errors.New("SOA probe answered NOERROR with no SOA record")
 }
 
@@ -462,9 +446,8 @@ func (t *Transferrer) build(z store.Zone, rrs []dns.RR) ([]store.ZoneRecord, *dn
 		if !ok {
 			return nil, nil, errors.New("the transfer does not end with the zone's SOA")
 		}
-		// RFC 5936 §2.2 asks for "the same SOA resource record" at both ends, and a
-		// serial that moved between them is a primary that edited the zone
-		// mid-stream — BIND aborts such a transfer rather than serving it.
+		// Reject mid-transfer changes because the opening and closing SOAs must
+		// match (RFC 5936 §2.2).
 		if last.Serial != soa.Serial {
 			return nil, nil, fmt.Errorf(
 				"the transfer opens at serial %d and closes at serial %d: the zone changed while it was being sent",
@@ -563,10 +546,7 @@ func (t *Transferrer) build(z store.Zone, rrs []dns.RR) ([]store.ZoneRecord, *dn
 
 // install writes the received zone as one transaction and republishes it.
 func (t *Transferrer) install(ctx context.Context, z store.Zone, ap netip.AddrPort, recs []store.ZoneRecord, soa *dns.SOA) (TransferResult, error) {
-	// The write half must not be abandoned because whoever asked for the
-	// transfer went away — same reasoning as the import's applyZoneFile, and
-	// the same transaction underneath. Everything cancellable has already
-	// happened; what is left is local.
+	// Finish the local install even if the transfer request is cancelled.
 	ctx = context.WithoutCancel(ctx)
 
 	existing, err := t.zs.Records(ctx, z.ID)
@@ -615,9 +595,7 @@ func (t *Transferrer) install(ctx context.Context, z store.Zone, ap netip.AddrPo
 		return TransferResult{}, err
 	}
 
-	// A transfer that changed served data is an event, and this is the only place
-	// that knows *what* changed — the diff is computed here and nothing downstream
-	// carries it.
+	// Log the changes here while the record diff is still available.
 	if changed {
 		slog.Info("zone transferred with changes",
 			"zone", z.Name, "primary", ap.String(),
@@ -625,8 +603,7 @@ func (t *Transferrer) install(ctx context.Context, z store.Zone, ap netip.AddrPo
 			"added", len(diff.Add), "removed", len(diff.Delete), "changed", len(diff.Change))
 	}
 
-	// The install committed, so a reload failure does not undo it and must not be
-	// reported as a failed transfer — same reasoning as the API's reloadZones.
+	// A failed reload cannot undo the committed transfer.
 	if t.reload != nil {
 		if err := t.reload(ctx); err != nil {
 			slog.Error("zone reload after transfer failed", "zone", z.Name, "primary", ap.String(), "err", err)

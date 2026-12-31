@@ -816,8 +816,7 @@ test("Back up now writes a backup and says where it went", async () => {
   expect(screen.queryByText(/unsaved change/i)).not.toBeInTheDocument();
 });
 
-// The 409 names the tool to run instead, which is the useful half, so it is
-// shown as the server wrote it rather than reworded into "couldn't back up".
+// Show the 409 verbatim because it names the alternative backup tool.
 test("a postgres install is shown the server's own pg_dump answer", async () => {
   const user = userEvent.setup();
   mockSettings(fullSettings());
@@ -872,8 +871,7 @@ test("a main leaves every band editable and shows no notice", async () => {
   expect(screen.queryByText(/^Managed by/)).not.toBeInTheDocument();
 });
 
-// The pull secret is minted by pairing (POST /sync/follow writes both keys), so the
-// band has no box for it and this page has no way to type one.
+// Pairing supplies the pull secret automatically.
 test("the Sync band offers no key select, and keeps interval and override under Advanced", async () => {
   const user = userEvent.setup();
   mockSettings(fullSettings());
@@ -929,8 +927,7 @@ test("an interval the server would refuse opens Advanced and says why", async ()
   );
 });
 
-// The Sync band shows GET /sync/status, which is not a setting and so is not
-// invalidated by the settings query — but a save is exactly what moves it.
+// Refresh sync status separately after saving settings.
 test("saving a setting re-reads the sync status the band renders", async () => {
   const user = userEvent.setup();
   let statusReads = 0;

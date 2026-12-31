@@ -6,26 +6,19 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { makeQueryClient } from "../lib/query-client";
 import { TOOLTIP_DELAY_MS } from "../lib/tooltip";
 
-/**
- * The QueryClient is returned alongside the usual RenderResult, purely additively,
- * so a test asserting that something is *absent* can first wait for the query that
- * would have produced it to actually settle.
- */
+/** Expose the QueryClient so tests can wait for requests to settle before asserting
+ * absence. */
 export function renderWithProviders(
   ui: ReactElement,
   { route = "/" } = {},
 ): RenderResult & { queryClient: QueryClient } {
   const client = makeQueryClient();
-  // A data router with one catch-all route, exactly as main.tsx mounts one:
-  // descendant <Routes> still resolve, and useBlocker — which only a data
-  // router provides — works here the same way it works in the app.
+  // Use a data router to support useBlocker in nested routes.
   const router = createMemoryRouter([{ path: "*", element: ui }], { initialEntries: [route] });
   return Object.assign(
     render(
       <QueryClientProvider client={client}>
-        {/* The same provider app.tsx mounts, with the same delay: a tooltip
-          test that waited out Base UI's own default instead would be timing
-          something the app never does. */}
+        {/* Use the app's tooltip delay for timing assertions. */}
         <TooltipProvider delay={TOOLTIP_DELAY_MS}>
           <RouterProvider router={router} />
         </TooltipProvider>

@@ -450,8 +450,7 @@ test("a key named by both allow_transfer and notify_to on the same zone counts o
   expect(within(rows()[0]).getByText("1 zone")).toBeInTheDocument();
 });
 
-// The store refuses to delete a key an ACL names, on the same terms as one named by
-// tsig_key_id — so the screen has to say so before the click, not let it 409.
+// Disable deletion for keys referenced by either an ACL or a zone.
 test("a key an allow_transfer names cannot be deleted, and the confirm says why", async () => {
   const user = userEvent.setup();
   let deleted = false;

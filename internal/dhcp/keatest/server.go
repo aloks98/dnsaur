@@ -49,9 +49,8 @@ func NewServer(t *testing.T) *Server {
 // Socket is the path to hand NewClient.
 func (s *Server) Socket() string { return s.socket }
 
-// Handle makes fn the answer to command, replacing any earlier one. fn runs
-// on the connection's goroutine, so anything it reports to the test has to
-// travel over a channel rather than a plain variable.
+// Handle replaces the command handler. Synchronise test observations because fn
+// runs in a separate goroutine.
 func (s *Server) Handle(command string, fn func(args json.RawMessage) dhcp.Response) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

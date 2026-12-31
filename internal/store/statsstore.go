@@ -61,9 +61,7 @@ func (st *statsStore) Rollup(ctx context.Context, afterID int64) (int64, error) 
 // second, the unit stats_hourly.bucket is in).
 func (st *statsStore) PruneBefore(ctx context.Context, bucketBeforeSec int64) (int64, error) {
 	return deleteInChunks(ctx, pruneChunk, func(ctx context.Context, limit int64) (int64, error) {
-		// By primary key, not by rowid or ctid: the table has no id column,
-		// and (bucket, metric, key) is the one identifier both dialects
-		// spell the same way.
+		// The composite primary key works in both dialects.
 		res, err := st.s.db.ExecContext(ctx, st.s.q(
 			`DELETE FROM stats_hourly WHERE (bucket, metric, key) IN
 			   (SELECT bucket, metric, key FROM stats_hourly WHERE bucket < ? LIMIT ?)`),

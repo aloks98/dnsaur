@@ -5,13 +5,10 @@ CREATE TABLE dhcp_scopes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   -- The operator's label for the subnet, and what the UI lists it by.
   name TEXT NOT NULL UNIQUE,
-  -- IPv4 CIDR, e.g. '192.168.1.0/24'. No two *enabled* scopes may overlap;
-  -- that rule is store.ValidateScope's, not the schema's, because it is a
-  -- claim about a set of rows rather than about one.
+  -- ValidateScope checks enabled IPv4 scopes for overlap across rows.
   cidr TEXT NOT NULL,
-  -- The dynamic range Kea hands out, inside cidr and excluding the network
-  -- and broadcast addresses. A reservation may sit inside or outside it —
-  -- Kea keeps reserved addresses out of dynamic allocation either way.
+  -- Exclude network and broadcast addresses. Kea respects reservations inside or
+  -- outside the dynamic pool.
   pool_start TEXT NOT NULL,
   pool_end TEXT NOT NULL,
   -- Router option; empty means the scope hands out no router at all, which
@@ -23,8 +20,7 @@ CREATE TABLE dhcp_scopes (
   -- Domain suffix handed to clients; empty falls back to the dhcp.domain
   -- setting, so the common case is configured once rather than per scope.
   domain TEXT NOT NULL DEFAULT '',
-  -- 0 falls back to the dhcp.lease_seconds setting, for the same reason
-  -- domain does. A non-zero value is at least 300.
+  -- Zero inherits dhcp.lease_seconds. Explicit values must be at least 300.
   lease_seconds INTEGER NOT NULL DEFAULT 0,
   -- A disabled scope is not rendered into the engine's config, and is
   -- exempt from the overlap rule: it hands out nothing to collide with.
@@ -34,9 +30,7 @@ CREATE TABLE dhcp_scopes (
   domain_search TEXT NOT NULL DEFAULT '',
   -- Option 42: comma-separated IPv4 time servers, or empty.
   ntp_servers TEXT NOT NULL DEFAULT '',
-  -- Option 121, as JSON: [{"destination":"10.10.0.0/16","router":"10.0.0.1"}].
-  -- JSON rather than a child table because the list is written whole by one
-  -- form, read whole by the renderer, and never joined against or counted.
+  -- Option 121 routes are read and replaced together, so store the list as JSON.
   static_routes TEXT NOT NULL DEFAULT '[]',
   -- PXE: the boot server's address (siaddr), its name (sname, option 66) and
   -- the file to fetch (file, option 67). Each optional on its own.
@@ -59,16 +53,14 @@ CREATE TABLE dhcp_reservations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   -- Require explicit reservation removal before deleting the scope.
   scope_id INTEGER NOT NULL REFERENCES dhcp_scopes(id),
-  -- Canonical lowercase 'aa:bb:cc:dd:ee:ff' (store.CanonicalMAC). Stored
-  -- canonically so the unique index below actually means "this NIC",
-  -- rather than meaning "this spelling of this NIC".
+  -- Canonical lowercase MAC addresses let the unique index identify a NIC across
+  -- spellings.
   mac TEXT NOT NULL,
   -- Inside the scope's cidr and not its gateway; validated in Go, since the
   -- check needs the parent row.
   ip TEXT NOT NULL,
-  -- RFC 1123 label, or empty. Unique per scope when set — a rule
-  -- store.ValidateReservation enforces rather than the schema, because two
-  -- empty hostnames are not a collision.
+  -- ValidateReservation enforces per-scope uniqueness only for nonempty RFC 1123
+  -- labels.
   hostname TEXT NOT NULL DEFAULT '',
   comment TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,

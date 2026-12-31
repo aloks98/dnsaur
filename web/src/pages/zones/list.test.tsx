@@ -1218,8 +1218,7 @@ test("a forwarder gets no pull treatment, whatever stamps its row carries", asyn
   ).not.toBeInTheDocument();
 });
 
-// Which leaves one thing to say, and the status cell is where it belongs:
-// green here means enabled, and nothing more than that.
+// Green indicates only that the zone is enabled.
 test("a forwarder's status says outright that upstream health is not tracked", async () => {
   const user = userEvent.setup();
   mockZones([zone({ id: 28, name: "corp.example", type: "forwarder", forward_to: "10.0.0.1:53" })]);
@@ -1486,8 +1485,7 @@ test("watching a secondary for five minutes is a handful of reads, and none of i
   expect(reads(paths, "/api/v1/zones/6/records")).toBe(1);
 });
 
-// A transfer landing is the one thing that changes a secondary's records, and
-// it is the zone's own `refreshed_at` moving that says so.
+// A new refreshed_at signals that a transfer may have changed the records.
 test("a transfer landing re-reads that zone's records, and only that zone's", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const paths = trackFetchedPaths();

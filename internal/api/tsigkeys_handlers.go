@@ -39,9 +39,8 @@ func normalizeTSIGName(raw string) (string, bool) {
 	return dns.CanonicalName(name), true
 }
 
-// tsigKeyWrite is the request body shared by create (POST) and replace
-// (PUT): a TSIG key has no field that is optional or server-generated apart
-// from id and created_at, so there is no separate partial-patch shape.
+// tsigKeyWrite contains all client-supplied fields for both creation and
+// replacement.
 type tsigKeyWrite struct {
 	Name      string `json:"name"`
 	Algorithm string `json:"algorithm"`

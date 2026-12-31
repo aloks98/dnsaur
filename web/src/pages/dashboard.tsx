@@ -134,9 +134,7 @@ function StatStrip({
   const { total, blocked, cached, clients } = overview.data;
 
   return (
-    // The window is named once, on the region, rather than on all four
-    // labels: every number in the strip answers for the same span, and
-    // "TOTAL QUERIES IN THE LAST 24 HOURS" is not a KPI label.
+    // Label the shared time window once for the whole region.
     <section aria-label={`Query stats ${windowPhrase(hours)}`} className="border-b border-border">
       {overview.isError && (
         <Prose>
@@ -167,9 +165,7 @@ function StatStrip({
 const CHART_TOKENS = {
   blocked: "--chart-blocked",
   resolved: "--chart-resolved",
-  // The third band. `--chart-5` is the one slot in the theme's ramp that is
-  // off the green axis entirely (violet/blue), which is what "this is
-  // neither a resolve nor a block" needs to say at a glance.
+  // Use a distinct hue for traffic outside the two green series.
   other: "--chart-5",
   gridline: "--border-muted",
   axis: "--muted-foreground",
@@ -227,10 +223,8 @@ function useChartColors(): ChartColors {
 
 const HOUR_SEC = 3600;
 
-/** Safety valve on the synthesised axis, nothing more: a bucket from a
- * wildly wrong clock must not stretch it to thousands of empty hours. The
- * widest window the UI offers is 7d — 169 hourly buckets — so this never
- * trips on data the API can actually return. */
+/** Limit gaps from bad timestamps while allowing all 169 hourly buckets in a seven-day
+ * view. */
 const MAX_BUCKETS = 24 * 8 + 1;
 
 /** The x-axis category for one hourly bucket. */
@@ -270,9 +264,7 @@ function timelineSeries(buckets: TimelineBucket[], hours: number) {
   // The hour *after* the one `now - hours` falls in.
   const firstHour = Math.floor((nowSec - hours * HOUR_SEC) / HOUR_SEC) * HOUR_SEC + HOUR_SEC;
 
-  // The axis spans the requested window *and* every bucket the API actually
-  // handed over — dropping a returned bucket to keep a tidy axis would be
-  // losing real traffic to make a picture neater.
+  // Extend the requested window to include all returned traffic.
   const end = Math.max(lastHour, ...present);
   const start = Math.max(Math.min(firstHour, ...present), end - (MAX_BUCKETS - 1) * HOUR_SEC);
 
@@ -520,18 +512,13 @@ function QueryVolume({
 // --- 3a. live queries --------------------------------------------------------
 
 const RATE_WINDOW_MS = 30_000;
-// Nothing is shown before this much of the window has actually been
-// observed: "0.3 q/s" computed over 900ms of uptime is a number, not a
-// measurement, and it would be the twitchiest thing on the page.
+// Hide the rate until enough time has elapsed for a stable estimate.
 const RATE_MIN_OBSERVED_MS = 10_000;
 const RATE_TICK_MS = 1_000;
 
 /** Arrivals per second, measured — there is no endpoint for this. */
 function useArrivalRate(entries: QueryEntry[]): number | undefined {
-  // A lazy state initialiser rather than useRef(Date.now()): useRef evaluates
-  // its argument on every render and discards all but the first, so a clock
-  // read there is an impurity in render (react(purity)) for a value that is
-  // fixed at mount. This one never changes and is never written.
+  // Read the clock once at mount to keep the observation window stable.
   const [observedFrom] = useState(() => Date.now());
   // Streamed rows have ID zero until the batch is stored. Track new arrivals by
   // object identity.
@@ -936,15 +923,6 @@ function RailBody({
   );
 }
 
-/**
- * `GET /stats/top?metric=client` answers with an IP and nothing else, so a name has
- * to come from the client registry — and only where the registry can actually answer
- * for that IP.
- */
-/**
- * The live table's HOSTNAME column, and the one column on this page with a caveat
- * worth spelling out.
- */
 function useClientHostnames(): Map<number, string> {
   const clients = useClients();
   return useMemo(() => namesByKey(clients.data, (client) => client.id), [clients.data]);
@@ -1121,9 +1099,6 @@ export function Dashboard() {
             <div className="grid shrink-0 max-xl:border-t sm:max-xl:grid-cols-2 xl:w-[388px]">
               <RailPanel
                 title="Top blocked domains"
-                // The panel counts blocks, so the log it opens counts blocks:
-                // the filter is in the URL (see pages/queries.tsx's URL_FILTERS)
-                // and applies on arrival.
                 allTo="/queries?decision=blocked"
                 allLabel="All blocked domains in the query log"
                 className="max-sm:border-b sm:max-xl:border-r xl:border-b"
@@ -1150,9 +1125,8 @@ export function Dashboard() {
                 </RailBody>
               </RailPanel>
 
-              {/* "Client IPs", not "Clients", for the same reason the strip
-              above says "Client IPs seen": the metric groups by address, so
-              a registered client with two addresses is two rows here. */}
+              {/* Statistics count distinct IPs, so a single device can appear more than
+                  once. */}
               <RailPanel
                 title="Top client IPs"
                 allTo="/filtering/clients"

@@ -54,11 +54,8 @@ function schedule(list: List): string {
   return `${checked} · next in ${formatDuration(list.next_refresh_at - Date.now())}`;
 }
 
-/** Mirrors the server's own check (net/url.Parse + scheme/host, see
- * internal/api/filters_handlers.go's handleListCreate) so a bad URL never
- * reaches the network — the 400 the server would return is caught inline
- * instead. One refinement rather than a chain: each step depends on the
- * previous having parsed, and each has its own message. */
+/** Validate the scheme and host only after parsing succeeds so each invalid URL gets a
+ * single error. */
 const listUrlSchema = z
   .string()
   .trim()

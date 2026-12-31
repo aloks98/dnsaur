@@ -1,6 +1,5 @@
 -- +goose Up
--- An authoritative zone answers missing names locally, preventing private queries
--- from reaching public resolvers.
+-- Answer missing names locally to keep private queries off public resolvers.
 
 CREATE TABLE zones (
   id BIGSERIAL PRIMARY KEY,
@@ -36,9 +35,7 @@ CREATE TABLE zones (
 CREATE TABLE zone_records (
   id BIGSERIAL PRIMARY KEY,
   zone_id BIGINT NOT NULL REFERENCES zones(id) ON DELETE CASCADE,
-  -- RELATIVE to the apex: '@' for the apex itself, 'bifrost', '*',
-  -- '*.nexus'. Relative names are what make a zone portable — exporting it
-  -- or renaming the apex touches one row instead of all of them.
+  -- Store names relative to the apex (@) so renaming a zone requires one update.
   name TEXT NOT NULL,
   type TEXT NOT NULL,
   ttl BIGINT NOT NULL DEFAULT 3600,

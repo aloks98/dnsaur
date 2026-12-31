@@ -50,10 +50,8 @@ var editableSettings = map[string]func(string) error{
 	syncTokenSetting:        anyString,
 	"sync.interval_seconds": syncInterval,
 	"sync.primary_dns":      hostPortOrEmpty,
-	// DHCP. dhcp.ha_standby and dhcp.ha_primary are absent on
-	// purpose: the main's renderer writes the pair it chose, and an operator
-	// editing either would tell one box it is in a pair the other box has
-	// never heard of. See internalSetting.
+	// Only the main renderer may set dhcp.ha_standby and dhcp.ha_primary so both
+	// peers agree on the pair.
 	"dhcp.domain":             domainSuffixOrEmpty,
 	"dhcp.lease_seconds":      atLeast(300),
 	"dhcp.lease_poll_seconds": atLeast(2),
@@ -71,9 +69,7 @@ func atLeast(floor int64) func(string) error {
 	}
 }
 
-// portNumber is listenAddr's port half on its own, for dhcp.ha_port: it is
-// not an address this box binds but the port in both peers' HA URLs, which
-// Kea's own hook opens.
+// portNumber validates the port Kea uses in both peers' HA URLs.
 func portNumber(v string) error {
 	n, err := strconv.Atoi(v)
 	if err != nil || n < 1 || n > 65535 {
@@ -144,9 +140,7 @@ func positiveInt(v string) error {
 	return nil
 }
 
-// boolean is the grammar for serve.*.enabled: exactly "true" or "false",
-// not anything strconv.ParseBool would also accept ("1", "T", "on"), so the
-// stored value is what a template or a JS `=== "true"` check expects.
+// boolean accepts only the literal strings "true" and "false" used by clients.
 func boolean(v string) error {
 	if v == "true" || v == "false" {
 		return nil
@@ -216,9 +210,7 @@ func hostPort(v string) error {
 	return nil
 }
 
-// hostPortOrEmpty is hostPort with empty allowed, for sync.primary_dns:
-// unset means the replica derives the address from its peer URL's host on
-// port 53.
+// An empty sync.primary_dns defaults to the peer URL's host on port 53.
 func hostPortOrEmpty(v string) error {
 	if v == "" {
 		return nil
@@ -232,9 +224,8 @@ func (s *Server) validateCrossField(ctx context.Context, key, value string, curr
 	switch key {
 	case syncPeerURLSetting:
 		if value != "" && current[syncTokenSetting] == "" {
-			// A peer with no credential is a replica that pulls a 401
-			// forever, and the settings screen sends both together — which
-			// is what settingsPhases judging sync.token first is for.
+			// Validate the token first so enabling sync cannot leave a replica
+			// polling without credentials.
 			return errors.New("set sync.token first")
 		}
 		return nil
@@ -245,10 +236,7 @@ func (s *Server) validateCrossField(ctx context.Context, key, value string, curr
 		return nil
 	case "serve.dot.enabled", "serve.doh.enabled":
 		if value != "true" {
-			// Disabling never requires a certificate: an operator must
-			// always be able to turn a protocol off, including when the
-			// certificate has gone missing — which is exactly when they
-			// most need to.
+			// Allow disabling a protocol even if its certificate is missing.
 			return nil
 		}
 		return validCertPair(current["serve.tls.cert"], current["serve.tls.key"])
@@ -260,9 +248,8 @@ func (s *Server) validateCrossField(ctx context.Context, key, value string, curr
 			certKey = value
 		}
 		if cert == "" || certKey == "" {
-			// Staging the configuration one path at a time, in either order, is how
-			// an operator gets to a complete keypair before enabling anything — that
-			// must not fail.
+			// Allow either keypair path to be configured first while the listener
+			// is disabled.
 			if current["serve.dot.enabled"] == "true" || current["serve.doh.enabled"] == "true" {
 				return errors.New("turn DNS-over-TLS and DNS-over-HTTPS off before clearing the certificate")
 			}
@@ -302,10 +289,8 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrNoBackup):
 		errJSON(w, http.StatusConflict, err.Error())
 	case err != nil:
-		// Named rather than folded into "storage unavailable": every failure
-		// here is about the filesystem — a full disk, a data_dir the process
-		// cannot write — and the operator needs to know it was the copy that
-		// failed, not the database.
+		// Report copy failures separately so operators know to check the
+		// filesystem.
 		slog.Error("backup failed", "err", err)
 		errJSON(w, http.StatusInternalServerError, "couldn't write the backup: "+err.Error())
 	default:
@@ -336,24 +321,20 @@ func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request) {
 // resolverStatus reports listener state and certificate health independently of
 // configuration.
 type resolverStatus struct {
-	// EncryptionDowngraded: the stored `upstreams` asked for tls:// or https://,
-	// would not parse, and the server is resolving through the hardcoded plaintext
-	// defaults instead.
+	// EncryptionDowngraded indicates invalid encrypted upstreams caused a fallback
+	// to plaintext defaults.
 	EncryptionDowngraded bool `json:"encryption_downgraded"`
 	// Reason is the parse failure, verbatim, or "" when nothing is wrong.
 	Reason string `json:"reason"`
-	// Serving is intent (from settings) alongside reality (whether the
-	// socket actually bound), per encrypted protocol — they fail
-	// independently, so this is never collapsed to one boolean.
+	// Serving tracks configured and bound listeners independently for each
+	// encrypted protocol.
 	Serving servingStatus `json:"serving"`
 	// Certificate is the loaded certificate's expiry, or absent entirely
 	// when none has ever loaded successfully.
 	Certificate *certificateStatus `json:"certificate,omitempty"`
 	// Sync is this instance's relationship to a main, or its own replicas.
 	Sync SyncStatus `json:"sync"`
-	// DHCP is GET /dhcp/status's object, embedded here so the warning strip reads
-	// "engine unreachable" and "config rejected" on the same round trip it reads
-	// everything else on.
+	// DHCP includes the engine status so the warning strip needs only one request.
 	DHCP dhcpStatusView `json:"dhcp"`
 }
 
@@ -386,9 +367,8 @@ func (s *Server) handleResolverStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// protocolEnabledKey reports whether key turns an encrypted protocol on or
-// off — the two keys whose validity depends on what the certificate keys
-// hold, and the reason a multi-key write has an order at all.
+// protocolEnabledKey identifies listener toggles that must be applied after
+// certificate changes.
 func protocolEnabledKey(key string) bool {
 	return key == "serve.dot.enabled" || key == "serve.doh.enabled"
 }
@@ -460,9 +440,7 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, http.StatusBadRequest, "no settings to write")
 		return
 	}
-	// The peer URL is stored with no trailing slash: the pull loop joins
-	// "/api/v1/sync/..." onto it, and "https://main.lan//api/v1/..." is a URL nobody
-	// meant.
+	// The pull loop appends a path starting with a slash.
 	if v, ok := values[syncPeerURLSetting]; ok {
 		values[syncPeerURLSetting] = strings.TrimRight(v, "/")
 	}
@@ -494,9 +472,6 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.validateCrossField(r.Context(), key, value, current); err != nil {
-			// Same shape as the per-key rejection above: one handler, one
-			// error format, whether or not the field that failed is the one
-			// the message names.
 			errJSON(w, http.StatusBadRequest, "invalid value for "+key+": "+err.Error())
 			return
 		}

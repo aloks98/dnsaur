@@ -40,9 +40,7 @@ func Names(m *Manager, scopes func() []store.Scope, zc ZoneCheck) dnssrv.Middlew
 
 	return func(next dnssrv.Handler) dnssrv.Handler {
 		return dnssrv.HandlerFunc(func(ctx context.Context, req *dnssrv.Request) (*dnssrv.Response, error) {
-			// Every lease is an IN address; answering a CH or HS question
-			// with one would be a wrong answer rather than a missing one,
-			// which is the rule the zones stage below holds to as well.
+			// Lease records belong only to the IN class.
 			if len(req.Msg.Question) == 0 || req.Msg.Question[0].Qclass != dns.ClassINET {
 				return next.ServeDNS(ctx, req)
 			}
@@ -89,9 +87,7 @@ func leaseFor(t *Table, name string) (LeaseEntry, bool) {
 	return e, true
 }
 
-// forward is the A record for a leased name, or nil when no lease answers to
-// it. qname is the question as asked (the answer echoes it); name is the
-// lowercased form the table is keyed on.
+// Look up the lowercase name but echo the original question's casing in the answer.
 func forward(t *Table, qname, name string) dns.RR {
 	e, ok := leaseFor(t, name)
 	if !ok || !e.IP.Is4() {
@@ -104,9 +100,7 @@ func forward(t *Table, qname, name string) dns.RR {
 	}
 }
 
-// reverse is the PTR record for an address a scope hands out, or nil when
-// the address is outside every scope, nothing leases it, or the lease has no
-// name to point at.
+// Only named leases in configured scopes can supply a PTR.
 func reverse(t *Table, qname, name string, scopes []store.Scope) dns.RR {
 	addr, ok := addrFromArpa(name)
 	if !ok || !inAnyScope(addr, scopes) {
@@ -155,9 +149,7 @@ func addrFromArpa(name string) (netip.Addr, bool) {
 		return netip.Addr{}, false
 	}
 	slices.Reverse(labels)
-	// ParseAddr is strict about what each label may be — no leading zeros,
-	// nothing out of range — so "010.0.0.1.in-addr.arpa" is not an address
-	// this server answers for rather than another spelling of one that is.
+	// ParseAddr rejects leading zeros and out-of-range octets in reverse names.
 	addr, err := netip.ParseAddr(strings.Join(labels, "."))
 	if err != nil || !addr.Is4() {
 		return netip.Addr{}, false

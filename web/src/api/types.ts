@@ -48,10 +48,7 @@ export interface SyncReplica {
   /** Unix ms. */
   last_seen: number;
   stale: boolean;
-  /** Whether that box runs a DHCP engine of its own, as its last version
-   * probe reported. The main will not name a replica without one as the
-   * hot-standby partner: it would answer no lease on the segment while the
-   * primary waited out `max-response-delay` for it. */
+  /** Only replicas reporting a DHCP engine in their last probe can serve as hot standby. */
   dhcp: boolean;
 }
 
@@ -68,9 +65,8 @@ export interface SyncStatus {
   applied_version?: number;
   applied_at?: number;
   last_pull_at?: number;
-  /** Both halves. On a replica it is why the last pull failed; on a main it
-   * is `sync.replicas` unreadable, which is a main that admits no transfer
-   * and notifies nobody however many replicas the band lists. */
+  /** Reports a failed replica pull or an unreadable registry on the main, which prevents
+   * replica transfers and notifications. */
   last_error?: string;
   /** The peer is reached over plain `http://`, so the bundle — every TSIG
    * secret on the box included — travels in the clear. */
@@ -102,10 +98,7 @@ export interface ResolverStatus {
   reason: string;
   serving: ServingStatus;
   certificate?: CertificateStatus;
-  /** The sync subsystem's whole visible state, carried here so every screen
-   * can ask "am I a replica" without a second round trip. Optional: a
-   * dnsaur older than config sync answers without it, and so does every
-   * fixture written before it existed. Absent reads as a main. */
+  /** Older servers omit sync status and are treated as mains. */
   sync?: SyncStatus;
   dhcp?: DHCPStatus;
 }
@@ -213,11 +206,8 @@ export interface Zone {
   /** Why that request was refused, verbatim; "" when it was served — the
    * outbound twin of last_error. */
   last_xfr_error: string;
-  /**
-   * Who this zone tells when it changes (DNS NOTIFY, RFC 1996): a comma-separated
-   * list of host[:port] (port always explicit on read), each with an optional
-   * key:<tsig name> suffix to sign that target's NOTIFY.
-   */
+  /** Comma-separated NOTIFY targets with explicit ports on read and an optional
+   * key:<name> for signing (RFC 1996). */
   notify_to: string;
   /**
    * Where a forwarder zone sends the queries it claims: comma-separated
@@ -225,9 +215,8 @@ export interface Zone {
    */
   forward_to: string;
   next_attempt_at: number;
-  /** Consecutive failed attempts in the running server process; 0 after a
-   * success, and 0 for a zone that process has never scheduled. See
-   * `next_attempt_at`. */
+  /** Consecutive failures since the last success or process start. Zero also covers
+   * unscheduled zones. */
   failures: number;
   created_at: number;
   modified_at: number;
@@ -289,16 +278,12 @@ export const API_TOKEN_SCOPES = ["read", "write", "mcp:read", "mcp:write"] as co
 export interface ApiToken {
   id: number;
   user_id: number;
-  /** `"api"` on everything `GET /tokens` returns — session rows are filtered
-   * out server-side (internal/api/tokens_handlers.go). Mirrored because
-   * store.AuthToken sends it and this file is that struct's counterpart. */
+  /** GET /tokens excludes session tokens. */
   kind: string;
   name: string;
   scope: (typeof API_TOKEN_SCOPES)[number];
   created_at: number;
-  /** Unix ms, `0` for never — the default, and what every token created
-   * before `POST /tokens` took an `expires_at` carries. Unlike a session's,
-   * this one never slides: it is a date the token's owner chose. */
+  /** Fixed expiry in Unix milliseconds. Zero means the token never expires. */
   expires_at: number;
   last_used: number;
 }
@@ -424,9 +409,7 @@ export interface DHCPLease {
 export interface DHCPHAStatus {
   mode: string;
   local_state: string;
-  /** What the partner calls itself, as the engine talking to it reports the
-   * name. **Absent on an engine whose `status-get` does not carry it**, which
-   * the status line has to handle anyway for a box with no partner. */
+  /** Some engines omit the partner name from status-get. */
   peer?: string;
   remote_state: string;
   communication_interrupted: boolean;

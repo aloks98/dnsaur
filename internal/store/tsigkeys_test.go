@@ -79,9 +79,7 @@ func TestDeleteTSIGKeyInUseIsRefused(t *testing.T) {
 	})
 }
 
-// A `key:` entry in allow_transfer is the same reference by a different spelling as
-// tsig_key_id, and gets the same treatment: the key it names cannot be deleted out
-// from under it.
+// Named allow_transfer references must block deletion just like tsig_key_id.
 func TestDeleteRefusesAKeyNamedByAllowTransfer(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, st Store) {
 		ctx := context.Background()

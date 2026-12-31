@@ -157,9 +157,8 @@ func TestIXFRIsInterceptedToo(t *testing.T) {
 // about.
 
 func TestAMalformedQuestionCountIsRejectedBeforeEitherBranch(t *testing.T) {
-	// DefaultMsgAcceptFunc rejects a header whose QDCOUNT is not 1 with FORMERR
-	// (acceptfunc.go:44), at server.go:639-660, before Server.serve runs; dnsaur
-	// never replaces that accept function.
+	// DefaultMsgAcceptFunc returns FORMERR for QDCOUNT other than one before serve
+	// runs.
 	ft := &fakeTransfers{}
 	pipelineCalls := 0
 	addr := startServer(t, countingHandler(t, &pipelineCalls), dnssrv.WithTransfers(ft))

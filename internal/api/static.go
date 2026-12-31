@@ -37,9 +37,8 @@ func StaticHandler(fsys fs.FS) http.Handler {
 		if err == nil {
 			st, serr := f.Stat()
 			_ = f.Close()
-			// A directory satisfies Open but isn't a real file: letting it
-			// through makes FileServer emit an unauthenticated <pre> index
-			// listing (e.g. GET /assets/). Treat it as a miss.
+			// Reject directories to prevent FileServer from exposing
+			// unauthenticated directory listings.
 			if serr == nil && !st.IsDir() {
 				setCacheHeaders(w, clean)
 				fileServer.ServeHTTP(w, r)

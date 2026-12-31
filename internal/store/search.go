@@ -37,9 +37,8 @@ func (q *queryLogStore) Search(ctx context.Context, f QueryLogFilter) ([]QueryLo
 		args = append(args, f.MinDurationMs)
 	}
 	if f.QNameContains != "" {
-		// ESCAPE is spelled out rather than left to the dialect's default:
-		// sqlite has none at all (a backslash in a LIKE pattern is just a
-		// backslash without it), and postgres's default is only a default.
+		// Specify ESCAPE explicitly because LIKE defaults differ between SQLite and
+		// PostgreSQL.
 		sb.WriteString(` AND qname LIKE ? ESCAPE '\'`)
 		args = append(args, "%"+escapeLike(f.QNameContains)+"%")
 	}

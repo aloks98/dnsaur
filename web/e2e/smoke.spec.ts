@@ -241,8 +241,7 @@ test("first-run setup, login, create a zone and add a record, dark mode persists
   await page.reload();
   await expect(page.getByTestId("transfer-error-raw")).toContainText("127.0.0.1:1");
 
-  // The one place a REAL transfer error is checked rather than a fixture, and so the
-  // only one that can say the first line is genuinely part of the second.
+  // Verify the summary comes from the actual transfer error.
   const leadText = (await page.getByTestId("transfer-error").textContent()) ?? "";
   const rawText = (await rawError.textContent()) ?? "";
   expect(leadText.length).toBeGreaterThan(0);

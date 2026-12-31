@@ -13,10 +13,8 @@ import (
 	"time"
 )
 
-// Kea closes the connection after one reply, so every command is its own
-// dial, and these are the deadlines that dial-write-read gets when the
-// caller's context carries none. config-set is the slow one: Kea rebuilds
-// every subnet and re-reads its lease file before it answers.
+// Each Kea command needs a fresh connection. Allow extra time for config-set to
+// rebuild subnets and reload leases.
 const (
 	defaultTimeout   = 5 * time.Second
 	configSetTimeout = 30 * time.Second

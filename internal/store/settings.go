@@ -66,9 +66,7 @@ func (st *settingsStore) Set(ctx context.Context, key, value string) error {
 
 const settingUpsert = `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`
 
-// SetMany writes every pair in one transaction and bumps the config version once, so
-// a caller changing several dependent settings reconfigures the running server once
-// rather than once per key.
+// SetMany commits all settings atomically and bumps the configuration version once.
 func (st *settingsStore) SetMany(ctx context.Context, values map[string]string) error {
 	if len(values) == 0 {
 		return nil

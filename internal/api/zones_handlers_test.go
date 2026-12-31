@@ -288,9 +288,7 @@ func (h *hookedZoneStore) Zone(ctx context.Context, id int64) (store.Zone, error
 	return z, err
 }
 
-// primary, secondary, forwarder and stub are the four types this API can create.
-// internal is the RFC 6303 built-ins seeded at migration and stays refused — a type
-// that cannot be created cannot misbehave.
+// Only migrations may create internal zones (RFC 6303).
 func TestZoneCreateRejectsAnUnservableType(t *testing.T) {
 	srv := newTestServer(t)
 	for _, zt := range []string{"internal", "banana"} {
@@ -1291,8 +1289,7 @@ func TestZoneCloneCopiesTheConfigurationAndTheRecords(t *testing.T) {
 		}
 	}
 
-	// Records are named relative to the apex, so they need no rewriting to
-	// mean the same thing under a different one.
+	// Zone-relative records keep their names under the new apex.
 	recs := srv.records(t, id)
 	if len(recs) != 2 {
 		t.Fatalf("the clone holds %d records, want 2 (the apex NS and the A)", len(recs))
@@ -1386,8 +1383,7 @@ func TestZoneCloneRefusals(t *testing.T) {
 	}
 }
 
-// A built-in is seeded by a migration and refused on create, so a copy of one
-// is a zone this API would not have made in the first place.
+// Cloning must respect the restriction on creating built-in zones.
 func TestZoneCloneRefusesABuiltIn(t *testing.T) {
 	srv := newTestServer(t)
 	zs, err := srv.store.Zones().Zones(t.Context())

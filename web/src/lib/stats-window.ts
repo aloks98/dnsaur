@@ -12,9 +12,7 @@ type WindowValue = (typeof WINDOWS)[number]["value"];
 
 const DEFAULT_WINDOW: WindowValue = "24h";
 
-/** Anything unrecognised (absent, hand-edited, stale bookmark) is the
- * default — never an error state, and never an unvalidated `hours=` on the
- * wire. */
+/** Default stale bookmarks and invalid values before sending hours to the API. */
 export function parseWindow(raw: string | null | undefined): WindowValue {
   return WINDOWS.find((w) => w.value === raw)?.value ?? DEFAULT_WINDOW;
 }

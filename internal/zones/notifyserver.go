@@ -13,9 +13,6 @@ import (
 	"github.com/miekg/dns"
 )
 
-// Answering a peer that notifies us: the gate that decides whether an arriving
-// NOTIFY is one this server should act on, and what to say when it is not.
-
 // notifyRefusal is why a NOTIFY will not be acted on, and what to say about it.
 type notifyRefusal struct {
 	rcode    int
@@ -99,9 +96,8 @@ func NewNotifyServer(r *Resolver, zs store.ZoneStore, rf Refreshes, opts ...Noti
 		res: r, zs: zs, refresher: rf, now: time.Now,
 		states: make(map[int64]*notifyState),
 	}
-	// Not derived from a caller's context on purpose: the work must outlive
-	// the request that started it (RFC 1996 §4.7 replies first and acts
-	// after), and the only thing allowed to end it is Run.
+	// Run owns this work because NOTIFY processing outlives the reply (RFC 1996
+	// §4.7).
 	n.work, n.stopWork = context.WithCancel(context.Background())
 	for _, opt := range opts {
 		opt(n)
@@ -158,9 +154,7 @@ func (n *NotifyServer) decidePeer(ctx context.Context, z *Zone, peer netip.Addr,
 				return &notifyRefusal{rcode: dns.RcodeRefused, reason: "zone requires TSIG and the message is unsigned"}
 			}
 		default:
-			// dnssrv.ErrTSIGUnavailable (this server has no key store, so nothing
-			// verified the message) and a key lookup that failed because the store
-			// failed.
+			// Missing verification or a failed key lookup indicates a local error.
 			return &notifyRefusal{rcode: dns.RcodeServerFailure, reason: "TSIG check failed: " + tsigErr.Error()}
 		}
 	}
@@ -178,9 +172,8 @@ func notifyPeerAllowed(primaries []netip.AddrPort, peer netip.Addr) bool {
 	return false
 }
 
-// signedByZoneKey reports whether this message verified under the key the zone
-// itself names — the one thing that can stand in for a source address (see
-// decidePeer).
+// signedByZoneKey checks whether the zone's verified key can substitute for the
+// peer address.
 func (n *NotifyServer) signedByZoneKey(ctx context.Context, z *Zone, key string, tsigErr error) bool {
 	if tsigErr != nil || key == "" || z.TSIGKeyID == 0 || n.keys == nil {
 		return false
@@ -191,9 +184,7 @@ func (n *NotifyServer) signedByZoneKey(ctx context.Context, z *Zone, key string,
 			"zone", z.Name, "key", z.TSIGKeyID, "err", err)
 		return false
 	}
-	// Canonical on both sides for the reason acl.go canonicalises: the stored
-	// name, the verified name and a hand-typed one are three spellings of one
-	// thing, and comparing any two literally is a match that silently fails.
+	// Canonicalise both names before comparing stored and verified keys.
 	return ok && dns.CanonicalName(k.Name) == dns.CanonicalName(key)
 }
 
@@ -233,9 +224,8 @@ func (n *NotifyServer) ServeNotify(ctx context.Context, w dns.ResponseWriter, m 
 	case deferred:
 		slog.Debug("notify deferred to the end of the throttle window",
 			"zone", z.Name, "peer", peer)
-		// Not ctx, and not the request's goroutine: this waits out the rest of
-		// the window before it does anything, and the request is long gone by
-		// then. See startWork.
+		// The request ends before the throttle window expires, so use the worker
+		// context.
 		if !n.startWork(func(workCtx context.Context) {
 			if !n.claimDeferred(workCtx, z.ID) {
 				return
@@ -330,9 +320,8 @@ func (n *NotifyServer) act(ctx context.Context, z store.Zone) {
 	}
 }
 
-// notifyState is what this server remembers between NOTIFYs for one zone: the
-// throttle window, whether a NOTIFY was suppressed inside it, and the last
-// resolution of a hostname primary.
+// notifyState tracks each zone's throttle window, suppressed notifications and last
+// primary resolution.
 type notifyState struct {
 	// opened is when the current throttle window began; deferred records that
 	// a NOTIFY arrived while it was open.
@@ -373,10 +362,7 @@ func (n *NotifyServer) admit(zoneID int64) (run, deferred bool) {
 	return true, false
 }
 
-// abandonWindow drops the window admit just opened, for the caller that was
-// given one and then could not use it: a NOTIFY admitted after Run has already
-// stopped the server. Leaving it standing would throttle the zone against a
-// pass that never happened.
+// Clear the unused window if shutdown prevents the admitted job from starting.
 func (n *NotifyServer) abandonWindow(zoneID int64) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -384,8 +370,7 @@ func (n *NotifyServer) abandonWindow(zoneID int64) {
 	st.opened, st.deferred = time.Time{}, false
 }
 
-// dropDeferred forgets the pass a suppressed NOTIFY put on the end of the window,
-// for the same reason abandonWindow exists: nothing is going to make it.
+// Clear the deferred pass when no worker will run it.
 func (n *NotifyServer) dropDeferred(zoneID int64) {
 	n.mu.Lock()
 	defer n.mu.Unlock()

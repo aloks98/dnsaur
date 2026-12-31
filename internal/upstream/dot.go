@@ -45,9 +45,8 @@ func newDoTExchanger(u Upstream, timeout time.Duration, roots *x509.CertPool) *d
 			Net:     "tcp-tls",
 			Timeout: timeout,
 			TLSConfig: &tls.Config{
-				// The certificate is checked against the name the operator
-				// configured, while the connection goes to the address they
-				// configured.
+				// Verify the configured certificate name even though we dial the IP
+				// directly.
 				ServerName: u.VerifyName,
 				RootCAs:    roots,
 				MinVersion: tls.VersionTLS12,
@@ -73,9 +72,8 @@ func (e *dotExchanger) Exchange(ctx context.Context, m *dns.Msg) (*dns.Msg, erro
 		// A pooled connection failing is expected: a DoT server may close an idle
 		// connection at any time (RFC 7858 §3.4).
 		if ctx.Err() != nil {
-			// The caller gave up — under the race strategy the losers are
-			// cancelled — so this was not the connection's fault and there
-			// is nothing to retry for.
+			// Losing a race cancels a healthy connection and should not trigger a
+			// retry.
 			return nil, err
 		}
 	}

@@ -111,9 +111,8 @@ type Class struct {
 // UnmarshalJSON decodes a scope, supplying match_client_id's default when the key is
 // absent.
 func (s *Scope) UnmarshalJSON(b []byte) error {
-	// The alias drops this method, so the embedded decode does not recurse;
-	// the outer field shadows the embedded one, being the shallower of the
-	// two with that tag.
+	// The alias prevents recursive unmarshalling. The outer field takes precedence
+	// over the embedded one.
 	type scope Scope
 	aux := struct {
 		*scope
@@ -171,13 +170,11 @@ type DHCPStore interface {
 	Class(ctx context.Context, id int64) (Class, error)
 	AddClass(ctx context.Context, c Class) (int64, error)
 	UpdateClass(ctx context.Context, c Class) error
-	// DeleteClass refuses, with ErrClassInUse naming the scopes, while any
-	// pool names the class: deleting it would silently turn a class-only
-	// pool into one that serves anyone.
+	// DeleteClass returns ErrClassInUse with affected scopes to prevent opening
+	// restricted pools to everyone.
 	DeleteClass(ctx context.Context, id int64) error
-	// Reservations returns every reservation of every scope, ordered by id:
-	// the engine's config is rendered from all of them at once, and so is
-	// the bundle.
+	// Reservations returns all scopes' reservations in ID order for rendering and
+	// sync.
 	Reservations(ctx context.Context) ([]Reservation, error)
 	AddReservation(ctx context.Context, r Reservation) (int64, error)
 	UpdateReservation(ctx context.Context, r Reservation) error
@@ -244,9 +241,7 @@ func (d *dhcpStore) Scopes(ctx context.Context) ([]Scope, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	// Non-nil so no scopes marshals to `[]` rather than `null`, like every
-	// other list this package hands out — and a box with DHCP switched off
-	// is the default state, not an edge case.
+	// Keep the empty response a JSON array.
 	out := []Scope{}
 	for rows.Next() {
 		var s Scope
@@ -368,9 +363,7 @@ func normaliseClientOptions(o ClientOptions) ClientOptions {
 	}
 	o.Options = append([]GenericOption{}, o.Options...)
 	for i, opt := range o.Options {
-		// One spelling of one value: an option pasted from a vendor
-		// document arrives with colons and in whichever case that document
-		// used, and the engine reads plain hex.
+		// Convert vendor notation to the plain hex Kea expects.
 		o.Options[i].Hex = strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(opt.Hex), ":", ""))
 	}
 	return o
@@ -516,9 +509,8 @@ func (d *dhcpStore) DeleteScope(ctx context.Context, id int64) error {
 				return err
 			}
 		}
-		// Last, and in the same transaction: an unknown id makes this
-		// ErrNotFound, which unwinds the deletes above rather than leaving a
-		// scope's reservations and pools gone without the scope.
+		// Keep the parent delete in this transaction so an unknown scope rolls back
+		// the child deletes.
 		return execOneTx(ctx, tx, d.s.dialect, `DELETE FROM dhcp_scopes WHERE id = ?`, id)
 	})
 }
@@ -672,9 +664,7 @@ func ValidateScope(s Scope, others []Scope, classes []Class) error {
 			return fmt.Errorf("static route %s router %s is not inside %s", r.Destination, r.Router, s.CIDR)
 		}
 	}
-	// A disabled scope is rendered into nothing, so it can overlap whatever
-	// it likes in both directions — which is what makes "disable it, then
-	// renumber it" a usable sequence rather than a deadlock.
+	// Disabled scopes are omitted from Kea, so they may overlap during renumbering.
 	if !s.Enabled {
 		return nil
 	}
@@ -695,10 +685,8 @@ func ValidateScope(s Scope, others []Scope, classes []Class) error {
 	return nil
 }
 
-// ValidateClass is the class column table of the round-two spec.
-// others is every class this instance holds, which is where the
-// case-insensitive name rule is decided: "IoT" and "iot" would render as two
-// engine classes an operator cannot tell apart in a pool's select.
+// ValidateClass checks class fields and enforces case-insensitive name uniqueness
+// across classes.
 func ValidateClass(c Class, others []Class) error {
 	if err := validateName(c.Name); err != nil {
 		return err
@@ -769,9 +757,7 @@ func validateName(name string) error {
 	return nil
 }
 
-// macMatcherLimit is the longest hardware-address prefix a mac: matcher
-// takes: the whole of an Ethernet address, which is the most a prefix of one
-// can be.
+// A MAC prefix cannot exceed a full Ethernet address.
 const macMatcherLimit = 6
 
 // validateMatcher checks one class matcher.
@@ -803,9 +789,7 @@ func validateMatcher(m string) error {
 	return fmt.Errorf("%q is neither vendor:<prefix> nor mac:<hex>", m)
 }
 
-// validateClientOptions is the half of the column table a scope and a class
-// share: every option either can hand a client, judged the same way for
-// both.
+// Scopes and classes share the same client option rules.
 func validateClientOptions(o ClientOptions) error {
 	if err := validateV4List("dns_servers", o.DNSServers); err != nil {
 		return err
@@ -893,9 +877,7 @@ func ValidateReservation(r Reservation, scope Scope, others []Reservation) error
 		if o.IP == r.IP {
 			return fmt.Errorf("%w: %s is reserved in this scope", ErrDuplicate, r.IP)
 		}
-		// Two blank hostnames are not a collision — most reservations have
-		// none. Case-insensitively, because a hostname is a DNS label and
-		// "NAS" and "nas" are the same name.
+		// Ignore blank hostnames and compare DNS labels case-insensitively.
 		if r.Hostname != "" && strings.EqualFold(o.Hostname, r.Hostname) {
 			return fmt.Errorf("%w: hostname %q is used in this scope", ErrDuplicate, r.Hostname)
 		}
@@ -995,10 +977,8 @@ func validatePools(s Scope, prefix netip.Prefix, classes []Class) error {
 		}
 		spans[i] = span{i: i, start: start, end: end}
 	}
-	// Two pools sharing an address would have the engine refuse the config
-	// — or, across two classes, hand one address to whichever class asked
-	// first. Sorted by start, any overlap shows between neighbours: a pool
-	// that overlaps an earlier one overlaps every pool starting in between.
+	// Sorting by start makes adjacent comparisons sufficient to detect overlapping
+	// pools across classes.
 	slices.SortFunc(spans, func(a, b span) int { return a.start.Compare(b.start) })
 	for k := 1; k < len(spans); k++ {
 		if prev, next := spans[k-1], spans[k]; next.start.Compare(prev.end) <= 0 {

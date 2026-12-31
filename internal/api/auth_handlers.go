@@ -204,9 +204,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// Global constraint: while first-run setup hasn't happened, login must
-	// refuse with 409 rather than fall through to bad-credentials/other
-	// errors against a still-empty users table.
+	// Before setup, return 409 so clients can distinguish an unconfigured server
+	// from bad credentials.
 	if req, serr := s.deps.Auth.SetupRequired(r.Context()); serr != nil {
 		storeErr(w, serr)
 		return
@@ -317,9 +316,7 @@ func (s *Server) sessionCookie(value string, maxAge int, r *http.Request) *http.
 	}
 }
 
-// overHTTPS reports whether the request reached the user over TLS, which decides the
-// session cookie's Secure attribute. r.TLS covers the case where Go terminated TLS
-// itself.
+// overHTTPS determines whether to mark the session cookie Secure.
 func (s *Server) overHTTPS(r *http.Request) bool {
 	if r.TLS != nil {
 		return true

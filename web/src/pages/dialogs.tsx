@@ -64,9 +64,6 @@ export function RenameDialog({
   /** The caller's own validation, since "blank" means different things:
    * a group needs a name, a list reads blank as "back to the URL default". */
   schema: z.ZodType<RenameValues, RenameValues>;
-  /** The confirm button's words, and the words it wears while the request is
-   * in flight. "Save" is right for a rename and wrong for anything that
-   * creates something. */
   submitLabel?: string;
   pendingLabel?: string;
   isPending: boolean;

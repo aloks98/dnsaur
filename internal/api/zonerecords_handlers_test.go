@@ -12,9 +12,7 @@ import (
 	"github.com/aloks98/dnsaur/internal/zones"
 )
 
-// newTestServerWithZone builds a zoneTestServer (server_test.go/
-// zones_handlers_test.go's harness) and seeds one zone directly through the store,
-// returning its id.
+// newTestServerWithZone seeds one zone directly in the store.
 func newTestServerWithZone(t *testing.T, name string) (*zoneTestServer, int64) {
 	t.Helper()
 	srv := newTestServer(t)
@@ -103,8 +101,7 @@ func TestRecordCreateRejectsMismatchedRRSetTTL(t *testing.T) {
 	}
 }
 
-// RFC 2181 8. A TTL with the high bit set is read as ZERO by resolvers, so an
-// unclamped value means "never cache" — the opposite of what was typed.
+// Resolvers treat TTLs with the high bit set as zero (RFC 2181 §8).
 func TestRecordCreateRejectsTTLAboveInt32Max(t *testing.T) {
 	srv, zid := newTestServerWithZone(t, "e412.in")
 	body := `{"name":"a","type":"A","ttl":2147483648,"rdata":"1.2.3.4"}`
@@ -113,8 +110,8 @@ func TestRecordCreateRejectsTTLAboveInt32Max(t *testing.T) {
 	}
 }
 
-// RFC 1912 2.4. The sibling check cannot catch this on its own: our SOA lives
-// on the zones row, so the apex has no sibling record to conflict with.
+// The SOA lives on the zone row, so sibling checks miss apex conflicts (RFC 1912
+// §2.4).
 func TestRecordCreateRejectsCNAMEAtApex(t *testing.T) {
 	srv, zid := newTestServerWithZone(t, "e412.in")
 	body := `{"name":"@","type":"CNAME","ttl":300,"rdata":"elsewhere.test."}`
@@ -273,9 +270,8 @@ func TestRecordWriteStoresRDataWithOneMeaningEverywhere(t *testing.T) {
 		{"dotless absolute CNAME target", "git", "CNAME", "nas.e412.in", "nas.e412.in."},
 		// Already unambiguous, and must survive untouched.
 		{"fully qualified CNAME target", "vcs", "CNAME", "nas.e412.in.", "nas.e412.in."},
-		// A bare label. dnsaur reads rdata under no origin (zones.ToRR), so what
-		// this record *serves* is the root-level name nas. — not nas.e412.in., which
-		// is what the same token would mean inside a master file.
+		// Without a master-file origin, the bare label resolves to nas. at the
+		// root.
 		{"bare relative CNAME target", "www", "CNAME", "nas", "nas."},
 		{"dotless MX exchange", "@", "MX", "10 mail.e412.in", "10 mail.e412.in."},
 		{"dotless SRV target", "_sip._tcp", "SRV", "10 20 5060 sip.e412.in", "10 20 5060 sip.e412.in."},
@@ -690,8 +686,7 @@ func bulkTTLZone(t *testing.T, srv *zoneTestServer) (zoneID int64, ids map[strin
 	return zoneID, ids
 }
 
-// Retuning a zone before a migration is a TTL change on every record in it,
-// and one row at a time is one serial bump and one snapshot rebuild each.
+// A bulk TTL change should require only one serial bump and snapshot rebuild.
 func TestZoneRecordsBulkTTLWritesOnceAndBumpsTheSerialOnce(t *testing.T) {
 	srv := newTestServer(t)
 	zoneID, ids := bulkTTLZone(t, srv)

@@ -27,9 +27,7 @@ if (typeof URL.createObjectURL !== "function") {
   URL.revokeObjectURL = () => {};
 }
 
-// jsdom implements no navigation and no downloads, so clicking the anchor
-// lib/download.ts builds raises "Not implemented: navigation to another Document" on
-// the virtual console for every export.
+// Prevent unsupported jsdom navigation when testing downloads.
 document.addEventListener(
   "click",
   (event) => {
@@ -70,10 +68,7 @@ if (typeof window.ResizeObserver !== "function") {
   };
 }
 
-// jsdom does not implement elementFromPoint. input-otp polls it (to detect
-// password-manager badges overlapping the input) on a timer while focused,
-// which otherwise throws an unhandled "not a function" error after the
-// test that focused an InputOTP has already finished.
+// input-otp polls elementFromPoint while focused. jsdom needs a stub.
 if (typeof document.elementFromPoint !== "function") {
   document.elementFromPoint = () => null;
 }

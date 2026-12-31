@@ -17,9 +17,7 @@ type Resolver struct {
 	snap atomic.Pointer[Index]
 	// rmu serialises Reload against itself.
 	rmu sync.Mutex
-	// now is the clock Answer is given, injected rather than read inside the zone so
-	// "this secondary's data has expired" is a decision a test can drive instead of
-	// one it has to wait for.
+	// Inject the clock so tests can cross a secondary's expiry deterministically.
 	now func() time.Time
 }
 
@@ -43,10 +41,8 @@ func NewResolver(zs store.ZoneStore, opts ...ResolverOption) *Resolver {
 	return r
 }
 
-// Reload builds and atomically publishes the complete zone index. Hold rmu across
-// both reads and the swap so a slow reload cannot overwrite a newer snapshot and
-// leak local queries upstream. Concurrent writes trigger another reload to reconcile
-// the two reads. Queries never take this lock.
+// Reload serialises reads and publication so stale routes cannot leak local queries
+// upstream. Concurrent writes trigger another pass.
 func (r *Resolver) Reload(ctx context.Context) error {
 	r.rmu.Lock()
 	defer r.rmu.Unlock()
@@ -74,9 +70,7 @@ func (r *Resolver) Snapshot() *Index { return r.snap.Load() }
 func (r *Resolver) Middleware() dnssrv.Middleware {
 	return func(next dnssrv.Handler) dnssrv.Handler {
 		return dnssrv.HandlerFunc(func(ctx context.Context, req *dnssrv.Request) (*dnssrv.Response, error) {
-			// Every record this server holds is class IN — zone_records has no class
-			// column and ToRR writes IN into every line it builds — so a CH or HS
-			// question is not one a zone here can answer.
+			// All stored zone records belong to class IN.
 			if len(req.Msg.Question) > 0 && req.Msg.Question[0].Qclass != dns.ClassINET {
 				return next.ServeDNS(ctx, req)
 			}
