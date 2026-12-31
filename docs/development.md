@@ -67,8 +67,8 @@ go run github.com/goreleaser/goreleaser/v2@v2.18.1 release --snapshot --clean --
 1. Check [Nexus Releaser onboarding](https://outline.nexus.e412.in/doc/nexus-release-projects-with-releaser-wESN5hAjYg).
    The bot needs write access and an authorized integration for dnsaur.
 2. In [Releaser](https://releaser.nexus.e412.in), select the reviewed `main`
-   commit. `changes` must pass. `web`, `checks`, `test` and `test-kea` must
-   pass or be marked skipped.
+   commit. The release builds and publishes packages and the container image
+   independently of CI results.
 3. Review the draft version, notes, [contract](../nexus-release.json),
    [workflow](../.forgejo/workflows/nexus-release.yaml) and [build script](../scripts/nexus-release-build.sh).
    Choose **Release**. The bot creates the tag and dispatches the workflow.
