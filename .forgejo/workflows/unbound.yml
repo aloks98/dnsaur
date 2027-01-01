@@ -20,8 +20,7 @@ jobs:
         with: { go-version: "1.26" }
       - name: Build and smoke-test both Linux architectures
         run: |
-          docker buildx build --platform linux/amd64,linux/arm64 \
-            --output type=local,dest=dist/unbound scripts/unbound
+          sh scripts/unbound/build-all.sh dist/unbound
           for target in linux_amd64 linux_arm64; do
             (cd "dist/unbound/$target" && gzip -dk *.gz && sha256sum -c SHA256SUMS)
           done

@@ -3,8 +3,7 @@
 Run from the repository root with Docker Buildx on Linux.
 
 ```sh
-docker buildx build --platform linux/amd64,linux/arm64 \
-  --output type=local,dest=dist/unbound scripts/unbound
+sh scripts/unbound/build-all.sh dist/unbound
 ```
 
 Each target directory contains the gzipped daemon, configuration checker and
