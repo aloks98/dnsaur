@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"time"
@@ -58,6 +59,9 @@ func newDoHExchanger(u Upstream, timeout time.Duration, roots *x509.CertPool) *d
 }
 
 func (e *dohExchanger) Exchange(ctx context.Context, m *dns.Msg) (*dns.Msg, error) {
+	if len(m.Question) != 1 {
+		return nil, fmt.Errorf("doh: expected one question")
+	}
 	if err := dnssrv.Pad(m, dnssrv.PaddingBlockQuery); err != nil {
 		return nil, err
 	}
@@ -66,6 +70,7 @@ func (e *dohExchanger) Exchange(ctx context.Context, m *dns.Msg) (*dns.Msg, erro
 	id := m.Id
 	m.Id = 0
 	wire, err := m.Pack()
+	m.Id = id
 	if err != nil {
 		return nil, err
 	}
@@ -91,14 +96,31 @@ func (e *dohExchanger) Exchange(ctx context.Context, m *dns.Msg) (*dns.Msg, erro
 		}
 		return nil, fmt.Errorf("doh %s: %s", e.url, resp.Status)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, dns.MaxMsgSize))
+	mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if err != nil || mediaType != dohContentType {
+		return nil, fmt.Errorf("doh: expected %s response", dohContentType)
+	}
+	// One extra byte distinguishes a maximum-size message from a valid prefix.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, dns.MaxMsgSize+1))
 	if err != nil {
 		return nil, err
 	}
+	if len(body) > dns.MaxMsgSize {
+		return nil, fmt.Errorf("doh: response exceeds %d bytes", dns.MaxMsgSize)
+	}
 	r := new(dns.Msg)
 	if err := r.Unpack(body); err != nil {
-		return nil, fmt.Errorf("doh %s: %w", e.url, err)
+		return nil, fmt.Errorf("doh: invalid DNS response: %w", err)
 	}
+	if !r.Response || r.Opcode != m.Opcode || r.Id != 0 {
+		return nil, fmt.Errorf("doh: mismatched response header")
+	}
+	q := m.Question[0]
+	if len(r.Question) != 1 || r.Question[0].Qtype != q.Qtype || r.Question[0].Qclass != q.Qclass ||
+		dns.CanonicalName(r.Question[0].Name) != dns.CanonicalName(q.Name) {
+		return nil, fmt.Errorf("doh: mismatched response question")
+	}
+	r.Question[0] = q
 	r.Id = id
 	dnssrv.StripPadding(r)
 	return r, nil

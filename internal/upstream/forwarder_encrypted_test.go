@@ -101,3 +101,29 @@ func TestEncryptedUpstreamNeverFallsBackToPlaintext(t *testing.T) {
 		t.Errorf("the plaintext listener received %d queries — the encrypted upstream downgraded", n)
 	}
 }
+
+func TestDoHFailoverOnWrongQuestion(t *testing.T) {
+	cert, pool := certtest.For(t, dohName)
+	bad, first := startDoH(t, cert, func(*dns.Msg) *dns.Msg {
+		q := query("other.example")
+		q.Id = 0
+		return echoReply("192.0.2.1")(q)
+	})
+	good, second := startDoH(t, cert, echoReply("192.0.2.2"))
+	providers := []string{dohUpstream(bad).Canonical, dohUpstream(good).Canonical}
+	f, err := New(Config{Upstreams: providers, Strategy: "failover"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	for i, addr := range []string{bad, good} {
+		f.def[i].ex = newDoHExchanger(dohUpstream(addr), encryptedTimeout, pool)
+	}
+	resp, err := f.Handler().ServeDNS(t.Context(), req("app.example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.requests.Load() != 1 || second.requests.Load() != 1 || resp.Upstream != providers[1] {
+		t.Fatalf("requests %d/%d, winner %s, want second provider", first.requests.Load(), second.requests.Load(), resp.Upstream)
+	}
+}
