@@ -1,0 +1,41 @@
+name: Unbound bundle
+on:
+  pull_request:
+    paths:
+      - 'scripts/unbound/**'
+      - '.forgejo/workflows/unbound.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/unbound/**'
+      - '.forgejo/workflows/unbound.yml'
+
+jobs:
+  helpers:
+    runs-on: large
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.26" }
+      - name: Build and smoke-test both Linux architectures
+        run: |
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --output type=local,dest=dist/unbound scripts/unbound
+          for target in linux_amd64 linux_arm64; do
+            (cd "dist/unbound/$target" && gzip -dk *.gz && sha256sum -c SHA256SUMS)
+          done
+      - name: Run the routing suite without system libraries
+        run: |
+          set -eu
+          dir="dist/unbound/linux_$(go env GOARCH)"
+          CGO_ENABLED=0 go test -c -o "$dir/routing.test" ./internal/unbound
+          image=$(docker build -q -f - "$dir" <<'EOF'
+          FROM scratch
+          COPY --chmod=755 unbound routing.test /
+          ENV DNSAUR_TEST_UNBOUND=/unbound
+          USER 65532:65532
+          ENTRYPOINT ["/routing.test", "-test.v", "-test.timeout=60s"]
+          EOF
+          )
+          docker run --rm --network none --read-only --tmpfs /tmp:mode=1777 "$image"

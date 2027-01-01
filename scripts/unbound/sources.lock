@@ -1,0 +1,5 @@
+d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a  https://musl.libc.org/releases/musl-1.2.6.tar.gz
+809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03  https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz
+b3e3fcbb629e4d357a9cc0af5b146b85959bcf1cefe87e529d2c0a9234be737f  https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.gz
+f7e9383b8c0baa81b687e5b5eecc01beefaf1b19b64151d95ed61647fe7a315c  https://github.com/libevent/libevent/releases/download/release-2.1.13-stable/libevent-2.1.13-stable.tar.gz
+9a5d920d9bfbfda561a9e14fad286f3d76906d037c5a152c75c895539da5df04  https://nlnetlabs.nl/downloads/unbound/unbound-1.26.3.tar.gz
