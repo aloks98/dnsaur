@@ -12,6 +12,7 @@ jobs:
       checks: ${{ steps.filter.outputs.checks }}
       test: ${{ steps.filter.outputs.test }}
       kea: ${{ steps.filter.outputs.kea }}
+      unbound: ${{ steps.filter.outputs.unbound }}
       e2e: ${{ steps.filter.outputs.e2e }}
     steps:
       - uses: actions/checkout@v4
@@ -181,6 +182,30 @@ jobs:
         run: |
           docker logs kea-ci || true
           docker rm -f kea-ci || true
+
+  test-unbound:
+    needs: changes
+    if: needs.changes.outputs.unbound == 'true'
+    runs-on: medium
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.26" }
+      - name: Test Unbound routing with only loopback available
+        run: |
+          set -eu
+          CGO_ENABLED=0 go test -c -o /tmp/unbound.test ./internal/unbound
+          image=$(docker build -q - <<'EOF'
+          FROM debian:trixie-slim
+          RUN apt-get update -qq && apt-get install -y --no-install-recommends unbound
+          USER nobody
+          ENV DNSAUR_TEST_UNBOUND=/usr/sbin/unbound
+          EOF
+          )
+          docker run --rm -i --network none "$image" sh -ec '
+            cat >/tmp/unbound.test
+            chmod +x /tmp/unbound.test
+            exec /tmp/unbound.test -test.v -test.timeout=60s' </tmp/unbound.test
 
   # Run the browser smoke test against the embedded dashboard.
   e2e:

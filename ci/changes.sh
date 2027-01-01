@@ -21,6 +21,7 @@ web=false
 checks=false
 test=false
 kea=false
+unbound=false
 e2e=false
 release=false
 while IFS= read -r -d '' path; do
@@ -30,6 +31,7 @@ while IFS= read -r -d '' path; do
       checks=true
       test=true
       kea=true
+      unbound=true
       e2e=true
       release=true
       break
@@ -47,6 +49,10 @@ while IFS= read -r -d '' path; do
     *.go|go.mod|go.sum|go.work|go.work.sum|cmd/*|internal/*|web/dist/*)
       checks=true
       test=true
+      case "$path" in
+        internal/unbound/*|internal/dnstest/*|internal/upstream/*|internal/dnssrv/*|go.mod|go.sum|go.work|go.work.sum)
+          unbound=true ;;
+      esac
       case "$path" in
         internal/dhcp/*|internal/dnssrv/*|internal/store/*|go.mod|go.sum|go.work|go.work.sum)
           kea=true ;;
@@ -68,5 +74,6 @@ echo "web=$web"
 echo "checks=$checks"
 echo "test=$test"
 echo "kea=$kea"
+echo "unbound=$unbound"
 echo "e2e=$e2e"
 echo "release=$release"

@@ -16,63 +16,13 @@ import (
 	"time"
 
 	"github.com/aloks98/dnsaur/internal/dnssrv"
+	"github.com/aloks98/dnsaur/internal/dnstest"
 	"github.com/miekg/dns"
 )
 
-// listenPair binds a UDP socket and a TCP listener on the same 127.0.0.1 port, and
-// reports how many port numbers it had to step over to get one.
-func listenPair() (net.PacketConn, net.Listener, int, error) {
-	const maxTries = 100
-	for try := range maxTries {
-		pc, err := net.ListenPacket("udp", "127.0.0.1:0")
-		if err != nil {
-			return nil, nil, try, err
-		}
-		ln, err := net.Listen("tcp", pc.LocalAddr().String())
-		if err == nil {
-			return pc, ln, try, nil
-		}
-		_ = pc.Close()
-	}
-	return nil, nil, maxTries, fmt.Errorf("no port free on both udp and tcp in %d tries", maxTries)
-}
-
-func TestListenPairRetriesPastAPortHeldOnTCP(t *testing.T) {
-	for range 256 {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = ln.Close() })
-	}
-	stepped := 0
-	for i := 0; stepped == 0 && i < 20000; i++ {
-		pc, ln, retries, err := listenPair()
-		if err != nil {
-			t.Fatalf("listenPair gave up after %d collisions on try %d: %v", retries, i, err)
-		}
-		stepped += retries
-		_ = pc.Close()
-		_ = ln.Close()
-	}
-	if stepped == 0 {
-		t.Fatal("no bind ever collided with a held TCP port: this proved nothing about the retry")
-	}
-}
-
-// mockUpstream runs a real DNS server on 127.0.0.1:0, on UDP and TCP alike.
 func mockUpstream(t *testing.T, handler dns.HandlerFunc) string {
 	t.Helper()
-	pc, ln, _, err := listenPair()
-	if err != nil {
-		t.Fatal(err)
-	}
-	u := &dns.Server{PacketConn: pc, Handler: handler}
-	s := &dns.Server{Listener: ln, Handler: handler}
-	go func() { _ = u.ActivateAndServe() }()
-	go func() { _ = s.ActivateAndServe() }()
-	t.Cleanup(func() { _ = u.Shutdown(); _ = s.Shutdown() })
-	return pc.LocalAddr().String()
+	return dnstest.Serve(t, handler)
 }
 
 func answerA(ip string) dns.HandlerFunc {
