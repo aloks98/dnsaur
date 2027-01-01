@@ -3,11 +3,15 @@ on:
   pull_request:
     paths:
       - 'scripts/unbound/**'
+      - 'internal/unbound/bundle/**'
+      - 'cmd/dnsaur/**'
       - '.forgejo/workflows/unbound.yml'
   push:
     branches: [main]
     paths:
       - 'scripts/unbound/**'
+      - 'internal/unbound/bundle/**'
+      - 'cmd/dnsaur/**'
       - '.forgejo/workflows/unbound.yml'
 
 jobs:
@@ -20,15 +24,18 @@ jobs:
         with: { go-version: "1.26" }
       - name: Build and smoke-test both Linux architectures
         run: |
-          docker buildx build --platform linux/amd64,linux/arm64 \
-            --output type=local,dest=dist/unbound scripts/unbound
-          for target in linux_amd64 linux_arm64; do
-            (cd "dist/unbound/$target" && gzip -dk *.gz && sha256sum -c SHA256SUMS)
+          set -eu
+          sh scripts/unbound/prepare.sh
+          go test -tags bundled_unbound ./internal/unbound/bundle
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOARCH=$arch GOOS=linux go build -tags bundled_unbound -o "/tmp/dnsaur-$arch" ./cmd/dnsaur
           done
+          "/tmp/dnsaur-$(go env GOARCH)" -unbound-info >/dev/null
       - name: Run the routing suite without system libraries
         run: |
           set -eu
-          dir="dist/unbound/linux_$(go env GOARCH)"
+          dir=$(mktemp -d)
+          gzip -dc "internal/unbound/bundle/assets/linux_$(go env GOARCH)/unbound.gz" >"$dir/unbound"
           CGO_ENABLED=0 go test -c -o "$dir/routing.test" ./internal/unbound
           image=$(docker build -q -f - "$dir" <<'EOF'
           FROM scratch

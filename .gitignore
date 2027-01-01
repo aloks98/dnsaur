@@ -10,3 +10,4 @@
 *.db.part
 /dist/
 /.nexus-output/
+/internal/unbound/bundle/assets/

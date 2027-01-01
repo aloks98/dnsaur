@@ -21,3 +21,5 @@ data.bak-*
 **/*.db.bak-*
 **/*.db.part
 dnsaur
+
+/internal/unbound/bundle/assets

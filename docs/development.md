@@ -20,6 +20,24 @@ Build the dashboard first so Go embeds `web/dist`. Without it a fresh build
 serves only the API on HTTP. See [web development](../web/README.md) for
 hot reload and Playwright.
 
+### Build with Unbound
+
+To embed the static Linux helpers, run the following from the repository
+root after building the dashboard. Preparation requires Docker Buildx and
+generates ignored assets for amd64 and arm64. The Go build selects only the
+target architecture. Repeat preparation whenever the [native inputs](../scripts/unbound/README.md)
+change.
+
+```sh
+sh scripts/unbound/prepare.sh
+CGO_ENABLED=0 go build -tags bundled_unbound ./cmd/dnsaur
+./dnsaur -unbound-info
+```
+
+The info command verifies executable sizes and checksums and prints source
+versions and third-party notices. It exits before loading configuration.
+Embedding the tools leaves DNS routing, caching and HA unchanged.
+
 ### Container image
 
 Run `docker build -t dnsaur:local .` from the repository root. Substitute

@@ -11,6 +11,7 @@ import (
 
 	"github.com/aloks98/dnsaur/internal/app"
 	"github.com/aloks98/dnsaur/internal/config"
+	"github.com/aloks98/dnsaur/internal/unbound/bundle"
 )
 
 // Version is set at link time for release builds.
@@ -27,7 +28,11 @@ func main() {
 
 func run(ctx context.Context) error {
 	cfgPath := flag.String("config", config.DefaultPath, "path to bootstrap config")
+	info := flag.Bool("unbound-info", false, "verify bundled Unbound tools and print dependency notices")
 	flag.Parse()
+	if *info {
+		return bundle.WriteInfo(os.Stdout)
+	}
 	cfg, err := config.Load(*cfgPath)
 	if err != nil {
 		return err
