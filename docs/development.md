@@ -75,6 +75,11 @@ select Kea tests. A missing comparison or edited filter runs all jobs.
 
 ## Release
 
+GoReleaser prepares both Unbound bundles with Docker Buildx before compiling
+the Linux archives, DEBs and RPMs. Both Dockerfiles build the same helpers
+from source. The [bundle workflow](../.forgejo/workflows/unbound.yml)
+compares their inventories with the standalone executable on the runner.
+
 After building the dashboard, test packaging locally with GoReleaser.
 
 ```sh

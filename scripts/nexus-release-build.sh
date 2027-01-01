@@ -25,6 +25,18 @@ platforms=$(jq -er '.platforms | join(",")' <<<"$image")
   test -s dist/index.html
 )
 
+# Buildx needs a named context for a Docker-in-Docker endpoint with TLS.
+context=default
+if [[ -n "${DOCKER_CERT_PATH:-}" ]]; then
+  context=dnsaur-release
+  docker context create "$context" --docker \
+    "host=${DOCKER_HOST:?},ca=$DOCKER_CERT_PATH/ca.pem,cert=$DOCKER_CERT_PATH/cert.pem,key=$DOCKER_CERT_PATH/key.pem"
+fi
+builder=$(docker buildx create --driver docker-container "$context")
+trap 'docker buildx rm "$builder" || true' EXIT
+
+# The GoReleaser hook uses the same Buildx cache as the image.
+export BUILDX_BUILDER="$builder"
 # Use the reserved tag even if multiple tags point at this commit. Snapshot
 # mode would embed a development version in both the server and its packages.
 GORELEASER_CURRENT_TAG="$tag" go run github.com/goreleaser/goreleaser/v2@v2.18.1 \
@@ -38,16 +50,6 @@ jq -er --arg version "$NEXUS_VERSION" '
   while IFS=$'\t' read -r id file; do
     install -m 0644 "dist/$file" "$NEXUS_OUTPUT/$id"
   done
-
-# Buildx needs a named context for a Docker-in-Docker endpoint with TLS.
-context=default
-if [[ -n "${DOCKER_CERT_PATH:-}" ]]; then
-  context=dnsaur-release
-  docker context create "$context" --docker \
-    "host=${DOCKER_HOST:?},ca=$DOCKER_CERT_PATH/ca.pem,cert=$DOCKER_CERT_PATH/cert.pem,key=$DOCKER_CERT_PATH/key.pem"
-fi
-builder=$(docker buildx create --driver docker-container "$context")
-trap 'docker buildx rm "$builder" || true' EXIT
 
 # Only the helper can promote this candidate to the final version tag.
 docker buildx build --builder "$builder" --platform "$platforms" \

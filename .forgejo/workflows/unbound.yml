@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - 'scripts/unbound/**'
+      - 'Dockerfile'
+      - 'Dockerfile.kea'
+      - '.goreleaser.yaml'
+      - 'scripts/nexus-release-build.sh'
       - 'internal/unbound/bundle/**'
       - 'cmd/dnsaur/**'
       - '.forgejo/workflows/unbound.yml'
@@ -10,6 +14,10 @@ on:
     branches: [main]
     paths:
       - 'scripts/unbound/**'
+      - 'Dockerfile'
+      - 'Dockerfile.kea'
+      - '.goreleaser.yaml'
+      - 'scripts/nexus-release-build.sh'
       - 'internal/unbound/bundle/**'
       - 'cmd/dnsaur/**'
       - '.forgejo/workflows/unbound.yml'
@@ -30,7 +38,7 @@ jobs:
           for arch in amd64 arm64; do
             CGO_ENABLED=0 GOARCH=$arch GOOS=linux go build -tags bundled_unbound -o "/tmp/dnsaur-$arch" ./cmd/dnsaur
           done
-          "/tmp/dnsaur-$(go env GOARCH)" -unbound-info >/dev/null
+          "/tmp/dnsaur-$(go env GOARCH)" -unbound-info >/tmp/unbound-info
       - name: Run the routing suite without system libraries
         run: |
           set -eu
@@ -46,3 +54,13 @@ jobs:
           EOF
           )
           docker run --rm --network none --read-only --tmpfs /tmp:mode=1777 "$image"
+      - name: Compare both runtime images to the standalone bundle
+        run: |
+          set -eu
+          for dockerfile in Dockerfile Dockerfile.kea; do
+            binary=/dnsaur
+            if [ "$dockerfile" = Dockerfile.kea ]; then binary=/usr/bin/dnsaur; fi
+            image=$(docker build -q -f "$dockerfile" .)
+            docker run --rm --network none --read-only --entrypoint "$binary" "$image" -unbound-info >/tmp/image-info
+            cmp /tmp/unbound-info /tmp/image-info
+          done

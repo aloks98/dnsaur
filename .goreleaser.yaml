@@ -2,12 +2,17 @@ version: 2
 
 project_name: dnsaur
 
+before:
+  hooks:
+    - sh scripts/unbound/prepare.sh
+
 builds:
   - main: ./cmd/dnsaur
     binary: dnsaur
     env: [CGO_ENABLED=0]
     goos: [linux]
     goarch: [amd64, arm64]
+    tags: [bundled_unbound]
     flags: [-trimpath]
     ldflags:
       - -s -w -X main.Version={{.Version}}

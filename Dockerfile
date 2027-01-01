@@ -1,5 +1,20 @@
 # syntax=docker/dockerfile:1
 
+# Build and test the target helpers on the build host.
+FROM --platform=$BUILDPLATFORM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS native
+WORKDIR /build
+COPY scripts/unbound/toolchain.sh ./
+RUN sh toolchain.sh
+COPY scripts/unbound/sources.lock scripts/unbound/fetch.sh ./
+RUN sh fetch.sh
+COPY scripts/unbound/build.sh ./
+ARG TARGETARCH
+RUN --network=none sh build.sh "$TARGETARCH"
+
+COPY scripts/unbound/root.key scripts/unbound/package.sh ./
+USER nobody
+RUN --network=none sh package.sh "$TARGETARCH"
+
 # Build the dashboard before Go embeds web/dist.
 FROM --platform=$BUILDPLATFORM node:24-alpine AS web
 WORKDIR /web
@@ -18,9 +33,10 @@ COPY . .
 COPY --from=web /web/dist ./web/dist
 ARG TARGETOS
 ARG TARGETARCH
+COPY --from=native /tmp/out/ ./internal/unbound/bundle/assets/linux_${TARGETARCH}/
 ARG VERSION=dev
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -trimpath -ldflags "-s -w -X main.Version=${VERSION}" -o /out/dnsaur ./cmd/dnsaur
+    go build -tags bundled_unbound -trimpath -ldflags "-s -w -X main.Version=${VERSION}" -o /out/dnsaur ./cmd/dnsaur
 # The distroless runtime has no shell to create /data.
 RUN mkdir -p /out/data
 
